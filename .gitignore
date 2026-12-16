@@ -1,0 +1,51 @@
+# Binaries & Large Archives
+*.apk
+*.zip
+*.tar
+*.gz
+*.pdf
+*.mp4
+
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Android
+**/android/.gradle/
+**/android/app/build/
+**/android/.kotlin/
+**/android/local.properties
+.cxx/
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Scratch temp files
+scratch/
+
+# Private Developer Documents & Secrets (Never Push to GitHub)
+PRIVATE_*.md
+*SECRET*
+PRIVATE_DEVELOPER_GUIDE.md
+*.jks
+*.keystore
+key.properties
+**/key.properties
+.env
+**/.env
+
+
