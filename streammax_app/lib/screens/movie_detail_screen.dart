@@ -317,6 +317,35 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
   }
 
+  /// One-tap Hindi download from the detail screen: opens the Hindi
+  /// Watch server in the player, which auto-downloads the live Hindi
+  /// stream (video + audio) as soon as playback starts.
+  void _downloadHindiEpisode(int season, int episode, String title) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PlayerScreen(
+          movie: _currentMovie,
+          servers: [
+            _gotHindiServer(season),
+            ...ApiService.generateServers(
+              _currentMovie.id,
+              isTv: true,
+              season: season,
+              episode: episode,
+            ),
+          ],
+          episodeTitle: title,
+          seasonNumber: season,
+          episodeNumber: episode,
+          initialHindiAudio: true,
+          autoDownloadOnPlay: true,
+          allEpisodes: _episodes.isEmpty ? null : List.from(_episodes),
+        ),
+      ),
+    );
+  }
+
   Future<void> _downloadEpisode(Episode episode) async {
     final servers = ApiService.generateServers(
       _currentMovie.id,
@@ -338,6 +367,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       extraRowSubtitle:
           'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
       onExtraRowTap: _isGameOfThrones ? _openHindiProviders : null,
+      onWatchOnlyTap: _isGameOfThrones
+          ? () => _downloadHindiEpisode(
+                episode.seasonNumber,
+                episode.episodeNumber,
+                'S${episode.seasonNumber} E${episode.episodeNumber} Hindi: ${episode.name}',
+              )
+          : null,
       onSelectServer: (server, index) async {
         if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);
@@ -432,6 +468,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       extraRowSubtitle:
           'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
       onExtraRowTap: _isGameOfThrones ? _openHindiProviders : null,
+      onWatchOnlyTap: _isGameOfThrones
+          ? () => _downloadHindiEpisode(
+                _selectedSeasonNumber,
+                1,
+                'S$_selectedSeasonNumber E1 Hindi',
+              )
+          : null,
       onSelectServer: (server, index) async {
         if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);

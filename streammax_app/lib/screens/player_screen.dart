@@ -33,6 +33,10 @@ class PlayerScreen extends StatefulWidget {
   final bool initialHindiAudio;
   final List<Episode>? allEpisodes;
 
+  /// Start downloading the playing stream as soon as playback begins
+  /// (detail-screen Hindi download button: one tap, direct download).
+  final bool autoDownloadOnPlay;
+
   const PlayerScreen({
     super.key,
     required this.movie,
@@ -43,6 +47,7 @@ class PlayerScreen extends StatefulWidget {
     this.episodeNumber,
     this.initialHindiAudio = false,
     this.allEpisodes,
+    this.autoDownloadOnPlay = false,
   });
 
   @override
@@ -55,6 +60,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       MethodChannel('com.waiz.streammax/audio');
 
   late int _selectedServerIndex;
+  bool _autoDownloadDone = false;
   late List<StreamServer> _currentServers;
   late final WebViewController _webController;
   final WebViewPlayerService _webPlayerService = WebViewPlayerService();
@@ -467,6 +473,12 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (!mounted) return;
         if (msg == 'PLAYBACK_STARTED') {
           _loadWatchdogTimer?.cancel();
+          if (widget.autoDownloadOnPlay && !_autoDownloadDone) {
+            _autoDownloadDone = true;
+            Future.delayed(const Duration(seconds: 2), () {
+              if (mounted) _downloadPlayingStream();
+            });
+          }
           _maybeApplyResumeSeek();
           setState(() {
             _playbackStarted = true;
@@ -614,11 +626,24 @@ class _PlayerScreenState extends State<PlayerScreen>
     var vids = document.querySelectorAll('video');
     for (var j = 0; j < vids.length; j++) { add(vids[j].currentSrc); add(vids[j].src); }
   } catch(e) {}
+  // HDPlay4u player state: after unsealing, the live stream URL sits in
+  // __PA_PLAY__.streams[0].m3u8_url / item.video_url (verified shape
+  // 2026-12-18). This is the exact Hindi stream being watched.
+  try {
+    var pa = window.__PA_PLAY__;
+    if (pa && pa.streams && pa.streams[0]) add(pa.streams[0].m3u8_url);
+    if (pa && pa.item) add(pa.item.video_url);
+    var ps = window.__PA_SERIES__;
+    if (ps) add(ps.hls);
+  } catch(e) {}
   try {
     var entries = performance.getEntriesByType('resource') || [];
     for (var i = 0; i < entries.length; i++) {
       var n = entries[i].name || '';
-      if (n.indexOf('.m3u8') !== -1 || n.indexOf('.mp4') !== -1) add(n);
+      var ln = n.toLowerCase();
+      if (ln.indexOf('.m3u8') !== -1 || ln.indexOf('.mp4') !== -1 ||
+          ln.indexOf('playlist') !== -1 || ln.indexOf('/hls/') !== -1 ||
+          ln.indexOf('manifest') !== -1) add(n);
     }
   } catch(e) {}
   // The playing <video> element's own source is the strongest signal;
@@ -627,7 +652,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   var hls = null, mp4 = null;
   for (var k = 0; k < found.length; k++) {
     var u = found[k].split('#')[0].split('?')[0].toLowerCase();
-    if (u.indexOf('.m3u8') !== -1) { hls = found[k]; }
+    if (u.indexOf('.m3u8') !== -1 || u.indexOf('playlist') !== -1 ||
+        u.indexOf('/hls/') !== -1 || u.indexOf('manifest') !== -1) {
+      if (u.indexOf('.ts') === -1 && u.indexOf('.vtt') === -1) hls = found[k];
+    }
     else if (u.indexOf('.mp4') !== -1) { if (!mp4) mp4 = found[k]; }
   }
   return hls || mp4 || '';
@@ -640,6 +668,62 @@ class _PlayerScreenState extends State<PlayerScreen>
       debugPrint('[PlayerScreen] Stream capture failed: $e');
       return null;
     }
+  }
+
+  /// Downloads the stream that is playing right now (captured live
+  /// HLS), with Hindi audio preference for GOT. Used by the detail
+  /// screen's one-tap Hindi download.
+  Future<void> _downloadPlayingStream() async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Hindi episode download shuru ho raha hai...'),
+        backgroundColor: Color(0xFF131720),
+        duration: Duration(seconds: 3),
+      ),
+    );
+    String? captured;
+    for (var attempt = 0; attempt < 4 && captured == null; attempt++) {
+      captured = await _capturePlayingStreamUrl();
+      if (captured == null) {
+        await Future.delayed(const Duration(seconds: 2));
+      }
+    }
+    if (!mounted) return;
+    if (captured == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Stream pakad me nahi aayi — episode thoda chalne do, phir download dabao.'),
+          backgroundColor: Color(0xFFE50914),
+          duration: Duration(seconds: 4),
+        ),
+      );
+      return;
+    }
+    final isTv = widget.movie.mediaType == 'tv';
+    final result = await DownloadService().startDownload(
+      widget.movie,
+      downloadUrl: captured,
+      season: isTv ? (widget.seasonNumber ?? 1) : null,
+      episode: isTv
+          ? (_currentEpisodeNumber ?? widget.episodeNumber ?? 1)
+          : null,
+      episodeTitle: _currentEpisodeTitle ?? widget.episodeTitle,
+      isHindiAudio: _isHindiAudio || widget.movie.id == 1399,
+    );
+    if (!mounted) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(result.isOk
+            ? 'Download shuru ho gaya — My Downloads me dekho.'
+            : result.message),
+        backgroundColor:
+            result.isOk ? const Color(0xFF131720) : const Color(0xFFE50914),
+        duration: const Duration(seconds: 4),
+      ),
+    );
   }
 
   /// Casts the currently playing stream to a Chromecast / Android TV.
