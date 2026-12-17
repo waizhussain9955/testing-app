@@ -327,10 +327,37 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
               ),
             );
             final movie = widget.movie ?? _fallbackMovie(listing);
+            // Season/episode identity: without it every provider download
+            // of a series shares the movie-id key and file, so episode 2
+            // collides with episode 1 ("already downloaded"). Parse the
+            // season from the listing title ("Season 1" / "S08") and the
+            // episode from the link label ("E01 - Drive"); season packs
+            // (no episode in the label) use episode 0 for that season.
+            final seasonMatch =
+                RegExp(r'\bSeason\s*(\d{1,2})\b', caseSensitive: false)
+                        .firstMatch(listing.title) ??
+                    RegExp(r'\bS(\d{1,2})\b').firstMatch(listing.title);
+            final seasonNum = seasonMatch == null
+                ? null
+                : int.tryParse(seasonMatch.group(1)!);
+            final epMatch =
+                RegExp(r'\bE(\d{1,2})\b').firstMatch(link.label);
+            final epNum = seasonNum == null
+                ? null
+                : (epMatch == null
+                    ? 0
+                    : int.tryParse(epMatch.group(1)!) ?? 0);
             final result = await DownloadService().startDownload(
               movie,
               downloadUrl: link.url,
               customTitle: '${listing.title} (${link.label})',
+              season: seasonNum,
+              episode: epNum,
+              episodeTitle: seasonNum == null
+                  ? null
+                  : (epNum == 0
+                      ? 'Season $seasonNum Hindi Pack (${link.label})'
+                      : 'S$seasonNum E$epNum Hindi (${link.label})'),
             );
             if (!mounted) return;
             messenger.hideCurrentSnackBar();

@@ -994,8 +994,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           color: Color(0xFF00E676),
                           size: 20,
                         ),
-                        label: const Text(
-                          'Providers — Dual Audio Downloads',
+                        label: Text(
+                          // Game of Thrones (1399): Hindi streaming via
+                          // NetMirror is only a 10-minute video preview
+                          // (verified 2026-12-18), so Hindi full episodes
+                          // come from Providers dual-audio season packs.
+                          _currentMovie.id == 1399
+                              ? '🇮🇳 Hindi — All Seasons Full Episodes'
+                              : 'Providers — Dual Audio Downloads',
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w600,

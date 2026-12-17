@@ -717,7 +717,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildGridCard(Movie movie) {
-    final hasHindi = movie.isHindi || movie.isHindiDubbed || movie.isSouthIndian;
+    final hasHindi = movie.isHindi ||
+        movie.isHindiDubbed ||
+        movie.isSouthIndian ||
+        movie.id == 1399; // Game of Thrones (Hindi full eps via Providers)
     return GestureDetector(
       onTap: () => Navigator.push(
         context,
@@ -935,8 +938,10 @@ class _HomeScreenState extends State<HomeScreen> {
               separatorBuilder: (_, _) => const SizedBox(width: 10),
               itemBuilder: (context, idx) {
                 final movie = movies[idx];
-                final hasHindi =
-                    movie.isHindi || movie.isHindiDubbed || movie.isSouthIndian;
+                final hasHindi = movie.isHindi ||
+                    movie.isHindiDubbed ||
+                    movie.isSouthIndian ||
+                    movie.id == 1399; // Game of Thrones (Hindi via Providers)
                 return GestureDetector(
                   onTap: () => Navigator.push(
                     context,
