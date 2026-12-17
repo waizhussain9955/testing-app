@@ -19,6 +19,12 @@ Future<void> showDownloadServerSheet({
   String? extraRowTitle,
   String? extraRowSubtitle,
   VoidCallback? onExtraRowTap,
+
+  /// In the player, tapping the playing Watch-only server downloads the
+  /// live stream being watched (captured HLS), instead of diverting to
+  /// the Hindi list. Outside the player there is no live stream to
+  /// capture, so the tap opens the Hindi list instead.
+  bool watchOnlyDownloadsDirectly = false,
 }) {
   return showModalBottomSheet(
     context: context,
@@ -110,9 +116,11 @@ Future<void> showDownloadServerSheet({
                         return _DownloadServerRow(
                           title: s.name,
                           subtitle: isWatchOnly
-                              ? (onExtraRowTap != null
-                                  ? 'Sirf streaming hai — download ke liye upar wali Hindi row use karo'
-                                  : 'Sirf streaming hai — is server se download nahi hoga, Auto ya dusra server chuno')
+                              ? (watchOnlyDownloadsDirectly
+                                  ? 'Tap karo — yehi Hindi episode direct download hoga (video + audio)'
+                                  : (onExtraRowTap != null
+                                      ? 'Hindi Watch server — tap karne par Hindi seasons ki list khulegi'
+                                      : 'Sirf streaming hai — is server se download nahi hoga, Auto ya dusra server chuno'))
                               : 'Quality: ${s.quality}',
                           icon: Icons.dns_rounded,
                           iconColor: isPlaying
@@ -124,7 +132,9 @@ Future<void> showDownloadServerSheet({
                             // Watch-only provider pages have no direct
                             // file; send the user to the Hindi download
                             // list instead of a dead-end error.
-                            if (isWatchOnly && onExtraRowTap != null) {
+                            if (isWatchOnly &&
+                                !watchOnlyDownloadsDirectly &&
+                                onExtraRowTap != null) {
                               onExtraRowTap();
                             } else {
                               onSelectServer(s, idx);

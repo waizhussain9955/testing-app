@@ -756,6 +756,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           : null,
       extraRowSubtitle:
           'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
+      watchOnlyDownloadsDirectly: true,
       onExtraRowTap: widget.movie.id == 1399
           ? () => Navigator.push(
                 context,
@@ -821,6 +822,9 @@ class _PlayerScreenState extends State<PlayerScreen>
               season: season,
               episode: episode,
               episodeTitle: epTitle,
+              // The HDHub4u Watch stream carries Hindi audio; make the
+              // HLS downloader pick the Hindi rendition for GOT.
+              isHindiAudio: _isHindiAudio || widget.movie.id == 1399,
             );
           } else {
             result = await DownloadService().startDownloadFromServer(

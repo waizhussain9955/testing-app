@@ -1093,6 +1093,7 @@ class DownloadService {
     int? season,
     int? episode,
     String? episodeTitle,
+    bool isHindiAudio = false,
   }) async {
     final prepared = await _prepareDownload(
       movie,
@@ -1160,7 +1161,7 @@ class DownloadService {
             isTv: movie.mediaType == 'tv',
             season: season ?? 1,
             episode: episode ?? 1,
-            preferHindi: movie.prefersHindiDubByDefault,
+            preferHindi: isHindiAudio || movie.prefersHindiDubByDefault,
             preferredQuality: SettingsService().defaultQuality,
           ).timeout(const Duration(seconds: 12), onTimeout: () => null);
           if (mbMatch != null &&
@@ -1245,7 +1246,7 @@ class DownloadService {
           saveDir,
           cleanVideoSource,
           refererHeader,
-          preferHindi: movie.prefersHindiDubByDefault,
+          preferHindi: isHindiAudio || movie.prefersHindiDubByDefault,
         ));
         return const DownloadResult(
           outcome: DownloadOutcome.started,

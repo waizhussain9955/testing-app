@@ -304,6 +304,19 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   /// the server first: server URLs embed the episode, so the list is
   /// generated for this exact episode. "Auto" keeps the old MovieBox /
   /// providers fallback.
+  /// GOT Hindi Watch server for a season, shown in download sheets so
+  /// the Hindi server is visible there too (tap opens the Hindi list;
+  /// direct stream download happens inside the player).
+  StreamServer _gotHindiServer(int season) {
+    final s = season.clamp(1, 8).toString().padLeft(2, '0');
+    return StreamServer(
+      id: 9002,
+      name: '🇮🇳 Hindi — HDHub4u Watch (Season $season Full)',
+      quality: 'Hindi',
+      url: 'https://hdplay4u.tv/series/tt0944947/s-$s',
+    );
+  }
+
   Future<void> _downloadEpisode(Episode episode) async {
     final servers = ApiService.generateServers(
       _currentMovie.id,
@@ -316,7 +329,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     if (!mounted) return;
     await showDownloadServerSheet(
       context: context,
-      servers: servers,
+      servers: _isGameOfThrones
+          ? [...servers, _gotHindiServer(episode.seasonNumber)]
+          : servers,
       currentServerIndex: -1,
       extraRowTitle:
           _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,
@@ -408,7 +423,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     if (!mounted) return;
     await showDownloadServerSheet(
       context: context,
-      servers: servers,
+      servers: _isGameOfThrones
+          ? [...servers, _gotHindiServer(_selectedSeasonNumber)]
+          : servers,
       currentServerIndex: -1,
       extraRowTitle:
           _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,
