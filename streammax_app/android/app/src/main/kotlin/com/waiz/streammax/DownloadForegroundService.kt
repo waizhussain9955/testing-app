@@ -36,7 +36,11 @@ class DownloadForegroundService : Service() {
         const val EXTRA_TEXT = "extra_text"
         const val EXTRA_PROGRESS = "extra_progress" // 0..100, -1 = indeterminate
 
-        private const val CHANNEL_ID = "streammax_downloads"
+        // v2: IMPORTANCE_LOW put the notification in the "Silent"
+        // section, where Android/Tecno greys out the header icon
+        // (black circle). Default importance keeps the icon colored;
+        // sound/vibration are disabled below so it stays quiet.
+        private const val CHANNEL_ID = "streammax_downloads_v2"
         private const val NOTIFICATION_ID = 4711
 
         @Volatile
@@ -175,10 +179,12 @@ class DownloadForegroundService : Service() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             "Downloads",
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Shows progress while StreamMax downloads in the background"
             setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
         }
         manager.createNotificationChannel(channel)
     }
@@ -201,44 +207,25 @@ class DownloadForegroundService : Service() {
             this, 0, openIntent, pendingFlags
         )
 
-        // Custom layout with the StreamMax logo on the left, like
-        // LinkedIn's notification. The standard small icon is rendered
-        // black-on-black by Tecno/HiOS, so the logo lives in the
-        // custom view instead, where the phone cannot recolor it.
-        val night = (resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val titleColor = if (night) android.graphics.Color.WHITE
-            else android.graphics.Color.BLACK
-        val textColor = if (night) 0xFFB0B0B0.toInt() else 0xFF555555.toInt()
-        val customView = android.widget.RemoteViews(
-            packageName, R.layout.notification_download
-        ).apply {
-            setImageViewResource(R.id.notification_logo, R.mipmap.ic_launcher)
-            setTextViewText(R.id.notification_title, title)
-            setTextColor(R.id.notification_title, titleColor)
-            setTextViewText(R.id.notification_text, text)
-            setTextColor(R.id.notification_text, textColor)
-            if (progress in 0..100) {
-                setProgressBar(R.id.notification_progress, 100, progress, false)
-            } else {
-                setProgressBar(R.id.notification_progress, 0, 0, true)
-            }
-        }
-
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
+            // Small exact-size S icon (white mark, transparent
+            // background); Android puts it in a red circle via
+            // setColor, like LinkedIn's "in" on blue.
             .setSmallIcon(IconCompat.createWithBitmap(logoBitmap()))
             .setColor(0xFFD81E26.toInt())
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(customView)
-            .setCustomBigContentView(customView)
+            .setLargeIcon(
+                android.graphics.BitmapFactory.decodeResource(
+                    resources, R.mipmap.ic_launcher
+                )
+            )
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setSilent(true)
 
         if (progress in 0..100) {
             builder.setProgress(100, progress, false)
@@ -250,10 +237,12 @@ class DownloadForegroundService : Service() {
 
     /**
      * Original StreamMax "S" logo (exact path from MDPI-01.svg, 48x48)
-     * drawn white on a red circle, LinkedIn-notification style.
+     * as a small white mark on transparency, sized to fit exactly
+     * inside the notification header circle. Android fills the circle
+     * with the notification color (red) behind it.
      */
     private fun logoBitmap(): android.graphics.Bitmap {
-        val size = 192
+        val size = 96
         val s = size / 48f
         val bitmap = android.graphics.Bitmap.createBitmap(
             size, size, android.graphics.Bitmap.Config.ARGB_8888
@@ -261,13 +250,11 @@ class DownloadForegroundService : Service() {
         val canvas = android.graphics.Canvas(bitmap)
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
-        paint.color = 0xFFD81E26.toInt()
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-
-        // Inset the S a little so it sits inside the circle.
+        // Inset the S so it fits inside the header circle with the
+        // same padding LinkedIn's mark has.
         canvas.save()
-        canvas.translate(size * 0.14f, size * 0.14f)
-        canvas.scale(0.72f, 0.72f)
+        canvas.translate(size * 0.16f, size * 0.16f)
+        canvas.scale(0.68f, 0.68f)
         val p = android.graphics.Path().apply {
             moveTo(27.97f * s, 6.05f * s)
             lineTo(7.25f * s, 13.09f * s)
