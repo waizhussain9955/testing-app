@@ -8,9 +8,13 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
 import android.view.KeyEvent
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -23,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private val AUDIO_CHANNEL = "com.waiz.streammax/audio"
     private val NETWORK_CHANNEL = "com.waiz.streammax/network"
     private val STORAGE_CHANNEL = "com.waiz.streammax/storage"
+    private val DOWNLOAD_CHANNEL = "com.waiz.streammax/download_service"
 
     private var audioChannel: MethodChannel? = null
     private var interceptVolumeKeys = false
@@ -135,6 +140,54 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+
+        // 5. Background download foreground-service channel.
+        // Keeps the existing Dart DownloadService alive in the background;
+        // no download/server logic lives here.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    requestNotificationPermissionIfNeeded()
+                    DownloadForegroundService.start(
+                        this,
+                        call.argument<String>("title") ?: "Downloading",
+                        call.argument<String>("text")
+                            ?: "StreamMax is downloading in the background",
+                        call.argument<Int>("progress") ?: -1
+                    )
+                    result.success(true)
+                }
+                "update" -> {
+                    DownloadForegroundService.update(
+                        this,
+                        call.argument<String>("title") ?: "Downloading",
+                        call.argument<String>("text")
+                            ?: "StreamMax is downloading in the background",
+                        call.argument<Int>("progress") ?: -1
+                    )
+                    result.success(true)
+                }
+                "stop" -> {
+                    DownloadForegroundService.stop(this)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                4712
+            )
         }
     }
 

@@ -61,6 +61,28 @@ class StreamMaxApp extends StatelessWidget {
           elevation: 0,
           scrolledUnderElevation: 0,
         ),
+        cardTheme: CardThemeData(
+          color: const Color(0xFF131720),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Color(0xFF202634)),
+          ),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFE50914),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+        progressIndicatorTheme: const ProgressIndicatorThemeData(
+          color: Color(0xFFE50914),
+          linearTrackColor: Color(0xFF202634),
+        ),
+        dividerTheme: const DividerThemeData(color: Color(0xFF202634)),
         useMaterial3: true,
       ),
       home: const MainNavigationShell(),

@@ -7,6 +7,7 @@ import '../services/player/stream_resolver_service.dart';
 import 'player_screen.dart';
 import 'provider_search_screen.dart';
 import '../services/firebase_service.dart';
+import '../services/watch_history_service.dart';
 import '../widgets/player/download_server_sheet.dart';
 
 class MovieDetailScreen extends StatefulWidget {
@@ -31,6 +32,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   bool _isLoadingEpisodes = false;
   late bool _isHindiAudio;
   bool _isOverviewExpanded = false;
+  WatchEntry? _resumeEntry;
+  late final VoidCallback _historyListener;
 
   @override
   void initState() {
@@ -44,7 +47,61 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       id: widget.movie.id.toString(),
       category: widget.movie.mediaType,
     );
-    _fetchDetails();
+    _historyListener = () {
+      if (mounted) _loadResumeEntry();
+    };
+    WatchHistoryService().revision.addListener(_historyListener);
+    _loadResumeEntry();
+    _fetchDetails().then((_) {
+      if (mounted) _loadResumeEntry();
+    });
+  }
+
+  @override
+  void dispose() {
+    WatchHistoryService().revision.removeListener(_historyListener);
+    super.dispose();
+  }
+
+  /// Latest unfinished watch entry for this title (TV: most recent
+  /// episode), shown as the Resume button. Local history only.
+  Future<void> _loadResumeEntry() async {
+    final entry =
+        await WatchHistoryService().getLatestForTitle(_currentMovie.id);
+    if (!mounted) return;
+    final usable = entry != null &&
+        entry.mediaType == _currentMovie.mediaType &&
+        !entry.isFinished &&
+        entry.positionSeconds >= 10;
+    setState(() => _resumeEntry = usable ? entry : null);
+  }
+
+  String _formatPosition(double seconds) {
+    final total = seconds.round();
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final sec = total % 60;
+    final mm = h > 0 ? m.toString().padLeft(2, '0') : '$m';
+    final ss = sec.toString().padLeft(2, '0');
+    return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
+  }
+
+  Future<void> _startOver() async {
+    final entry = _resumeEntry;
+    if (entry != null) {
+      await WatchHistoryService().remove(entry.key);
+      // Also clear any older S1 E1 position so Start Over truly starts
+      // from the beginning instead of resuming episode 1 mid-way.
+      if (_currentMovie.mediaType == 'tv') {
+        await WatchHistoryService().remove(
+          WatchHistoryService.entryKey(_currentMovie.id,
+              season: 1, episode: 1),
+        );
+      }
+    }
+    if (!mounted) return;
+    setState(() => _resumeEntry = null);
+    _launchPlayer(season: 1, episode: 1);
   }
 
   Future<void> _fetchDetails() async {
@@ -174,7 +231,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
 
     if (mounted) {
-      Navigator.push(
+      await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => PlayerScreen(
@@ -188,6 +245,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           ),
         ),
       );
+      if (mounted) _loadResumeEntry();
     }
   }
 
@@ -716,7 +774,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           child: ElevatedButton.icon(
                             icon: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
                             label: Text(
-                              isTv ? 'WATCH S1 E1' : 'WATCH NOW',
+                              _resumeEntry != null
+                                  ? (isTv
+                                      ? 'RESUME ${_resumeEntry!.episodeLabel} • ${_formatPosition(_resumeEntry!.positionSeconds)}'
+                                      : 'RESUME • ${_formatPosition(_resumeEntry!.positionSeconds)}')
+                                  : (isTv ? 'WATCH S1 E1' : 'WATCH NOW'),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
@@ -727,13 +789,24 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFFE50914),
                               foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              padding: const EdgeInsets.symmetric(vertical: 15),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(14),
                               ),
                               elevation: 4,
                             ),
-                            onPressed: () => _launchPlayer(season: 1, episode: 1),
+                            onPressed: () {
+                              final entry = _resumeEntry;
+                              if (entry != null) {
+                                _launchPlayer(
+                                  season: entry.season ?? 1,
+                                  episode: entry.episode ?? 1,
+                                  episodeTitle: entry.episodeTitle,
+                                );
+                              } else {
+                                _launchPlayer(season: 1, episode: 1);
+                              }
+                            },
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -768,9 +841,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                     width: 1.2,
                                   ),
                                   backgroundColor: const Color(0xFF131720),
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  padding: const EdgeInsets.symmetric(vertical: 15),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius: BorderRadius.circular(14),
                                   ),
                                 ),
                                 onPressed: () async {
@@ -882,6 +955,27 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         ),
                       ],
                     ),
+                    if (_resumeEntry != null) ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.replay_rounded,
+                              color: Color(0xFF9EA3AE), size: 18),
+                          label: Text(
+                            isTv
+                                ? 'Start Over from S1 E1'
+                                : 'Start Over from Beginning',
+                            style: const TextStyle(
+                              color: Color(0xFF9EA3AE),
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          onPressed: _startOver,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
 
                     // Providers entry point — dual-audio listings (MLSBD / HDHub4u).

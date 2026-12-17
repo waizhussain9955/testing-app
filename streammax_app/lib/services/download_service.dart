@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -576,8 +577,57 @@ class DownloadService {
     }
   }
 
+  // ── Background downloading (Android foreground service) ────────────
+  // The service only keeps this process alive + shows a notification;
+  // all download/resolver logic is unchanged. Force-stopping the app
+  // from Android Settings still kills in-flight downloads.
+  static const MethodChannel _downloadChannel =
+      MethodChannel('com.waiz.streammax/download_service');
+  bool _foregroundServiceRunning = false;
+  String _lastNotificationKey = '';
+
   void _notify() {
     downloadsNotifier.value = List.from(items);
+    _syncForegroundService();
+  }
+
+  void _syncForegroundService() {
+    if (!Platform.isAndroid) return;
+    final active = items
+        .where((i) =>
+            i.status == DownloadStatus.downloading ||
+            i.status == DownloadStatus.resolving)
+        .toList();
+    if (active.isEmpty) {
+      if (_foregroundServiceRunning) {
+        _foregroundServiceRunning = false;
+        _lastNotificationKey = '';
+        _downloadChannel.invokeMethod('stop').catchError((_) => null);
+      }
+      return;
+    }
+    final first = active.first;
+    final percent = (first.progress * 100).round().clamp(0, 100);
+    final title = active.length == 1
+        ? 'Downloading ${first.movie.title}'
+        : 'Downloading ${active.length} titles';
+    final text = first.status == DownloadStatus.resolving
+        ? 'Preparing download...'
+        : '$percent% • ${first.speed}';
+    // Throttle: key on title + integer percent + status only, NOT on the
+    // speed text (which changes on every chunk). At most ~100 updates
+    // per download reach Android.
+    final key = '$title|$percent|${first.status}';
+    if (_foregroundServiceRunning && key == _lastNotificationKey) return;
+    _lastNotificationKey = key;
+    final method = _foregroundServiceRunning ? 'update' : 'start';
+    _foregroundServiceRunning = true;
+    _downloadChannel.invokeMethod(method, {
+      'title': title,
+      'text': text,
+      'progress':
+          first.status == DownloadStatus.resolving ? -1 : percent,
+    }).catchError((_) => null);
   }
 
   static final Map<String, String> _webHeaders = {

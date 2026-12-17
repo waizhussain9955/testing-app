@@ -7,6 +7,7 @@ import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/download_service.dart';
 import '../services/firebase_service.dart';
+import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
 import '../services/player/stream_resolver_service.dart';
 import '../services/player/webview_player_service.dart';
@@ -48,7 +49,8 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen>
+    with WidgetsBindingObserver {
   static const MethodChannel _audioChannel =
       MethodChannel('com.waiz.streammax/audio');
 
@@ -89,6 +91,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _lastErrorReason;
   Timer? _loadWatchdogTimer;
 
+  // ── Resume / watch history (local only, no server changes) ──────────
+  Timer? _progressTimer;
+  double _resumePositionSeconds = 0;
+  bool _resumeSeekApplied = false;
+  bool _resumeSeekInFlight = false;
+  bool _resumeSeekFailed = false;
+  double _lastKnownPositionSeconds = 0;
+  double _lastKnownDurationSeconds = 0;
+  double _lastSavedPositionSeconds = -1;
+  int? _progressSeason;
+  int? _progressEpisode;
+  String? _progressEpisodeTitle;
+
   @override
   void initState() {
     super.initState();
@@ -101,6 +116,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     _currentEpisodeNumber = widget.episodeNumber;
     _currentEpisodeTitle = widget.episodeTitle;
+    _progressSeason =
+        widget.movie.mediaType == 'tv' ? (widget.seasonNumber ?? 1) : null;
+    _progressEpisode = widget.movie.mediaType == 'tv'
+        ? (widget.episodeNumber ?? 1)
+        : null;
+    _progressEpisodeTitle = widget.episodeTitle;
+    WidgetsBinding.instance.addObserver(this);
+    _loadResumePosition();
+    _startProgressPolling();
     _episodes =
         widget.allEpisodes != null ? List.from(widget.allEpisodes!) : null;
 
@@ -148,6 +172,188 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _initPlayer();
   }
 
+
+  // ── Resume / watch-history helpers ──────────────────────────────────
+  // Position is read from the WebView <video> element and stored locally
+  // via WatchHistoryService. Server/stream resolution is untouched.
+
+  Future<void> _loadResumePosition() async {
+    try {
+      final entry = await WatchHistoryService().getEntry(
+        widget.movie.id,
+        season: _progressSeason,
+        episode: _progressEpisode,
+      );
+      if (entry != null && !entry.isFinished) {
+        _resumePositionSeconds = entry.positionSeconds;
+        _lastKnownDurationSeconds = entry.durationSeconds;
+      } else {
+        _resumePositionSeconds = 0;
+      }
+    } catch (_) {
+      _resumePositionSeconds = 0;
+    }
+  }
+
+  void _startProgressPolling() {
+    _progressTimer?.cancel();
+    _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _pollAndSaveProgress();
+    });
+  }
+
+  Future<({double position, double duration})?> _readVideoPosition() async {
+    try {
+      final raw = await _webController.runJavaScriptReturningResult(r'''
+(function(){
+  try {
+    var v = document.querySelector('video');
+    if (!v) return '';
+    var d = isFinite(v.duration) ? v.duration : 0;
+    return v.currentTime + ',' + d;
+  } catch(e) { return ''; }
+})()
+''');
+      final text = raw?.toString().replaceAll('"', '').trim() ?? '';
+      final parts = text.split(',');
+      if (parts.length != 2) return null;
+      final position = double.tryParse(parts[0]);
+      final duration = double.tryParse(parts[1]);
+      if (position == null || duration == null) return null;
+      return (position: position, duration: duration);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _pollAndSaveProgress() async {
+    if (!mounted || !_playbackStarted) return;
+    final pos = await _readVideoPosition();
+    if (pos == null) return;
+    // Don't overwrite a saved resume point with a fresh stream that is
+    // still near the start (initial load, server switch, retry) before
+    // the resume seek has applied — or after it failed, until playback
+    // catches back up to near the saved point.
+    if ((!_resumeSeekApplied || _resumeSeekFailed) &&
+        _resumePositionSeconds > 10 &&
+        pos.position < _resumePositionSeconds - 15) {
+      return;
+    }
+    _lastKnownPositionSeconds = pos.position;
+    if (pos.duration > 0) _lastKnownDurationSeconds = pos.duration;
+    _saveProgressNow();
+  }
+
+  /// Persists progress. During playback this only writes when the
+  /// position moved at least 4 seconds since the last save, so the
+  /// history revision (and Home/Profile rebuilds) don't churn every
+  /// poll. [force] is used on dispose / lifecycle pause / server switch.
+  void _saveProgressNow({bool force = false}) {
+    if (_lastKnownPositionSeconds < 5) return;
+    if (!force &&
+        (_lastKnownPositionSeconds - _lastSavedPositionSeconds).abs() < 4) {
+      return;
+    }
+    _lastSavedPositionSeconds = _lastKnownPositionSeconds;
+    final movie = widget.movie;
+    WatchHistoryService().saveProgress(
+      WatchEntry(
+        movieId: movie.id,
+        title: movie.title,
+        posterUrl: movie.posterUrl,
+        backdropUrl: movie.backdropUrl,
+        mediaType: movie.mediaType,
+        year: movie.year,
+        rating: movie.rating,
+        season: _progressSeason,
+        episode: _progressEpisode,
+        episodeTitle: _progressEpisodeTitle,
+        positionSeconds: _lastKnownPositionSeconds,
+        durationSeconds: _lastKnownDurationSeconds,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+        isHindiDubbed: movie.isHindiDubbed,
+        originalLanguage: movie.originalLanguage,
+      ),
+    );
+  }
+
+  /// Called before a server switch / retry / audio-language reload so
+  /// the new stream seeks back to where playback was instead of
+  /// restarting from 0 and overwriting the saved history.
+  void _prepareResumeForReload() {
+    _saveProgressNow(force: true);
+    if (_lastKnownPositionSeconds > 10) {
+      _resumePositionSeconds = _lastKnownPositionSeconds;
+    }
+    _resumeSeekApplied = false;
+    _resumeSeekFailed = false;
+    _resumeSeekInFlight = false;
+  }
+
+  /// One-time seek to the saved position after playback first starts
+  /// (and again after every server switch / retry). Retries briefly
+  /// while metadata loads; gives up silently if the element never
+  /// becomes seekable (e.g. cross-origin embed without a reachable
+  /// <video>), leaving normal playback untouched.
+  Future<void> _maybeApplyResumeSeek() async {
+    if (_resumeSeekApplied || _resumeSeekInFlight) return;
+    // initState load may still be in flight on fast starts; re-read once.
+    if (_resumePositionSeconds <= 10) await _loadResumePosition();
+    if (_resumePositionSeconds <= 10) {
+      _resumeSeekApplied = true;
+      return;
+    }
+    _resumeSeekInFlight = true;
+    try {
+      for (var attempt = 0; attempt < 8; attempt++) {
+        if (!mounted || _resumeSeekApplied) return;
+        final pos = await _readVideoPosition();
+        if (pos != null) {
+          // Already past the resume point (user seeked / stream resumed
+          // on its own): never fight the user.
+          if (pos.position > _resumePositionSeconds - 5 &&
+              pos.position > 10) {
+            _resumeSeekApplied = true;
+            _resumeSeekFailed = false;
+            return;
+          }
+          if (pos.duration > 0 &&
+              _resumePositionSeconds < pos.duration - 5) {
+            final target = _resumePositionSeconds.toStringAsFixed(1);
+            await _webController.runJavaScript(
+              "try { var v = document.querySelector('video'); "
+              "if (v) { v.currentTime = $target; } } catch(e) {}",
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 700));
+            final after = await _readVideoPosition();
+            if (after != null &&
+                (after.position - _resumePositionSeconds).abs() < 15) {
+              _resumeSeekApplied = true;
+              _resumeSeekFailed = false;
+              _lastKnownPositionSeconds = after.position;
+              if (after.duration > 0) {
+                _lastKnownDurationSeconds = after.duration;
+              }
+              return;
+            }
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+      }
+      // Could not seek on this server. Mark applied so we don't retry
+      // mid-playback, but flag failed so polling keeps protecting the
+      // saved resume point until playback catches up to it. A server
+      // switch resets both flags and tries again.
+      _resumeSeekApplied = true;
+      _resumeSeekFailed = true;
+    } catch (_) {
+      _resumeSeekApplied = true;
+      _resumeSeekFailed = true;
+    } finally {
+      _resumeSeekInFlight = false;
+    }
+  }
+
   Future<void> _initSystemVolume() async {
     _audioChannel.setMethodCallHandler((call) async {
       if (call.method == 'onVolumeChanged') {
@@ -180,7 +386,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _saveProgressNow(force: true);
+    }
+  }
+
+  @override
   void dispose() {
+    _progressTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _saveProgressNow(force: true);
     try {
       _audioChannel.invokeMethod('setInterceptVolumeKeys', {'enabled': false});
       _audioChannel.setMethodCallHandler(null);
@@ -248,6 +466,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (!mounted) return;
         if (msg == 'PLAYBACK_STARTED') {
           _loadWatchdogTimer?.cancel();
+          _maybeApplyResumeSeek();
           setState(() {
             _playbackStarted = true;
             _hasLoadedSuccessfully = true;
@@ -356,7 +575,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             setState(() {
               _isLoading = false;
               _hasLoadedSuccessfully = true;
+              _playbackStarted = true;
             });
+            _maybeApplyResumeSeek();
           }
         },
         onWebResourceError: (err) {
@@ -825,6 +1046,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _switchServer(int index, {bool auto = false}) {
     if (index < 0 || index >= _currentServers.length) return;
+    _prepareResumeForReload();
     _activeLoadToken++;
     _loadWatchdogTimer?.cancel();
     setState(() {
@@ -887,6 +1109,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _switchEpisode(Episode ep) async {
+    // Save the outgoing episode's progress before switching identity.
+    await _pollAndSaveProgress();
+    _saveProgressNow(force: true);
+    _progressSeason = ep.seasonNumber;
+    _progressEpisode = ep.episodeNumber;
+    _progressEpisodeTitle =
+        'S${ep.seasonNumber} E${ep.episodeNumber}: ${ep.name}';
+    _resumePositionSeconds = 0;
+    _resumeSeekApplied = false;
+    _resumeSeekFailed = false;
+    _resumeSeekInFlight = false;
+    _lastKnownPositionSeconds = 0;
+    _lastKnownDurationSeconds = 0;
+    _lastSavedPositionSeconds = -1;
+    await _loadResumePosition();
     _activeLoadToken++;
     _loadWatchdogTimer?.cancel();
     setState(() {
@@ -989,6 +1226,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
 
+    _prepareResumeForReload();
     _activeLoadToken++;
     _loadWatchdogTimer?.cancel();
     setState(() {
