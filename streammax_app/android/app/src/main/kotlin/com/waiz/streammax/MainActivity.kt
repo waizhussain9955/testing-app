@@ -19,6 +19,16 @@ import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaLoadRequestData
+import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.common.images.WebImage
+import androidx.mediarouter.app.MediaRouteChooserDialogFragment
+import androidx.mediarouter.media.MediaRouteSelector
+import com.google.android.gms.cast.CastMediaControlIntent
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -28,6 +38,11 @@ class MainActivity : FlutterActivity() {
     private val NETWORK_CHANNEL = "com.waiz.streammax/network"
     private val STORAGE_CHANNEL = "com.waiz.streammax/storage"
     private val DOWNLOAD_CHANNEL = "com.waiz.streammax/download_service"
+    private val CAST_CHANNEL = "com.waiz.streammax/cast"
+
+    // Media waiting for a Cast session to connect.
+    private var pendingCast: Map<String, Any?>? = null
+    private var castListener: SessionManagerListener<CastSession>? = null
 
     private var audioChannel: MethodChannel? = null
     private var interceptVolumeKeys = false
@@ -198,6 +213,109 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 6. Google Cast channel. Dart sends a direct stream URL
+        // (.m3u8/.mp4); we show the device picker and load the media
+        // on the TV once the session connects.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CAST_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "cast" -> {
+                    try {
+                        val media = mapOf<String, Any?>(
+                            "url" to call.argument<String>("url"),
+                            "title" to call.argument<String>("title"),
+                            "poster" to call.argument<String>("poster"),
+                            "contentType" to call.argument<String>("contentType"),
+                            "positionMs" to (call.argument<Number>("positionMs")?.toLong() ?: 0L)
+                        )
+                        val castContext = CastContext.getSharedInstance(this)
+                        val session = castContext.sessionManager.currentCastSession
+                        if (session != null && session.isConnected) {
+                            loadCastMedia(session, media)
+                            result.success("playing")
+                        } else {
+                            pendingCast = media
+                            ensureCastListener(castContext)
+                            showCastPicker()
+                            result.success("picker")
+                        }
+                    } catch (e: Exception) {
+                        result.success("error:${e.message}")
+                    }
+                }
+                "stop" -> {
+                    try {
+                        CastContext.getSharedInstance(this)
+                            .sessionManager.endCurrentSession(true)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun ensureCastListener(castContext: CastContext) {
+        if (castListener != null) return
+        val listener = object : SessionManagerListener<CastSession> {
+            override fun onSessionStarted(session: CastSession, sessionId: String) {
+                pendingCast?.let { loadCastMedia(session, it) }
+                pendingCast = null
+            }
+            override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
+                pendingCast?.let { loadCastMedia(session, it) }
+                pendingCast = null
+            }
+            override fun onSessionStarting(session: CastSession) {}
+            override fun onSessionStartFailed(session: CastSession, error: Int) {
+                pendingCast = null
+            }
+            override fun onSessionEnding(session: CastSession) {}
+            override fun onSessionEnded(session: CastSession, error: Int) {}
+            override fun onSessionResuming(session: CastSession, sessionId: String) {}
+            override fun onSessionResumeFailed(session: CastSession, error: Int) {}
+            override fun onSessionSuspended(session: CastSession, reason: Int) {}
+        }
+        castListener = listener
+        castContext.sessionManager.addSessionManagerListener(
+            listener, CastSession::class.java
+        )
+    }
+
+    private fun showCastPicker() {
+        val selector = MediaRouteSelector.Builder()
+            .addControlCategory(
+                CastMediaControlIntent.categoryForCast(
+                    CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID
+                )
+            )
+            .build()
+        val dialog = MediaRouteChooserDialogFragment()
+        dialog.routeSelector = selector
+        dialog.show(supportFragmentManager, "cast_picker")
+    }
+
+    private fun loadCastMedia(session: CastSession, media: Map<String, Any?>) {
+        val url = media["url"] as? String ?: return
+        val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
+            putString(MediaMetadata.KEY_TITLE, media["title"] as? String ?: "StreamMax")
+            (media["poster"] as? String)?.let {
+                if (it.isNotEmpty()) addImage(WebImage(Uri.parse(it)))
+            }
+        }
+        val mediaInfo = MediaInfo.Builder(url)
+            .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+            .setContentType(media["contentType"] as? String ?: "video/mp4")
+            .setMetadata(metadata)
+            .build()
+        val request = MediaLoadRequestData.Builder()
+            .setMediaInfo(mediaInfo)
+            .setAutoplay(true)
+            .setCurrentTime(media["positionMs"] as? Long ?: 0L)
+            .build()
+        session.remoteMediaClient?.load(request)
     }
 
     private fun requestNotificationPermissionIfNeeded() {

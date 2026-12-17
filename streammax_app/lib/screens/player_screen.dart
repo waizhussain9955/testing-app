@@ -641,6 +641,83 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// Casts the currently playing stream to a Chromecast / Android TV.
+  /// Only direct .m3u8/.mp4 streams can be cast; embed/iframe servers
+  /// whose video cannot be reached show a clear "nahi play hogi"
+  /// message instead of failing silently.
+  Future<void> _castToTv() async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('TV ke liye stream check ho raha hai...'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+    final url = await _capturePlayingStreamUrl();
+    if (!mounted) return;
+    final lower = (url ?? '').split('?').first.toLowerCase();
+    final isDirect = lower.endsWith('.m3u8') || lower.endsWith('.mp4');
+    if (url == null || !isDirect) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF131720),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          icon: const Icon(Icons.cast_rounded,
+              color: Color(0xFFE50914), size: 36),
+          title: const Text(
+            'Ye TV par play nahi hogi',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+          content: const Text(
+            'Is server ki video seedhi cast nahi ho sakti. '
+            'Koi doosra server select karke phir cast karo, '
+            'ya Profile se screen mirror kar lo.',
+            style: TextStyle(color: Color(0xFF9EA3AE), height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Theek hai',
+                  style: TextStyle(color: Color(0xFFE50914))),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    try {
+      const channel = MethodChannel('com.waiz.streammax/cast');
+      final result = await channel.invokeMethod<String>('cast', {
+        'url': url,
+        'title': widget.movie.title,
+        'poster': widget.movie.posterUrl ?? '',
+        'contentType':
+            lower.endsWith('.m3u8') ? 'application/x-mpegURL' : 'video/mp4',
+        'positionMs': (_lastKnownPositionSeconds * 1000).round(),
+      });
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(result == 'playing'
+              ? 'TV par play ho raha hai'
+              : 'TV select karo, video wahan chalegi'),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Cast nahi ho saka. TV aur phone ek hi Wi-Fi par hon.'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
   /// Downloads the episode currently playing, from the server it is playing
   /// on. Opens the server picker with the playing server marked; picking it
   /// first tries to capture the live stream URL from the WebView (that is
@@ -1386,6 +1463,13 @@ class _PlayerScreenState extends State<PlayerScreen>
                         tooltip: 'Cinema Mode',
                         onPressed: _toggleOrientation,
                       ),
+                      if (!_isOfflineMode)
+                        IconButton(
+                          icon: const Icon(Icons.cast_rounded,
+                              color: Colors.white, size: 22),
+                          tooltip: 'Cast to TV',
+                          onPressed: _castToTv,
+                        ),
                       if (!_isOfflineMode)
                         IconButton(
                           icon: const Icon(Icons.file_download_outlined,

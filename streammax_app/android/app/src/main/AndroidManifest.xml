@@ -14,6 +14,10 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
+        <!-- Google Cast options provider -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.waiz.streammax.CastOptionsProvider" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
