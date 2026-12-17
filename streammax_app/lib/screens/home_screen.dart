@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/moviebox_service.dart';
 import '../services/player/stream_resolver_service.dart';
 import '../widgets/home/top_latest_slider.dart';
+import '../widgets/streammax_logo.dart';
 import 'movie_detail_screen.dart';
 import 'player_screen.dart';
 import 'provider_search_screen.dart';
@@ -212,28 +213,8 @@ class _HomeScreenState extends State<HomeScreen> {
               scrolledUnderElevation: 0,
               title: Row(
                 children: [
-                  // StreamMax "S" logo mark (same as the app icon /
-                  // download notification): white S on a red rounded
-                  // square.
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD81E26),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: const Text(
-                      'S',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        fontStyle: FontStyle.italic,
-                        fontSize: 22,
-                        height: 1,
-                      ),
-                    ),
-                  ),
+                  // Original StreamMax logo (MDPI-01.svg).
+                  const StreamMaxLogo(size: 34),
                   const SizedBox(width: 8),
                   const Text(
                     'STREAMMAX',

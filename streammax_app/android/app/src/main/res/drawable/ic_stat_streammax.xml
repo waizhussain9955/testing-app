@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- StreamMax "S" logo mark as a monochrome notification icon.
-     Android tints it with the notification color (red), so it shows
-     as a white S on a red circle, like LinkedIn's "in" on blue. -->
+<!-- Original StreamMax "S" logo mark, exact path from MDPI-01.svg
+     (48x48). White silhouette; Android tints it with the
+     notification color (red), so it shows as a white S on a red
+     circle, like LinkedIn's "in" on blue. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="48"
+    android:viewportHeight="48">
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M17,3 L7,3 L5,10 L14,12 L7,14 L5,21 L17,21 L19,14 L10,12 L17,10 Z" />
+        android:pathData="M27.97,6.05 L7.25,13.09 c-1.44,0.49 -1.59,2.48 -0.23,3.17 l19.18,9.81 c1.25,0.64 1.12,2.47 -0.22,2.92 L6.87,35.43 l12.88,6.52 l21.1,-7.29 c1.33,-0.46 1.45,-2.29 0.19,-2.93 l-19.25,-9.66 c-1.37,-0.69 -1.23,-2.69 0.23,-3.17 l19.03,-6.33 L27.97,6.05 z" />
 </vector>
