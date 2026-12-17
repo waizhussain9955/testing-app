@@ -870,6 +870,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                     );
                                   } else {
                                     final messenger = ScaffoldMessenger.of(context);
+                                    // Capture the Navigator now: by the time
+                                    // the SnackBar action is tapped, this
+                                    // screen's context may be deactivated
+                                    // (user navigated away), and
+                                    // Navigator.of(context) would throw.
+                                    final navigator = Navigator.of(context);
                                     messenger.showSnackBar(
                                       SnackBar(
                                         behavior: SnackBarBehavior.floating,
@@ -933,8 +939,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                                 label: 'Providers',
                                                 textColor: const Color(0xFF00E676),
                                                 onPressed: () {
-                                                  Navigator.push(
-                                                    context,
+                                                  navigator.push(
                                                     MaterialPageRoute(
                                                       builder: (_) => ProviderSearchScreen(
                                                         initialQuery: _currentMovie.title,
