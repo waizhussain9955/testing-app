@@ -19,7 +19,7 @@ import android.view.KeyEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import com.google.android.gms.cast.MediaInfo
@@ -35,7 +35,7 @@ import com.google.android.gms.cast.CastMediaControlIntent
 import java.io.File
 import kotlin.math.roundToInt
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private val UPDATER_CHANNEL = "com.waiz.streammax/updater"
     private val AUDIO_CHANNEL = "com.waiz.streammax/audio"
     private val NETWORK_CHANNEL = "com.waiz.streammax/network"
