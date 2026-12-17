@@ -66,8 +66,8 @@ class MainActivity : FlutterFragmentActivity() {
                                 val intent = Intent(Intent.ACTION_VIEW).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
                                     val uri: Uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
+                                        this@MainActivity,
+                                        "${packageName}.fileprovider",
                                         file
                                     )
                                     setDataAndType(uri, "application/vnd.android.package-archive")
