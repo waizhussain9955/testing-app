@@ -172,6 +172,29 @@ class MainActivity : FlutterActivity() {
                     DownloadForegroundService.stop(this)
                     result.success(true)
                 }
+                "requestBatteryExemption" -> {
+                    // Ask Android to exempt StreamMax from battery
+                    // optimization so background downloads survive OEM
+                    // battery savers. No-op if already exempt.
+                    try {
+                        val pm = getSystemService(Context.POWER_SERVICE)
+                            as android.os.PowerManager
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                            !pm.isIgnoringBatteryOptimizations(packageName)
+                        ) {
+                            val intent = Intent(
+                                android.provider.Settings
+                                    .ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                            ).apply {
+                                data = Uri.parse("package:$packageName")
+                            }
+                            startActivity(intent)
+                        }
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }

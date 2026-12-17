@@ -42,6 +42,15 @@ class DownloadForegroundService : Service() {
         var isRunning: Boolean = false
             private set
 
+        // Last notification shown, so onTaskRemoved can re-post it if
+        // the user swipes the app away mid-download.
+        @Volatile
+        var lastTitle: String = "Downloading"
+        @Volatile
+        var lastText: String = "StreamMax is downloading in the background"
+        @Volatile
+        var lastProgress: Int = -1
+
         fun start(context: Context, title: String, text: String, progress: Int) {
             val intent = Intent(context, DownloadForegroundService::class.java).apply {
                 action = ACTION_START
@@ -95,6 +104,11 @@ class DownloadForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent != null && intent.action != ACTION_STOP) {
+            lastTitle = intent.getStringExtra(EXTRA_TITLE) ?: lastTitle
+            lastText = intent.getStringExtra(EXTRA_TEXT) ?: lastText
+            lastProgress = intent.getIntExtra(EXTRA_PROGRESS, lastProgress)
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 isRunning = false
@@ -124,10 +138,27 @@ class DownloadForegroundService : Service() {
                 isRunning = true
             }
         }
-        // If the system kills us under memory pressure, don't auto-restart
-        // with a stale notification; Dart re-starts us on the next
-        // active-download notification update.
-        return START_NOT_STICKY
+        // Sticky: if the system kills us under memory pressure while a
+        // download is active, restart so the process (and Dart download
+        // loop) has a chance to come back. Dart stops us explicitly
+        // when no download is active.
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // User swiped the app away from Recents mid-download. On many
+        // OEM builds this only removes the task; re-asserting the
+        // foreground service keeps the process + notification alive so
+        // the Dart download keeps running. If the OEM kills the whole
+        // process anyway (Tecno/HiOS often does), DownloadService
+        // auto-resumes the interrupted download on next launch.
+        if (isRunning) {
+            try {
+                start(this, lastTitle, lastText, lastProgress)
+            } catch (_: Exception) {
+            }
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

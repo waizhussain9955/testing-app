@@ -542,10 +542,16 @@ class DownloadService {
       final prefs = await SharedPreferences.getInstance();
       final savedList = prefs.getStringList(_storageKey) ?? [];
       final loadedItems = <DownloadItem>[];
+      // Downloads that were actively downloading/resolving when the app
+      // was closed (swiped away / killed) — as opposed to ones the user
+      // paused themselves. These auto-resume below.
+      final interrupted = <DownloadItem>[];
 
       for (final raw in savedList) {
         try {
-          final item = DownloadItem.fromJson(json.decode(raw));
+          final decoded = json.decode(raw) as Map<String, dynamic>;
+          final rawStatus = decoded['status'] as String?;
+          final item = DownloadItem.fromJson(decoded);
           if (item.isCompleted) {
             // Verify completed file actually exists on disk with non-zero bytes
             if (item.localPath != null &&
@@ -556,12 +562,36 @@ class DownloadService {
           } else if (item.status == DownloadStatus.paused ||
               item.status == DownloadStatus.failed) {
             loadedItems.add(item);
+            if (rawStatus == DownloadStatus.downloading.name ||
+                rawStatus == DownloadStatus.resolving.name) {
+              interrupted.add(item);
+            }
           }
         } catch (_) {}
       }
 
       downloadsNotifier.value = loadedItems;
       _isInitialized = true;
+
+      // Auto-resume downloads interrupted by the app being closed, so
+      // reopening the app picks them straight back up. Downloads the
+      // user paused manually stay paused. Fire-and-forget: init() is
+      // awaited before runApp and must not block startup.
+      for (final item in interrupted) {
+        debugPrint(
+            '[DownloadService] Auto-resuming interrupted download: ${item.movie.title}');
+        unawaited(resumeDownload(
+          item.movie.id,
+          season: item.seasonNumber,
+          episode: item.episodeNumber,
+        ).catchError((Object e) {
+          debugPrint('[DownloadService] Auto-resume failed: $e');
+          return const DownloadResult(
+            outcome: DownloadOutcome.failed,
+            message: 'Auto-resume failed.',
+          );
+        }));
+      }
     } catch (e) {
       debugPrint('[DownloadService] Error loading persistent downloads: $e');
     }
@@ -621,6 +651,12 @@ class DownloadService {
     if (_foregroundServiceRunning && key == _lastNotificationKey) return;
     _lastNotificationKey = key;
     final method = _foregroundServiceRunning ? 'update' : 'start';
+    if (!_foregroundServiceRunning) {
+      // First active download: ask Android to exempt StreamMax from
+      // battery optimization (once), so OEM battery savers (Tecno/HiOS
+      // etc.) are less likely to kill the download in the background.
+      unawaited(_requestBatteryExemptionOnce());
+    }
     _foregroundServiceRunning = true;
     _downloadChannel.invokeMethod(method, {
       'title': title,
@@ -628,6 +664,15 @@ class DownloadService {
       'progress':
           first.status == DownloadStatus.resolving ? -1 : percent,
     }).catchError((_) => null);
+  }
+
+  Future<void> _requestBatteryExemptionOnce() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('battery_exemption_requested') ?? false) return;
+      await prefs.setBool('battery_exemption_requested', true);
+      await _downloadChannel.invokeMethod('requestBatteryExemption');
+    } catch (_) {}
   }
 
   static final Map<String, String> _webHeaders = {
