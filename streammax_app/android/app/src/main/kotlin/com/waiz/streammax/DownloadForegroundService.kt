@@ -203,14 +203,11 @@ class DownloadForegroundService : Service() {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
-            // StreamMax logo: launcher icon as both the small icon and
-            // the large icon shown in the expanded notification.
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setLargeIcon(
-                android.graphics.BitmapFactory.decodeResource(
-                    resources, R.mipmap.ic_launcher
-                )
-            )
+            // StreamMax logo like LinkedIn's notification: white "S"
+            // mark on a red circle at the left. Android tints the
+            // monochrome small icon with the notification color.
+            .setSmallIcon(R.drawable.ic_stat_streammax)
+            .setColor(0xFFD81E26.toInt())
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
