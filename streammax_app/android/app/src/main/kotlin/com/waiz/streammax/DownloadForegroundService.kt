@@ -208,6 +208,13 @@ class DownloadForegroundService : Service() {
             // monochrome small icon with the notification color.
             .setSmallIcon(R.drawable.ic_stat_streammax)
             .setColor(0xFFD81E26.toInt())
+            // Full S logo on the right too, so the brand shows even
+            // on OEM skins that tint the small icon grey.
+            .setLargeIcon(
+                android.graphics.BitmapFactory.decodeResource(
+                    resources, R.mipmap.ic_launcher
+                )
+            )
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

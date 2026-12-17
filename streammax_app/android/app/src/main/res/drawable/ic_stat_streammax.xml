@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- StreamMax original logo mark (play button in a circle, as on the
-     home screen header) as a monochrome notification icon. Android
-     tints it with the notification color (red), leaving the play
-     triangle transparent — red circle, dark triangle, like the
-     in-app logo. -->
+<!-- StreamMax "S" logo mark as a monochrome notification icon.
+     Android tints it with the notification color (red), so it shows
+     as a white S on a red circle, like LinkedIn's "in" on blue. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -11,6 +9,5 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M12,2 a10,10 0 1,0 0.001,0 Z M10,8.2 L16.2,12 L10,15.8 Z" />
+        android:pathData="M17,3 L7,3 L5,10 L14,12 L7,14 L5,21 L17,21 L19,14 L10,12 L17,10 Z" />
 </vector>

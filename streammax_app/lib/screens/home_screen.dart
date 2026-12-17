@@ -212,13 +212,27 @@ class _HomeScreenState extends State<HomeScreen> {
               scrolledUnderElevation: 0,
               title: Row(
                 children: [
+                  // StreamMax "S" logo mark (same as the app icon /
+                  // download notification): white S on a red rounded
+                  // square.
                   Container(
-                    padding: const EdgeInsets.all(4),
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE50914).withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
+                      color: const Color(0xFFD81E26),
+                      borderRadius: BorderRadius.circular(9),
                     ),
-                    child: const Icon(Icons.play_circle_fill, color: Color(0xFFE50914), size: 26),
+                    child: const Text(
+                      'S',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontStyle: FontStyle.italic,
+                        fontSize: 22,
+                        height: 1,
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 8),
                   const Text(
