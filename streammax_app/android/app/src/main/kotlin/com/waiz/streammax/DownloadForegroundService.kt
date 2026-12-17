@@ -201,23 +201,39 @@ class DownloadForegroundService : Service() {
             this, 0, openIntent, pendingFlags
         )
 
+        // Custom layout with the StreamMax logo on the left, like
+        // LinkedIn's notification. The standard small icon is rendered
+        // black-on-black by Tecno/HiOS, so the logo lives in the
+        // custom view instead, where the phone cannot recolor it.
+        val night = (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val titleColor = if (night) android.graphics.Color.WHITE
+            else android.graphics.Color.BLACK
+        val textColor = if (night) 0xFFB0B0B0.toInt() else 0xFF555555.toInt()
+        val customView = android.widget.RemoteViews(
+            packageName, R.layout.notification_download
+        ).apply {
+            setImageViewResource(R.id.notification_logo, R.mipmap.ic_launcher)
+            setTextViewText(R.id.notification_title, title)
+            setTextColor(R.id.notification_title, titleColor)
+            setTextViewText(R.id.notification_text, text)
+            setTextColor(R.id.notification_text, textColor)
+            if (progress in 0..100) {
+                setProgressBar(R.id.notification_progress, 100, progress, false)
+            } else {
+                setProgressBar(R.id.notification_progress, 0, 0, true)
+            }
+        }
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
-            // StreamMax logo like LinkedIn's notification: white "S"
-            // mark on a red circle at the left. Drawn as a bitmap in
-            // code because some OEM skins (Tecno/HiOS) render the
-            // monochrome vector small icon black-on-black instead of
-            // tinting it with the notification color.
             .setSmallIcon(IconCompat.createWithBitmap(logoBitmap()))
             .setColor(0xFFD81E26.toInt())
-            // Full S logo on the right too, so the brand shows even
-            // on OEM skins that tint the small icon grey.
-            .setLargeIcon(
-                android.graphics.BitmapFactory.decodeResource(
-                    resources, R.mipmap.ic_launcher
-                )
-            )
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(customView)
+            .setCustomBigContentView(customView)
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
