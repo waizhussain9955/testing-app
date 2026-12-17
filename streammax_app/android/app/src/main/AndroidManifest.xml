@@ -18,6 +18,13 @@
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.waiz.streammax.CastOptionsProvider" />
+        <!-- Push notification icon + color (StreamMax S, red) -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_streammax" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/streammax_red" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

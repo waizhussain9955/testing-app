@@ -9,6 +9,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
@@ -253,6 +256,73 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 else -> result.notImplemented()
+            }
+        }
+
+        // 7. Foreground push display. FCM does not show a tray
+        // notification while the app is open, so Dart asks us to post
+        // one natively with the StreamMax icon.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.waiz.streammax/push").setMethodCallHandler { call, result ->
+            if (call.method == "show") {
+                try {
+                    val title = call.argument<String>("title") ?: "StreamMax"
+                    val body = call.argument<String>("body") ?: ""
+                    val manager = getSystemService(Context.NOTIFICATION_SERVICE)
+                        as NotificationManager
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        manager.getNotificationChannel("streammax_push") == null
+                    ) {
+                        manager.createNotificationChannel(
+                            NotificationChannel(
+                                "streammax_push",
+                                "Notifications",
+                                NotificationManager.IMPORTANCE_HIGH
+                            )
+                        )
+                    }
+                    val openIntent = Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }
+                    val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    } else {
+                        PendingIntent.FLAG_UPDATE_CURRENT
+                    }
+                    val notification = androidx.core.app.NotificationCompat.Builder(
+                        this, "streammax_push"
+                    )
+                        .setSmallIcon(R.drawable.ic_stat_streammax)
+                        .setColor(0xFFD81E26.toInt())
+                        .setLargeIcon(
+                            android.graphics.BitmapFactory.decodeResource(
+                                resources, R.mipmap.ic_launcher
+                            )
+                        )
+                        .setContentTitle(title)
+                        .setContentText(body)
+                        .setStyle(
+                            androidx.core.app.NotificationCompat.BigTextStyle()
+                                .bigText(body)
+                        )
+                        .setContentIntent(
+                            PendingIntent.getActivity(this, 1, openIntent, pendingFlags)
+                        )
+                        .setAutoCancel(true)
+                        .setPriority(
+                            androidx.core.app.NotificationCompat.PRIORITY_HIGH
+                        )
+                        .build()
+                    manager.notify(
+                        (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
+                        notification
+                    )
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.success(false)
+                }
+            } else {
+                result.notImplemented()
             }
         }
     }
