@@ -141,24 +141,6 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(false)
                     }
                 }
-                "openUrl" -> {
-                    // Opens an official external page (e.g. JioHotstar)
-                    // in the browser / official app. https only.
-                    try {
-                        val url = call.argument<String>("url") ?: ""
-                        if (!url.startsWith("https://")) {
-                            result.success(false)
-                        } else {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            startActivity(intent)
-                            result.success(true)
-                        }
-                    } catch (e: Exception) {
-                        result.success(false)
-                    }
-                }
                 else -> result.notImplemented()
             }
         }

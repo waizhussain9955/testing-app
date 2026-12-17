@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
@@ -1023,57 +1022,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Official Hindi option: opens JioHotstar (official
-                    // app/site) searching this title. Playback and any
-                    // subscription happen there, not inside StreamMax.
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        icon: const Icon(
-                          Icons.open_in_new_rounded,
-                          color: Color(0xFF4FC3F7),
-                          size: 20,
-                        ),
-                        label: const Text(
-                          'Hindi mein dekho — JioHotstar (Official)',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(
-                            color: Color(0xFF0288D1),
-                            width: 1.2,
-                          ),
-                          backgroundColor: const Color(0xFF131720),
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: () async {
-                          final query = Uri.encodeQueryComponent(
-                            _currentMovie.title,
-                          );
-                          final opened = await const MethodChannel(
-                            'com.waiz.streammax/network',
-                          ).invokeMethod<bool>('openUrl', {
-                            'url': 'https://www.hotstar.com/in/search?q=$query',
-                          }).catchError((_) => false);
-                          if (opened != true && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('JioHotstar nahi khul saka'),
-                              ),
-                            );
-                          }
-                        },
                       ),
                     ),
                     const SizedBox(height: 22),
