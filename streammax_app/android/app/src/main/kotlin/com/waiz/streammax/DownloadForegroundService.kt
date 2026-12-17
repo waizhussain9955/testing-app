@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.IconCompat
 
 /**
  * Foreground service that keeps the app process alive while the existing
@@ -204,9 +205,11 @@ class DownloadForegroundService : Service() {
             .setContentTitle(title)
             .setContentText(text)
             // StreamMax logo like LinkedIn's notification: white "S"
-            // mark on a red circle at the left. Android tints the
-            // monochrome small icon with the notification color.
-            .setSmallIcon(R.drawable.ic_stat_streammax)
+            // mark on a red circle at the left. Drawn as a bitmap in
+            // code because some OEM skins (Tecno/HiOS) render the
+            // monochrome vector small icon black-on-black instead of
+            // tinting it with the notification color.
+            .setSmallIcon(IconCompat.createWithBitmap(logoBitmap()))
             .setColor(0xFFD81E26.toInt())
             // Full S logo on the right too, so the brand shows even
             // on OEM skins that tint the small icon grey.
@@ -227,5 +230,46 @@ class DownloadForegroundService : Service() {
             builder.setProgress(0, 0, true)
         }
         return builder.build()
+    }
+
+    /**
+     * Original StreamMax "S" logo (exact path from MDPI-01.svg, 48x48)
+     * drawn white on a red circle, LinkedIn-notification style.
+     */
+    private fun logoBitmap(): android.graphics.Bitmap {
+        val size = 192
+        val s = size / 48f
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            size, size, android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+        paint.color = 0xFFD81E26.toInt()
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+
+        // Inset the S a little so it sits inside the circle.
+        canvas.save()
+        canvas.translate(size * 0.14f, size * 0.14f)
+        canvas.scale(0.72f, 0.72f)
+        val p = android.graphics.Path().apply {
+            moveTo(27.97f * s, 6.05f * s)
+            lineTo(7.25f * s, 13.09f * s)
+            cubicTo(5.81f * s, 13.58f * s, 5.66f * s, 15.57f * s, 7.02f * s, 16.26f * s)
+            lineTo(26.20f * s, 26.07f * s)
+            cubicTo(27.45f * s, 26.71f * s, 27.32f * s, 28.54f * s, 25.98f * s, 28.99f * s)
+            lineTo(6.87f * s, 35.43f * s)
+            lineTo(19.75f * s, 41.95f * s)
+            lineTo(40.85f * s, 34.66f * s)
+            cubicTo(42.18f * s, 34.20f * s, 42.30f * s, 32.37f * s, 41.04f * s, 31.73f * s)
+            lineTo(21.79f * s, 22.07f * s)
+            cubicTo(20.42f * s, 21.38f * s, 20.56f * s, 19.38f * s, 22.02f * s, 18.90f * s)
+            lineTo(41.05f * s, 12.57f * s)
+            close()
+        }
+        paint.color = android.graphics.Color.WHITE
+        canvas.drawPath(p, paint)
+        canvas.restore()
+        return bitmap
     }
 }
