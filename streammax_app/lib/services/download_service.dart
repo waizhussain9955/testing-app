@@ -690,7 +690,9 @@ class DownloadService {
     return pathLower.endsWith('.mp4') ||
         pathLower.endsWith('.mkv') ||
         pathLower.contains('/api/file/') ||
-        ((hostLower.endsWith('.r2.dev') || hostLower.endsWith('.workers.dev')) &&
+        ((hostLower.endsWith('.r2.dev') ||
+                hostLower.endsWith('.r2.cloudflarestorage.com') ||
+                hostLower.endsWith('.workers.dev')) &&
             !pathLower.endsWith('.html'));
   }
 
@@ -868,10 +870,13 @@ class DownloadService {
 
       // Step 1: hblinks / hubdrive / hubcdn / hubcloud chains
       if (hostLower.contains('hblinks.')) {
+        // HubCloud/HubDrive first: the HubCDN "Instant" files behind
+        // these pages are dead (Googleusercontent 404, verified
+        // 2026-12-18 on GOT S1/S2), HubCloud resolves to a live file.
         for (final pat in [
-          RegExp(r'href=["\x27](https?://hubcdn\.[^"\x27]+)["\x27]', caseSensitive: false),
-          RegExp(r'href=["\x27](https?://hubdrive\.[^"\x27]+)["\x27]', caseSensitive: false),
           RegExp(r'href=["\x27](https?://hubcloud\.[^"\x27]+)["\x27]', caseSensitive: false),
+          RegExp(r'href=["\x27](https?://hubdrive\.[^"\x27]+)["\x27]', caseSensitive: false),
+          RegExp(r'href=["\x27](https?://hubcdn\.[^"\x27]+)["\x27]', caseSensitive: false),
           RegExp(r'href=["\x27](https?://pixeldrain\.[^"\x27]+)["\x27]', caseSensitive: false),
           RegExp(r'href=["\x27]([^"\x27]+\.(?:mp4|mkv)(?:\?[^"\x27]*)?)["\x27]', caseSensitive: false),
         ]) {
@@ -907,7 +912,12 @@ class DownloadService {
 
       if (hostLower.contains('hubcloud.') || hostLower.contains('gamerxyt.')) {
         for (final pat in [
+          // The live file sits on r2.cloudflarestorage.com (206 range
+          // verified 2026-12-18); the workers.dev mirror on the same
+          // page returns 403, so it must come last.
+          RegExp(r'href=["\x27](https?://[^"\x27]+\.r2\.cloudflarestorage\.com/[^"\x27]+)["\x27]', caseSensitive: false),
           RegExp(r'href=["\x27](https?://[^"\x27]+\.r2\.dev/[^"\x27]+)["\x27]', caseSensitive: false),
+          RegExp(r'href=["\x27](https?://[^"\x27]+\.(?:mp4|mkv)(?:\?[^"\x27]*)?)["\x27]', caseSensitive: false),
           RegExp(r'href=["\x27](https?://[^"\x27]+\.workers\.dev/[^"\x27]+)["\x27]', caseSensitive: false),
           RegExp(r'href=["\x27](https?://pixeldrain\.[^"\x27]+)["\x27]', caseSensitive: false),
           RegExp(r'href=["\x27](https?://gamerxyt\.com/hubcloud\.php[^"\x27]+)["\x27]', caseSensitive: false),
@@ -920,6 +930,7 @@ class DownloadService {
 
       // Generic direct media anchor fallback inside intermediate page
       for (final pat in [
+        RegExp(r'href=["\x27](https?://[^"\x27]+\.r2\.cloudflarestorage\.com/[^"\x27]+)["\x27]', caseSensitive: false),
         RegExp(r'href=["\x27](https?://[^"\x27]+\.r2\.dev/[^"\x27]+)["\x27]', caseSensitive: false),
         RegExp(r'href=["\x27](https?://[^"\x27]+\.(?:mp4|mkv)(?:\?[^"\x27]*)?)["\x27]', caseSensitive: false),
       ]) {

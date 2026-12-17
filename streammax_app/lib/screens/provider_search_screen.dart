@@ -269,7 +269,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          ...links.map((link) => _buildLinkTile(link, listing)),
+                          ...links.map((link) => _buildLinkTile(link, listing, links)),
                           const SizedBox(height: 16),
                         ],
                       ),
@@ -284,7 +284,8 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
     );
   }
 
-  Widget _buildLinkTile(ProviderLink link, ProviderListing listing) {
+  Widget _buildLinkTile(
+      ProviderLink link, ProviderListing listing, List<ProviderLink> allLinks) {
     final isWatch = link.kind == 'watch';
     final host = Uri.tryParse(link.url)?.host ?? '';
     return Container(
@@ -370,9 +371,26 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
                 : (epMatch == null
                     ? 0
                     : int.tryParse(epMatch.group(1)!) ?? 0);
+            // HubCDN "Instant" files are dead (Googleusercontent 404,
+            // verified 2026-12-18); the same episode's Drive link
+            // resolves to a live file, so download through that.
+            var downloadUrl = link.url;
+            if ((Uri.tryParse(link.url)?.host ?? '').contains('hubcdn.')) {
+              final epLabel =
+                  RegExp(r'^E(\d{1,2})\b').firstMatch(link.label)?.group(1);
+              for (final other in allLinks) {
+                if ((Uri.tryParse(other.url)?.host ?? '')
+                        .contains('hubdrive.') &&
+                    (epLabel == null ||
+                        other.label.startsWith('E$epLabel'))) {
+                  downloadUrl = other.url;
+                  break;
+                }
+              }
+            }
             final result = await DownloadService().startDownload(
               movie,
-              downloadUrl: link.url,
+              downloadUrl: downloadUrl,
               customTitle: '${listing.title} (${link.label})',
               season: seasonNum,
               episode: epNum,

@@ -272,7 +272,9 @@ class AdBlockerService {
               var el = nodes[i];
               if (!el.parentElement) continue;
               if (el.querySelector && el.querySelector('video')) continue;
-              var txt = (el.innerText || '').toLowerCase();
+              // textContent, not innerText: this scan runs on a timer
+              // during playback and innerText forces layout each pass.
+              var txt = (el.textContent || '').toLowerCase();
               if (txt.length === 0 || txt.length > 320) continue;
               var hit = false;
               for (var j = 0; j < adPhrases.length; j++) {
@@ -286,7 +288,7 @@ class AdBlockerService {
                 var parent = card.parentElement;
                 if (!parent || parent === document.body) break;
                 if (parent.querySelector && parent.querySelector('video')) break;
-                var ptxt = (parent.innerText || '');
+                var ptxt = (parent.textContent || '');
                 if (ptxt.length > 420) break;
                 card = parent;
               }
@@ -307,13 +309,35 @@ class AdBlockerService {
           } catch(e) {}
         };
         cleanupAds();
-        setInterval(cleanupAds, 600);
-        try {
-          var adObserver = new MutationObserver(function() { cleanupAds(); });
-          if (document.body) {
-            adObserver.observe(document.body, { childList: true, subtree: true });
-          }
-        } catch(e) {}
+        // This script is injected on page-started AND page-finished, so
+        // register the timer/observer once per document; otherwise each
+        // injection stacks another full-page scan during playback. The
+        // observer also coalesces bursts (including the removals
+        // cleanupAds itself makes) into one scheduled pass.
+        if (!window.__smAdCleanup) {
+          window.__smAdCleanup = true;
+          setInterval(cleanupAds, 800);
+          try {
+            var adScheduled = false;
+            var adObserver = new MutationObserver(function() {
+              if (adScheduled) return;
+              adScheduled = true;
+              setTimeout(function() {
+                adScheduled = false;
+                cleanupAds();
+              }, 120);
+            });
+            var startObserving = function() {
+              if (document.body) {
+                adObserver.observe(document.body,
+                    { childList: true, subtree: true });
+              } else {
+                setTimeout(startObserving, 300);
+              }
+            };
+            startObserving();
+          } catch(e) {}
+        }
 
         document.addEventListener('click', function(e) {
           var target = e.target;

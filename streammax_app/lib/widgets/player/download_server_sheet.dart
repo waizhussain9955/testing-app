@@ -110,7 +110,9 @@ Future<void> showDownloadServerSheet({
                         return _DownloadServerRow(
                           title: s.name,
                           subtitle: isWatchOnly
-                              ? 'Sirf streaming hai — download ke liye upar wali Hindi row use karo'
+                              ? (onExtraRowTap != null
+                                  ? 'Sirf streaming hai — download ke liye upar wali Hindi row use karo'
+                                  : 'Sirf streaming hai — is server se download nahi hoga, Auto ya dusra server chuno')
                               : 'Quality: ${s.quality}',
                           icon: Icons.dns_rounded,
                           iconColor: isPlaying

@@ -110,6 +110,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _initSystemVolume();
     _selectedServerIndex = 0;
     _currentServers = List.from(widget.servers);
+    _ensureGotHindiServer(widget.seasonNumber ?? 1);
 
     _isHindiAudio =
         widget.initialHindiAudio || widget.movie.prefersHindiDubByDefault;
@@ -718,6 +719,25 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// Game of Thrones (1399): the HDHub4u Hindi Watch page for this
+  /// season sits in the Change Server list alongside the English
+  /// embeds, so Hindi full episodes are one switch away. Appended,
+  /// never the default; skipped when already present (provider entry).
+  void _ensureGotHindiServer(int season) {
+    if (widget.movie.id != 1399) return;
+    if (_currentServers.any((s) => s.url.contains('hdplay4u.tv'))) return;
+    final s = season.clamp(1, 8).toString().padLeft(2, '0');
+    _currentServers = [
+      ..._currentServers,
+      StreamServer(
+        id: 9002,
+        name: '🇮🇳 Hindi — HDHub4u Watch (Season $season Full)',
+        quality: 'Hindi',
+        url: 'https://hdplay4u.tv/series/tt0944947/s-$s',
+      ),
+    ];
+  }
+
   /// Downloads the episode currently playing, from the server it is playing
   /// on. Opens the server picker with the playing server marked; picking it
   /// first tries to capture the live stream URL from the WebView (that is
@@ -1244,6 +1264,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!mounted) return;
     setState(() {
       _currentServers = resolved.servers;
+      _ensureGotHindiServer(ep.seasonNumber);
       _netMirrorStreamUrl = resolved.netMirrorUrl;
       _movieBoxStreamUrl = resolved.movieBoxUrl;
       _selectedServerIndex = 0;
@@ -1347,6 +1368,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _netMirrorStreamUrl = resolved.netMirrorUrl ?? _netMirrorStreamUrl;
       _movieBoxStreamUrl = resolved.movieBoxUrl ?? _movieBoxStreamUrl;
       _currentServers = resolved.servers;
+      _ensureGotHindiServer(widget.seasonNumber ?? 1);
       _selectedServerIndex = 0;
     });
 
@@ -1578,7 +1600,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   Icon(Icons.dns_rounded,
                                       color: Color(0xFFE50914), size: 18),
                                   SizedBox(width: 10),
-                                  Text('Change Mirror',
+                                  Text('Change Server',
                                       style: TextStyle(
                                           color: Colors.white, fontSize: 13)),
                                 ],
