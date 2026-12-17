@@ -23,7 +23,16 @@ class ProviderSearchScreen extends StatefulWidget {
   final String? initialQuery;
   final Movie? movie;
 
-  const ProviderSearchScreen({super.key, this.initialQuery, this.movie});
+  /// 'all' | 'mlsbd' | 'hdhub4u' — Game of Thrones Hindi opens straight
+  /// on HDHub4u so all 8 Hindi seasons list in one place, no MLSBD mix.
+  final String initialProvider;
+
+  const ProviderSearchScreen({
+    super.key,
+    this.initialQuery,
+    this.movie,
+    this.initialProvider = 'all',
+  });
 
   @override
   State<ProviderSearchScreen> createState() => _ProviderSearchScreenState();
@@ -34,7 +43,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
   List<ProviderListing> _results = [];
   bool _isSearching = false;
   bool _hasSearched = false;
-  String _selectedProvider = 'all'; // 'all' | 'mlsbd' | 'hdhub4u'
+  late String _selectedProvider; // 'all' | 'mlsbd' | 'hdhub4u'
 
   /// Hidden WebView that lets the MLSBD provider fetch past Cloudflare.
   /// Mounted as a 1x1 box at the bottom of this screen (see build).
@@ -43,6 +52,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedProvider = widget.initialProvider;
     _webViewFetcher = WebViewFetcher();
     // MLSBD is behind Cloudflare: plain http.get gets 403, so give the
     // MLSBD provider the hidden-WebView fetch as a fallback.
@@ -96,8 +106,21 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
                 );
       }
       if (!mounted) return;
+      // Season packs in order (Season 1, 2, 3...) so a Hindi series
+      // reads top-to-bottom; other listings keep their search rank.
+      int seasonOf(ProviderListing l) {
+        final m = RegExp(r'season\s*(\d+)', caseSensitive: false)
+            .firstMatch(l.title);
+        return m == null ? 999 : int.parse(m.group(1)!);
+      }
+
+      final indexed = res.asMap().entries.toList()
+        ..sort((a, b) {
+          final bySeason = seasonOf(a.value).compareTo(seasonOf(b.value));
+          return bySeason != 0 ? bySeason : a.key.compareTo(b.key);
+        });
       setState(() {
-        _results = res;
+        _results = indexed.map((e) => e.value).toList();
         _isSearching = false;
       });
     } catch (_) {

@@ -731,6 +731,23 @@ class _PlayerScreenState extends State<PlayerScreen>
       context: context,
       servers: _currentServers,
       currentServerIndex: currentIndex,
+      extraRowTitle: widget.movie.id == 1399
+          ? '🇮🇳 Hindi — All Seasons Full Episodes'
+          : null,
+      extraRowSubtitle:
+          'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
+      onExtraRowTap: widget.movie.id == 1399
+          ? () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProviderSearchScreen(
+                    initialQuery: widget.movie.title,
+                    movie: widget.movie,
+                    initialProvider: 'hdhub4u',
+                  ),
+                ),
+              )
+          : null,
       onSelectServer: (server, index) async {
         if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);

@@ -16,6 +16,9 @@ Future<void> showDownloadServerSheet({
   required List<StreamServer> servers,
   int currentServerIndex = -1,
   required void Function(StreamServer? server, int index) onSelectServer,
+  String? extraRowTitle,
+  String? extraRowSubtitle,
+  VoidCallback? onExtraRowTap,
 }) {
   return showModalBottomSheet(
     context: context,
@@ -86,13 +89,29 @@ Future<void> showDownloadServerSheet({
                           onSelectServer(null, -1);
                         },
                       ),
+                      if (extraRowTitle != null && onExtraRowTap != null)
+                        _DownloadServerRow(
+                          title: extraRowTitle,
+                          subtitle: extraRowSubtitle ?? '',
+                          icon: Icons.translate_rounded,
+                          iconColor: const Color(0xFF00E676),
+                          isPlaying: false,
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            onExtraRowTap();
+                          },
+                        ),
                       ...servers.asMap().entries.map((entry) {
                         final idx = entry.key;
                         final s = entry.value;
                         final isPlaying = idx == currentServerIndex;
+                        final isWatchOnly =
+                            s.url.toLowerCase().contains('hdplay4u.tv');
                         return _DownloadServerRow(
                           title: s.name,
-                          subtitle: 'Quality: ${s.quality}',
+                          subtitle: isWatchOnly
+                              ? 'Sirf streaming hai — download ke liye upar wali Hindi row use karo'
+                              : 'Quality: ${s.quality}',
                           icon: Icons.dns_rounded,
                           iconColor: isPlaying
                               ? const Color(0xFFE50914)
@@ -100,7 +119,14 @@ Future<void> showDownloadServerSheet({
                           isPlaying: isPlaying,
                           onTap: () {
                             Navigator.pop(ctx);
-                            onSelectServer(s, idx);
+                            // Watch-only provider pages have no direct
+                            // file; send the user to the Hindi download
+                            // list instead of a dead-end error.
+                            if (isWatchOnly && onExtraRowTap != null) {
+                              onExtraRowTap();
+                            } else {
+                              onSelectServer(s, idx);
+                            }
                           },
                         );
                       }),

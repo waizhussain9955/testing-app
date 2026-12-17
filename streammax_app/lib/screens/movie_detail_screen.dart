@@ -282,6 +282,23 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
   }
 
+  bool get _isGameOfThrones => _currentMovie.id == 1399;
+
+  /// Game of Thrones Hindi: straight to the HDHub4u season list
+  /// (Season 1-8 Hindi full episodes in one place).
+  void _openHindiProviders() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProviderSearchScreen(
+          initialQuery: _currentMovie.title,
+          movie: _currentMovie,
+          initialProvider: 'hdhub4u',
+        ),
+      ),
+    );
+  }
+
   /// Downloads one episode as its own offline item
   /// (`movie_<id>_s<season>e<episode>.mp4` in My Downloads). The user picks
   /// the server first: server URLs embed the episode, so the list is
@@ -301,6 +318,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       context: context,
       servers: servers,
       currentServerIndex: -1,
+      extraRowTitle:
+          _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,
+      extraRowSubtitle:
+          'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
+      onExtraRowTap: _isGameOfThrones ? _openHindiProviders : null,
       onSelectServer: (server, index) async {
         if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);
@@ -388,6 +410,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       context: context,
       servers: servers,
       currentServerIndex: -1,
+      extraRowTitle:
+          _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,
+      extraRowSubtitle:
+          'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
+      onExtraRowTap: _isGameOfThrones ? _openHindiProviders : null,
       onSelectServer: (server, index) async {
         if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);
@@ -847,6 +874,18 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                   ),
                                 ),
                                 onPressed: () async {
+                                  if (_isGameOfThrones && !isDownloaded) {
+                                    // Same sheet as episode downloads:
+                                    // Hindi row on top, then servers.
+                                    await _downloadEpisode(Episode(
+                                      id: 0,
+                                      name: 'Winter Is Coming',
+                                      overview: '',
+                                      episodeNumber: 1,
+                                      seasonNumber: 1,
+                                    ));
+                                    return;
+                                  }
                                   if (isDownloaded) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
@@ -1019,15 +1058,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => ProviderSearchScreen(
-                              initialQuery: _currentMovie.title,
-                              movie: _currentMovie,
-                            ),
-                          ),
-                        ),
+                        onPressed: _isGameOfThrones
+                            ? _openHindiProviders
+                            : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ProviderSearchScreen(
+                                      initialQuery: _currentMovie.title,
+                                      movie: _currentMovie,
+                                    ),
+                                  ),
+                                ),
                       ),
                     ),
                     const SizedBox(height: 22),
