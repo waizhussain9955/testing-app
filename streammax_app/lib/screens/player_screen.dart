@@ -727,9 +727,26 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// Referer/Origin, like the browser XHR that plays it. Carry it in
   /// the download URL's #referer= suffix, which DownloadService splits
   /// back out into headers.
+  bool _isHindiWatchServer(String url) {
+    final u = url.toLowerCase();
+    return u.contains('hdplay4u.tv') || u.contains('play4u.org');
+  }
+
+  bool get _currentIsHindiWatchServer =>
+      _selectedServerIndex >= 0 &&
+      _selectedServerIndex < _currentServers.length &&
+      _isHindiWatchServer(_currentServers[_selectedServerIndex].url);
+
   String _withStreamReferer(String url) {
     if (url.contains('/range/') && !url.contains('#referer=')) {
-      return '$url#referer=https://hdplay4u.tv/';
+      final host = _currentIsHindiWatchServer &&
+              _currentServers[_selectedServerIndex]
+                  .url
+                  .toLowerCase()
+                  .contains('play4u.org')
+          ? 'https://play4u.org/'
+          : 'https://hdplay4u.tv/';
+      return '$url#referer=$host';
     }
     return url;
   }
@@ -774,7 +791,9 @@ class _PlayerScreenState extends State<PlayerScreen>
           ? (_currentEpisodeNumber ?? widget.episodeNumber ?? 1)
           : null,
       episodeTitle: _currentEpisodeTitle ?? widget.episodeTitle,
-      isHindiAudio: _isHindiAudio || widget.movie.id == 1399,
+      isHindiAudio: _isHindiAudio ||
+          widget.movie.id == 1399 ||
+          _currentIsHindiWatchServer,
     );
     if (!mounted) return;
     messenger.hideCurrentSnackBar();
@@ -873,7 +892,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// never the default; skipped when already present (provider entry).
   void _ensureGotHindiServer(int season) {
     if (widget.movie.id != 1399) return;
-    if (_currentServers.any((s) => s.url.contains('hdplay4u.tv'))) return;
+    if (_currentServers.any((s) => _isHindiWatchServer(s.url))) return;
     final s = season.clamp(1, 8).toString().padLeft(2, '0');
     _currentServers = [
       ..._currentServers,
@@ -924,7 +943,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         // Hindi server and auto-download once playback starts.
         if (server != null &&
             index != currentIndex &&
-            server.url.toLowerCase().contains('hdplay4u.tv')) {
+            _isHindiWatchServer(server.url)) {
           _pendingAutoDownload = true;
           _switchServer(index);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -996,7 +1015,9 @@ class _PlayerScreenState extends State<PlayerScreen>
               episodeTitle: epTitle,
               // The HDHub4u Watch stream carries Hindi audio; make the
               // HLS downloader pick the Hindi rendition for GOT.
-              isHindiAudio: _isHindiAudio || widget.movie.id == 1399,
+              isHindiAudio: _isHindiAudio ||
+          widget.movie.id == 1399 ||
+          _currentIsHindiWatchServer,
             );
           } else {
             result = await DownloadService().startDownloadFromServer(

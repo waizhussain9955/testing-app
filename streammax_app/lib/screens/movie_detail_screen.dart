@@ -347,6 +347,51 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
   }
 
+  /// HD Hindi (Play4u) server for one episode, when an IMDb id is known.
+  StreamServer? _hdHindiEpisodeServer(int season, int episode) {
+    final imdb = _currentMovie.imdbId;
+    if (imdb == null || imdb.isEmpty) return null;
+    final s = season.toString().padLeft(2, '0');
+    final e = episode.toString().padLeft(2, '0');
+    return StreamServer(
+      id: 9003,
+      name: '🇮🇳 HD Hindi',
+      quality: '1080p HD',
+      url: 'https://play4u.org/series/$imdb/s-$s/ep-$e',
+    );
+  }
+
+  /// One-tap HD Hindi download for any series: opens the Play4u server
+  /// in the player, which auto-downloads the live Hindi stream.
+  void _downloadHdHindiEpisode(int season, int episode, String title) {
+    final hindi = _hdHindiEpisodeServer(season, episode);
+    if (hindi == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PlayerScreen(
+          movie: _currentMovie,
+          servers: [
+            hindi,
+            ...ApiService.generateServers(
+              _currentMovie.id,
+              isTv: true,
+              season: season,
+              episode: episode,
+              imdbId: _currentMovie.imdbId,
+            ),
+          ],
+          episodeTitle: title,
+          seasonNumber: season,
+          episodeNumber: episode,
+          initialHindiAudio: true,
+          autoDownloadOnPlay: true,
+          allEpisodes: _episodes.isEmpty ? null : List.from(_episodes),
+        ),
+      ),
+    );
+  }
+
   Future<void> _downloadEpisode(Episode episode) async {
     final servers = ApiService.generateServers(
       _currentMovie.id,
@@ -373,7 +418,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                 episode.episodeNumber,
                 'S${episode.seasonNumber} E${episode.episodeNumber} Hindi: ${episode.name}',
               )
-          : null,
+          : () => _downloadHdHindiEpisode(
+                episode.seasonNumber,
+                episode.episodeNumber,
+                'S${episode.seasonNumber} E${episode.episodeNumber} Hindi: ${episode.name}',
+              ),
       onSelectServer: (server, index) async {
         if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);
@@ -473,7 +522,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                 1,
                 'S$_selectedSeasonNumber E1 Hindi',
               )
-          : null,
+          : () => _downloadHdHindiEpisode(
+                _selectedSeasonNumber,
+                1,
+                'S$_selectedSeasonNumber E1 Hindi',
+              ),
       onSelectServer: (server, index) async {
         if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);

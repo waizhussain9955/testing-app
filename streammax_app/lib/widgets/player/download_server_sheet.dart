@@ -116,7 +116,8 @@ Future<void> showDownloadServerSheet({
                         final s = entry.value;
                         final isPlaying = idx == currentServerIndex;
                         final isWatchOnly =
-                            s.url.toLowerCase().contains('hdplay4u.tv');
+                            s.url.toLowerCase().contains('hdplay4u.tv') ||
+                            s.url.toLowerCase().contains('play4u.org');
                         return _DownloadServerRow(
                           title: s.name,
                           subtitle: isWatchOnly

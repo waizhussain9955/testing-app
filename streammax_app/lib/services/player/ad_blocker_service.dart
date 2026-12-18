@@ -74,6 +74,7 @@ class AdBlockerService {
     'hubcloud.lol',
     '4khdhub.one',
     'hdplay4u.tv',
+    'play4u.org',
     'playdrive.vip',
     'hdstream4u.com',
     'inventoryidea.com',
