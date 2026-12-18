@@ -722,6 +722,18 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// The HDPlay4u Hindi stream lives on a /range/<token>.css playlist
+  /// URL on a separate host; that host expects the player page as
+  /// Referer/Origin, like the browser XHR that plays it. Carry it in
+  /// the download URL's #referer= suffix, which DownloadService splits
+  /// back out into headers.
+  String _withStreamReferer(String url) {
+    if (url.contains('/range/') && !url.contains('#referer=')) {
+      return '$url#referer=https://hdplay4u.tv/';
+    }
+    return url;
+  }
+
   /// Downloads the stream that is playing right now (captured live
   /// HLS), with Hindi audio preference for GOT. Used by the detail
   /// screen's one-tap Hindi download.
@@ -756,7 +768,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final isTv = widget.movie.mediaType == 'tv';
     final result = await DownloadService().startDownload(
       widget.movie,
-      downloadUrl: captured,
+      downloadUrl: _withStreamReferer(captured),
       season: isTv ? (widget.seasonNumber ?? 1) : null,
       episode: isTv
           ? (_currentEpisodeNumber ?? widget.episodeNumber ?? 1)
@@ -978,7 +990,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           if (captured != null) {
             result = await DownloadService().startDownload(
               widget.movie,
-              downloadUrl: captured,
+              downloadUrl: _withStreamReferer(captured),
               season: season,
               episode: episode,
               episodeTitle: epTitle,
@@ -1285,6 +1297,21 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _handleAutoFallback(String reason, {bool allowWhenLoaded = false}) {
+    // Offline playback must never fall back to online servers: with
+    // Wi-Fi off that only produces a confusing internet error and ad
+    // pages instead of the downloaded file.
+    if (_isOfflineMode) {
+      _loadWatchdogTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _allMirrorsExhausted = true;
+          _lastErrorReason =
+              'Downloaded file is phone par nahi chal rahi (codec masla ho sakta hai). Dobara download karke dekho.';
+        });
+      }
+      return;
+    }
     if (_playbackStarted) return;
     if (_hasLoadedSuccessfully && !allowWhenLoaded) return;
 

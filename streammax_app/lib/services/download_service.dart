@@ -380,14 +380,24 @@ class DownloadService {
     return true;
   }
 
-  /// True when [rawUrl] points at an HLS playlist (.m3u8/.m3u). Playlists
-  /// are not downloadable media, so they are rejected as a download source
-  /// instead of being saved as a .mp4 file.
+  /// True when [rawUrl] points at an HLS playlist. Playlists are not
+  /// downloadable media files, so they go through the segment downloader
+  /// instead of being saved as a .mp4 file. Besides .m3u8/.m3u, some
+  /// players disguise the master playlist under a /range/<token>.css
+  /// path (HDPlay4u Hindi stream, verified live 2026-12-18: the captured
+  /// URL ends in .css, so an extension-only check discarded it and the
+  /// download dead-ended). Keep this in step with the capture script's
+  /// isHls() in player_screen.dart.
   static bool isHlsPlaylistUrl(String? rawUrl) {
     if (rawUrl == null) return false;
     final clean =
         rawUrl.split('#referer=').first.split('?').first.trim().toLowerCase();
-    return clean.endsWith('.m3u8') || clean.endsWith('.m3u');
+    if (clean.endsWith('.m3u8') || clean.endsWith('.m3u')) return true;
+    final path = Uri.tryParse(clean)?.path ?? clean;
+    return path.contains('/range/') ||
+        path.contains('/hls/') ||
+        path.contains('playlist') ||
+        path.contains('manifest');
   }
 
   static String _noDirectMp4Message(bool isEpisode) => isEpisode
@@ -1564,7 +1574,14 @@ class DownloadService {
       Future<String?> fetchText(String url) async {
         final req = http.Request('GET', Uri.parse(url));
         req.headers['User-Agent'] = _webHeaders['User-Agent']!;
-        if (refererHeader != null) req.headers['Referer'] = refererHeader;
+        if (refererHeader != null) {
+          req.headers['Referer'] = refererHeader;
+          // Browser XHR from the player page also sends Origin; some
+          // stream hosts check it before serving the playlist.
+          try {
+            req.headers['Origin'] = Uri.parse(refererHeader).origin;
+          } catch (_) {}
+        }
         final res =
             await client.send(req).timeout(const Duration(seconds: 20));
         if (res.statusCode != 200) {
@@ -1675,7 +1692,12 @@ class DownloadService {
       Future<bool> fetchSegment(String url, File out) async {
         final req = http.Request('GET', Uri.parse(url));
         req.headers['User-Agent'] = _webHeaders['User-Agent']!;
-        if (refererHeader != null) req.headers['Referer'] = refererHeader;
+        if (refererHeader != null) {
+          req.headers['Referer'] = refererHeader;
+          try {
+            req.headers['Origin'] = Uri.parse(refererHeader).origin;
+          } catch (_) {}
+        }
         final res =
             await client.send(req).timeout(const Duration(seconds: 25));
         if (res.statusCode != 200 && res.statusCode != 206) return false;
