@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+bool _appOpenRetried = false;
 
 /// Rewarded ads: shown before a download starts (user watches a short
 /// ad, then the download begins). If no ad is ready, the download
@@ -24,6 +27,27 @@ class AdsService {
   AppOpenAd? _appOpen;
   bool _loadingAO = false;
   DateTime? _lastShownAO;
+
+  // Caps survive app restarts: last-shown times are persisted, so the
+  // app-open ad does not fire on every cold start.
+  Future<void> loadCapState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      DateTime? read(String k) {
+        final v = prefs.getInt(k);
+        return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+      }
+      _lastShown = read('ad_last_rewarded');
+      _lastShownRI = read('ad_last_rewarded_interstitial');
+      _lastShownAO = read('ad_last_app_open');
+    } catch (_) {}
+  }
+
+  void _saveCap(String key, DateTime when) {
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setInt(key, when.millisecondsSinceEpoch))
+        .catchError((_) => false);
+  }
 
   void preloadRewarded() {
     if (_rewarded != null || _loading) return;
@@ -58,6 +82,7 @@ class AdsService {
     }
     _rewarded = null;
     _lastShown = now;
+    _saveCap('ad_last_rewarded', now);
     var done = false;
     void finish() {
       if (done) return;
@@ -122,6 +147,7 @@ extension AdsServiceFormats on AdsService {
     }
     _rewardedInterstitial = null;
     _lastShownRI = now;
+    _saveCap('ad_last_rewarded_interstitial', now);
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
@@ -164,10 +190,17 @@ extension AdsServiceFormats on AdsService {
     final ad = _appOpen;
     if (ad == null) {
       preloadAppOpen();
+      // First load can take longer than the launch delay; retry once.
+      if (!_appOpenRetried) {
+        _appOpenRetried = true;
+        Future.delayed(
+            const Duration(seconds: 6), () => maybeShowAppOpen());
+      }
       return;
     }
     _appOpen = null;
     _lastShownAO = now;
+    _saveCap('ad_last_app_open', now);
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();

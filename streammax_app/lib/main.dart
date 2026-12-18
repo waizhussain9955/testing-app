@@ -17,8 +17,10 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SettingsService().init();
   // AdMob (native + banner on home). Never blocks launch.
-  MobileAds.instance.initialize();
-  AdsService.instance.preloadAll();
+  MobileAds.instance.initialize().then((_) async {
+    await AdsService.instance.loadCapState();
+    AdsService.instance.preloadAll();
+  });
   // App-open ad shortly after launch (capped inside AdsService).
   Future.delayed(const Duration(seconds: 4),
       () => AdsService.instance.maybeShowAppOpen());
