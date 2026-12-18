@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -649,19 +650,35 @@ class _PlayerScreenState extends State<PlayerScreen>
   // The playing <video> element's own source is the strongest signal;
   // otherwise take the most recently fetched HLS playlist, then an MP4.
   // Bare .ts segments are useless alone: they cannot rebuild the playlist.
-  var hls = null, mp4 = null;
+  var hls = null, master = null, mp4 = null;
   for (var k = 0; k < found.length; k++) {
     var u = found[k].split('#')[0].split('?')[0].toLowerCase();
     if (u.indexOf('.m3u8') !== -1 || u.indexOf('playlist') !== -1 ||
         u.indexOf('/hls/') !== -1 || u.indexOf('manifest') !== -1) {
-      if (u.indexOf('.ts') === -1 && u.indexOf('.vtt') === -1) hls = found[k];
+      if (u.indexOf('.ts') === -1 && u.indexOf('.vtt') === -1) {
+        hls = found[k];
+        // Master playlist carries the Hindi audio rendition; a bare
+        // variant playlist would download video without Hindi audio.
+        if (u.indexOf('master') !== -1) master = found[k];
+      }
     }
     else if (u.indexOf('.mp4') !== -1) { if (!mp4) mp4 = found[k]; }
   }
-  return hls || mp4 || '';
+  return master || hls || mp4 || '';
 })()
 ''');
-      final url = (raw as String?)?.trim() ?? '';
+      // Android WebView returns JS string results JSON-encoded, i.e.
+      // wrapped in quotes: "\"https://...\"". Strip them (same as
+      // _readVideoPosition) or every captured URL looks invalid.
+      var url = raw?.toString().trim() ?? '';
+      if (url.length >= 2 && url.startsWith('"') && url.endsWith('"')) {
+        try {
+          url = jsonDecode(url) as String;
+        } catch (_) {
+          url = url.substring(1, url.length - 1);
+        }
+      }
+      url = url.trim();
       if (url.isEmpty) return null;
       return DownloadService.isValidHttpUrl(url) ? url : null;
     } catch (e) {
