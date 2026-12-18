@@ -10,10 +10,18 @@ import 'services/download_service.dart';
 import 'services/update_service.dart';
 import 'services/firebase_service.dart';
 import 'services/settings_service.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'services/ads_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SettingsService().init();
+  // AdMob (native + banner on home). Never blocks launch.
+  MobileAds.instance.initialize();
+  AdsService.instance.preloadAll();
+  // App-open ad shortly after launch (capped inside AdsService).
+  Future.delayed(const Duration(seconds: 4),
+      () => AdsService.instance.maybeShowAppOpen());
   await DownloadService().init();
   
   // Await Firebase init with a safe 3-second timeout so it never blocks offline launch

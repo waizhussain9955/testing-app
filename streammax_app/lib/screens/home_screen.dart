@@ -1,3 +1,4 @@
+import '../widgets/ads/ad_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../main.dart';
@@ -436,10 +437,12 @@ class _HomeScreenState extends State<HomeScreen> {
             // ── 5. All Tab — Horizontal Movie Sections ──────────────
             if (_selectedCategory == 'All') ...[
               _buildSection(title: '🔥 Trending Worldwide',           movies: _trendingMovies),
+              const SliverToBoxAdapter(child: NativeAdWidget()),
               if (_pakistaniDramas.isNotEmpty)
                 _buildSection(title: '🇵🇰 Pakistani Drama Serials',     movies: _pakistaniDramas),
               _buildSection(title: '📺 Top TV Series & Shows',        movies: _series),
               _buildSection(title: '🇮🇳 Bollywood & Hindi Cinema',    movies: _bollywood),
+              const SliverToBoxAdapter(child: NativeAdWidget()),
               _buildSection(title: '🎬 Hollywood Blockbusters',       movies: _hollywood),
               _buildSection(title: '🎧 Hindi Dubbed Hollywood',       movies: _hindiDubbed),
               _buildSection(title: '💥 Action & Thrillers',           movies: _action),
@@ -447,6 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _buildSection(title: '⭐ Critically Acclaimed',         movies: _topRated),
             ],
 
+            const SliverToBoxAdapter(child: BannerAdWidget()),
             const SliverToBoxAdapter(child: SizedBox(height: 36)),
           ],
         ),

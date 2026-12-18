@@ -1,3 +1,4 @@
+import '../services/ads_service.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../models/movie.dart';
@@ -38,6 +39,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AdsService.instance.maybeShowRewardedInterstitial();
+    });
     _currentMovie = widget.movie;
     // Bollywood (hi), Money Heist (71446), Hindi Dubbed catalog items, and South Indian
     // titles (ta/te/kn/ml like Jailer, Pushpa, Salaar, KGF) default to Hindi Dubbed.

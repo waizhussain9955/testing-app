@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/movie.dart';
+import '../../services/ads_service.dart';
 
 /// Bottom sheet for choosing which server a download comes from.
 ///
@@ -96,7 +97,8 @@ Future<void> showDownloadServerSheet({
                         isPlaying: false,
                         onTap: () {
                           Navigator.pop(ctx);
-                          onSelectServer(null, -1);
+                          AdsService.instance.showRewardedThen(
+                              () => onSelectServer(null, -1));
                         },
                       ),
                       if (extraRowTitle != null && onExtraRowTap != null)
@@ -142,13 +144,15 @@ Future<void> showDownloadServerSheet({
                             if (isWatchOnly &&
                                 !watchOnlyDownloadsDirectly &&
                                 onWatchOnlyTap != null) {
-                              onWatchOnlyTap();
+                              AdsService.instance
+                                  .showRewardedThen(onWatchOnlyTap!);
                             } else if (isWatchOnly &&
                                 !watchOnlyDownloadsDirectly &&
                                 onExtraRowTap != null) {
                               onExtraRowTap();
                             } else {
-                              onSelectServer(s, idx);
+                              AdsService.instance.showRewardedThen(
+                                  () => onSelectServer(s, idx));
                             }
                           },
                         );
