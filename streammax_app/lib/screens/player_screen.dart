@@ -1205,9 +1205,18 @@ class _PlayerScreenState extends State<PlayerScreen>
         function kickstart() {
           var v = document.querySelector('video');
           if (v && v.paused && v.currentTime === 0) {
+            v.muted = false;
+            v.volume = 1;
             v.play().catch(function() {
               v.muted = true;
-              v.play().catch(function(){});
+              v.play().then(function() {
+                // Autoplay needed mute to start; turn sound back on
+                // as soon as playback is running.
+                setTimeout(function() {
+                  v.muted = false;
+                  v.volume = 1;
+                }, 600);
+              }).catch(function(){});
             });
           }
           var btn = document.querySelector('.jw-display-icon-container, .vjs-big-play-button, button[aria-label="Play"], .play-icon, svg.lucide-play');
@@ -1231,8 +1240,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                 }
               });
             }
-            if (!v.paused && v.currentTime > 0 && window.StreamMaxBridge) {
-              window.StreamMaxBridge.postMessage('PLAYBACK_STARTED');
+            if (!v.paused && v.currentTime > 0) {
+              // Sound must stay ON on every server: players often start
+              // muted for autoplay and never unmute themselves.
+              if (v.muted) v.muted = false;
+              if (v.volume === 0) v.volume = 1;
+              if (window.StreamMaxBridge) {
+                window.StreamMaxBridge.postMessage('PLAYBACK_STARTED');
+              }
             }
           }
         }
