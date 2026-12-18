@@ -19,6 +19,11 @@ void showEpisodeSelectionSheet({
   List<StreamServer>? servers,
   int? currentServerIndex,
   bool isHindiAudio = false,
+  // Tapping the HD Hindi (Play4u) row in an episode's download sheet:
+  // the player switches to that episode on the Hindi server and
+  // auto-downloads the live stream. Without this the row dead-ended
+  // in the server resolver, which has no file for a watch page.
+  void Function(Episode episode)? onHindiDownloadEpisode,
 }) {
   List<Episode>? episodes = initialEpisodes;
   bool isLoading = false;
@@ -244,6 +249,12 @@ void showEpisodeSelectionSheet({
                                             context: ctx,
                                             servers: displayServers,
                                             currentServerIndex: playingIndex,
+                                            onWatchOnlyTap:
+                                                onHindiDownloadEpisode == null
+                                                    ? null
+                                                    : () =>
+                                                        onHindiDownloadEpisode(
+                                                            ep),
                                             onSelectServer:
                                                 (server, index) async {
                                               final messenger =

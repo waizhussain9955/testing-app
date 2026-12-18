@@ -517,7 +517,7 @@ class ProfileTab extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (entries.length > 3)
+                    if (entries.isNotEmpty)
                       TextButton(
                         onPressed: () => Navigator.push(
                           context,

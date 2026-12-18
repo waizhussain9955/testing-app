@@ -1434,7 +1434,28 @@ class _PlayerScreenState extends State<PlayerScreen>
     _switchServer(_selectedServerIndex, auto: false);
   }
 
-  Future<void> _switchEpisode(Episode ep) async {
+  /// HD Hindi download picked from the episode list: switch to that
+  /// episode on the Play4u Hindi server; playback start then triggers
+  /// the live-stream download (same path as the download sheet).
+  void _downloadHindiEpisodeFromList(Episode ep) {
+    if (ep.episodeNumber == _currentEpisodeNumber) {
+      final idx =
+          _currentServers.indexWhere((s) => _isHindiWatchServer(s.url));
+      if (idx >= 0) {
+        if (idx == _selectedServerIndex) {
+          _downloadPlayingStream();
+        } else {
+          _pendingAutoDownload = true;
+          _switchServer(idx);
+        }
+        return;
+      }
+    }
+    _switchEpisode(ep, hindiDownload: true);
+  }
+
+  Future<void> _switchEpisode(Episode ep,
+      {bool hindiDownload = false}) async {
     // Save the outgoing episode's progress before switching identity.
     await _pollAndSaveProgress();
     _saveProgressNow(force: true);
@@ -1474,13 +1495,31 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
 
     if (!mounted) return;
+    var startIndex = 0;
     setState(() {
       _currentServers = resolved.servers;
       _ensureGotHindiServer(ep.seasonNumber);
       _netMirrorStreamUrl = resolved.netMirrorUrl;
       _movieBoxStreamUrl = resolved.movieBoxUrl;
-      _selectedServerIndex = 0;
+      if (hindiDownload) {
+        final hindiIdx =
+            _currentServers.indexWhere((s) => _isHindiWatchServer(s.url));
+        if (hindiIdx >= 0) {
+          startIndex = hindiIdx;
+          _pendingAutoDownload = true;
+        }
+      }
+      _selectedServerIndex = startIndex;
     });
+    if (hindiDownload && !_pendingAutoDownload && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Is episode ka Hindi server nahi mila.'),
+          backgroundColor: Color(0xFF131720),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
 
     if (resolved.servers.isEmpty) {
       setState(() {
@@ -1492,7 +1531,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     _startWatchdogTimer();
-    _loadActiveStream(resolved.servers.first.url);
+    _loadActiveStream(_currentServers[startIndex].url);
   }
 
   void _setVolume(double vol) {
@@ -1706,6 +1745,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                             servers: _currentServers,
                             currentServerIndex: _selectedServerIndex,
                             isHindiAudio: _isHindiAudio,
+                            onHindiDownloadEpisode:
+                                _downloadHindiEpisodeFromList,
                           ),
                         ),
                       IconButton(
@@ -1931,6 +1972,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                         servers: _currentServers,
                         currentServerIndex: _selectedServerIndex,
                         isHindiAudio: _isHindiAudio,
+                        onHindiDownloadEpisode:
+                            _downloadHindiEpisodeFromList,
                       ),
                       onVolumeBrightnessTap: () => showVolumeBrightnessSheet(
                         context: context,
