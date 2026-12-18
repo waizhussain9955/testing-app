@@ -454,7 +454,7 @@ class ApiService {
   }) {
     final List<StreamServer> list = [];
 
-    // HD Hindi server (HDPlay4u): direct player by IMDb id, Hindi audio
+    // HD Hindi server (Play4u): direct player by IMDb id, Hindi audio
     // included. Replaces the old EmbedSu / VidSrc RIP / 2Embed servers.
     void addHdHindiServer() {
       final imdb = (imdbId != null && imdbId!.isNotEmpty)
@@ -469,8 +469,8 @@ class ApiService {
           name: 'Server ${list.length + 1} (🇮🇳 HD Hindi)',
           quality: '1080p HD',
           url: isTv
-              ? 'https://hdplay4u.tv/series/$imdb/s-$s/ep-$e'
-              : 'https://hdplay4u.tv/watch/$imdb',
+              ? 'https://play4u.org/series/$imdb/s-$s/ep-$e'
+              : 'https://play4u.org/$imdb',
         ),
       );
     }
