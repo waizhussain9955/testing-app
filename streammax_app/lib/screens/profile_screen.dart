@@ -391,18 +391,55 @@ class ProfileTab extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Center(
-            child: CircleAvatar(
-              radius: 40,
-              backgroundColor: Color(0xFFE50914),
-              child: Icon(Icons.person, size: 48, color: Colors.white),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Center(
-            child: Text(
-              'Guest User (Guest Mode Active)',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+          ValueListenableBuilder<String>(
+            valueListenable: settings.profileNameNotifier,
+            builder: (context, name, _) =>
+                ValueListenableBuilder<int>(
+              valueListenable: settings.profileColorNotifier,
+              builder: (context, color, __) => Column(
+                children: [
+                  GestureDetector(
+                    onTap: () => _showEditProfileDialog(context),
+                    child: Stack(
+                      children: [
+                        CircleAvatar(
+                          radius: 40,
+                          backgroundColor: Color(color),
+                          child: name.trim().isEmpty
+                              ? const Icon(Icons.person,
+                                  size: 48, color: Colors.white)
+                              : Text(
+                                  name.trim()[0].toUpperCase(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 36,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                        ),
+                        const Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: CircleAvatar(
+                            radius: 13,
+                            backgroundColor: Color(0xFF131720),
+                            child: Icon(Icons.edit_rounded,
+                                size: 14, color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    name.trim().isEmpty ? 'Tap to set your name' : name,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 4),
@@ -492,6 +529,87 @@ class ProfileTab extends StatelessWidget {
     );
   }
 
+
+
+  Future<void> _showEditProfileDialog(BuildContext context) async {
+    final settings = SettingsService();
+    final nameCtrl = TextEditingController(text: settings.profileName);
+    var selectedColor = settings.profileColor;
+    const colors = [
+      0xFFE50914, 0xFF7B1FA2, 0xFF1976D2, 0xFF00897B,
+      0xFFF57C00, 0xFFC2185B, 0xFF455A64, 0xFF6D4C41,
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF131720),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Your Profile',
+              style: TextStyle(color: Colors.white, fontSize: 17)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                maxLength: 30,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  labelText: 'Your name',
+                  labelStyle: const TextStyle(color: Colors.white60),
+                  filled: true,
+                  fillColor: const Color(0xFF0A0C10),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text('Avatar color',
+                  style: TextStyle(color: Colors.white60, fontSize: 12)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: colors
+                    .map((c) => GestureDetector(
+                          onTap: () =>
+                              setDialogState(() => selectedColor = c),
+                          child: CircleAvatar(
+                            radius: 18,
+                            backgroundColor: Color(c),
+                            child: selectedColor == c
+                                ? const Icon(Icons.check_rounded,
+                                    color: Colors.white, size: 18)
+                                : null,
+                          ),
+                        ))
+                    .toList(),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child:
+                  const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE50914)),
+              onPressed: () async {
+                await settings.setProfile(nameCtrl.text, selectedColor);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child:
+                  const Text('Save', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   // ── Watch History (local resume entries) ────────────────────────────
   Widget _buildWatchHistorySection(BuildContext context) {
