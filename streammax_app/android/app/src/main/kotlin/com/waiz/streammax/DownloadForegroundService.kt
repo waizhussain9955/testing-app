@@ -11,7 +11,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.graphics.drawable.IconCompat
 
 /**
  * Foreground service that keeps the app process alive while the existing
@@ -213,7 +212,7 @@ class DownloadForegroundService : Service() {
             // Small exact-size S icon (white mark, transparent
             // background); Android puts it in a red circle via
             // setColor, like LinkedIn's "in" on blue.
-            .setSmallIcon(IconCompat.createWithBitmap(logoBitmap()))
+            .setSmallIcon(R.drawable.ic_stat_streammax)
             .setColor(0xFFD81E26.toInt())
             .setLargeIcon(
                 android.graphics.BitmapFactory.decodeResource(
@@ -235,44 +234,4 @@ class DownloadForegroundService : Service() {
         return builder.build()
     }
 
-    /**
-     * Original StreamMax "S" logo (exact path from MDPI-01.svg, 48x48)
-     * as a small white mark on transparency, sized to fit exactly
-     * inside the notification header circle. Android fills the circle
-     * with the notification color (red) behind it.
-     */
-    private fun logoBitmap(): android.graphics.Bitmap {
-        val size = 96
-        val s = size / 48f
-        val bitmap = android.graphics.Bitmap.createBitmap(
-            size, size, android.graphics.Bitmap.Config.ARGB_8888
-        )
-        val canvas = android.graphics.Canvas(bitmap)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-
-        // Inset the S so it fits inside the header circle with the
-        // same padding LinkedIn's mark has.
-        canvas.save()
-        canvas.translate(size * 0.16f, size * 0.16f)
-        canvas.scale(0.68f, 0.68f)
-        val p = android.graphics.Path().apply {
-            moveTo(27.97f * s, 6.05f * s)
-            lineTo(7.25f * s, 13.09f * s)
-            cubicTo(5.81f * s, 13.58f * s, 5.66f * s, 15.57f * s, 7.02f * s, 16.26f * s)
-            lineTo(26.20f * s, 26.07f * s)
-            cubicTo(27.45f * s, 26.71f * s, 27.32f * s, 28.54f * s, 25.98f * s, 28.99f * s)
-            lineTo(6.87f * s, 35.43f * s)
-            lineTo(19.75f * s, 41.95f * s)
-            lineTo(40.85f * s, 34.66f * s)
-            cubicTo(42.18f * s, 34.20f * s, 42.30f * s, 32.37f * s, 41.04f * s, 31.73f * s)
-            lineTo(21.79f * s, 22.07f * s)
-            cubicTo(20.42f * s, 21.38f * s, 20.56f * s, 19.38f * s, 22.02f * s, 18.90f * s)
-            lineTo(41.05f * s, 12.57f * s)
-            close()
-        }
-        paint.color = android.graphics.Color.WHITE
-        canvas.drawPath(p, paint)
-        canvas.restore()
-        return bitmap
-    }
 }
