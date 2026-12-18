@@ -62,6 +62,10 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   late int _selectedServerIndex;
   bool _autoDownloadDone = false;
+
+  /// Hindi Watch server tapped in the download sheet while another
+  /// server was playing: switch to it, then auto-download on playback.
+  bool _pendingAutoDownload = false;
   late List<StreamServer> _currentServers;
   late final WebViewController _webController;
   final WebViewPlayerService _webPlayerService = WebViewPlayerService();
@@ -474,8 +478,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (!mounted) return;
         if (msg == 'PLAYBACK_STARTED') {
           _loadWatchdogTimer?.cancel();
-          if (widget.autoDownloadOnPlay && !_autoDownloadDone) {
+          if ((widget.autoDownloadOnPlay && !_autoDownloadDone) ||
+              _pendingAutoDownload) {
             _autoDownloadDone = true;
+            _pendingAutoDownload = false;
             Future.delayed(const Duration(seconds: 2), () {
               if (mounted) _downloadPlayingStream();
             });
@@ -622,7 +628,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       final raw = await _webController.runJavaScriptReturningResult(r'''
 (function(){
   var found = [];
+  var playerState = [];
   function add(u){ if(u && typeof u === 'string' && found.indexOf(u) === -1) found.push(u); }
+  function addPlayerState(u){
+    if(u && typeof u === 'string' && playerState.indexOf(u) === -1) playerState.push(u);
+    add(u);
+  }
   try {
     var vids = document.querySelectorAll('video');
     for (var j = 0; j < vids.length; j++) { add(vids[j].currentSrc); add(vids[j].src); }
@@ -632,10 +643,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   // 2026-12-18). This is the exact Hindi stream being watched.
   try {
     var pa = window.__PA_PLAY__;
-    if (pa && pa.streams && pa.streams[0]) add(pa.streams[0].m3u8_url);
-    if (pa && pa.item) add(pa.item.video_url);
+    if (pa && pa.streams && pa.streams[0]) addPlayerState(pa.streams[0].m3u8_url);
+    if (pa && pa.item) addPlayerState(pa.item.video_url);
     var ps = window.__PA_SERIES__;
-    if (ps) add(ps.hls);
+    if (ps) addPlayerState(ps.hls);
   } catch(e) {}
   try {
     var entries = performance.getEntriesByType('resource') || [];
@@ -647,20 +658,30 @@ class _PlayerScreenState extends State<PlayerScreen>
           ln.indexOf('manifest') !== -1) add(n);
     }
   } catch(e) {}
-  // The playing <video> element's own source is the strongest signal;
-  // otherwise take the most recently fetched HLS playlist, then an MP4.
+  // Priority: the player-state stream (the master playlist the player
+  // itself loaded, carrying the Hindi audio rendition), then any
+  // master-named playlist, then the first non-audio playlist. Never
+  // simply take the last fetched playlist: hls.js also fetches the
+  // video variant and the separate Hindi audio playlist, and either
+  // one alone downloads video-only or audio-only.
   // Bare .ts segments are useless alone: they cannot rebuild the playlist.
+  function isHls(u){
+    return (u.indexOf('.m3u8') !== -1 || u.indexOf('playlist') !== -1 ||
+        u.indexOf('/hls/') !== -1 || u.indexOf('manifest') !== -1) &&
+        u.indexOf('.ts') === -1 && u.indexOf('.vtt') === -1;
+  }
+  function pathOf(url){ return url.split('#')[0].split('?')[0].toLowerCase(); }
+  for (var p = 0; p < playerState.length; p++) {
+    if (isHls(pathOf(playerState[p]))) return playerState[p];
+  }
   var hls = null, master = null, mp4 = null;
   for (var k = 0; k < found.length; k++) {
-    var u = found[k].split('#')[0].split('?')[0].toLowerCase();
-    if (u.indexOf('.m3u8') !== -1 || u.indexOf('playlist') !== -1 ||
-        u.indexOf('/hls/') !== -1 || u.indexOf('manifest') !== -1) {
-      if (u.indexOf('.ts') === -1 && u.indexOf('.vtt') === -1) {
-        hls = found[k];
-        // Master playlist carries the Hindi audio rendition; a bare
-        // variant playlist would download video without Hindi audio.
-        if (u.indexOf('master') !== -1) master = found[k];
-      }
+    var u = pathOf(found[k]);
+    if (isHls(u)) {
+      var audioOnly = u.indexOf('audio') !== -1 || u.indexOf('/hin/') !== -1 ||
+          u.indexOf('hindi') !== -1 || u.indexOf('.aac') !== -1;
+      if (!hls && !audioOnly) hls = found[k];
+      if (u.indexOf('master') !== -1) master = found[k];
     }
     else if (u.indexOf('.mp4') !== -1) { if (!mp4) mp4 = found[k]; }
   }
@@ -872,6 +893,24 @@ class _PlayerScreenState extends State<PlayerScreen>
           : null,
       onSelectServer: (server, index) async {
         if (!mounted) return;
+        // Hindi Watch server tapped while another server is playing:
+        // there is no live Hindi stream to capture yet. Switch to the
+        // Hindi server and auto-download once playback starts.
+        if (server != null &&
+            index != currentIndex &&
+            server.url.toLowerCase().contains('hdplay4u.tv')) {
+          _pendingAutoDownload = true;
+          _switchServer(index);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                  'Hindi server chal raha hai — download khud shuru ho jayega.'),
+              backgroundColor: Color(0xFF131720),
+              duration: Duration(seconds: 4),
+            ),
+          );
+          return;
+        }
         final messenger = ScaffoldMessenger.of(context);
         final isTv = widget.movie.mediaType == 'tv';
         final season = isTv ? (widget.seasonNumber ?? 1) : null;
@@ -915,7 +954,13 @@ class _PlayerScreenState extends State<PlayerScreen>
             episodeTitle: epTitle,
           );
         } else if (index == currentIndex) {
-          final captured = await _capturePlayingStreamUrl();
+          String? captured;
+          for (var attempt = 0; attempt < 4 && captured == null; attempt++) {
+            captured = await _capturePlayingStreamUrl();
+            if (captured == null) {
+              await Future.delayed(const Duration(seconds: 2));
+            }
+          }
           if (captured != null) {
             result = await DownloadService().startDownload(
               widget.movie,
