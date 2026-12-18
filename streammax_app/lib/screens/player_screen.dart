@@ -7,7 +7,6 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/download_service.dart';
-import '../services/playdesi_service.dart';
 import '../services/firebase_service.dart';
 import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
@@ -889,60 +888,22 @@ class _PlayerScreenState extends State<PlayerScreen>
       servers: _currentServers,
       currentServerIndex: currentIndex,
       extraRowTitle: widget.movie.id == 1399
-          ? '🇮🇳 Hindi — PlayDesi Direct Download'
+          ? '🇮🇳 Hindi — All Seasons Full Episodes'
           : null,
       extraRowSubtitle:
-          'Tap karo — yehi episode Hindi me direct download hoga (video + audio)',
+          'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
       watchOnlyDownloadsDirectly: true,
       onExtraRowTap: widget.movie.id == 1399
-          ? () async {
-              final messenger = ScaffoldMessenger.of(context);
-              final season = widget.seasonNumber ?? 1;
-              final episode =
-                  _currentEpisodeNumber ?? widget.episodeNumber ?? 1;
-              messenger.showSnackBar(
-                const SnackBar(
-                  content: Text('PlayDesi Hindi stream dhoond raha hai...'),
-                  backgroundColor: Color(0xFF131720),
-                  duration: Duration(seconds: 3),
-                ),
-              );
-              final stream = await PlayDesiService.resolveGotHindiStream(
-                  season, episode);
-              if (!mounted) return;
-              if (stream == null) {
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                        'PlayDesi stream nahi mili — Hindi Watch server wala tareeqa try karo.'),
-                    backgroundColor: Color(0xFFE50914),
-                    duration: Duration(seconds: 4),
+          ? () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProviderSearchScreen(
+                    initialQuery: widget.movie.title,
+                    movie: widget.movie,
+                    initialProvider: 'hdhub4u',
                   ),
-                );
-                return;
-              }
-              final result = await DownloadService().startDownload(
-                widget.movie,
-                downloadUrl: stream,
-                season: season,
-                episode: episode,
-                episodeTitle: _currentEpisodeTitle ?? widget.episodeTitle,
-                isHindiAudio: true,
-              );
-              if (!mounted) return;
-              messenger.hideCurrentSnackBar();
-              messenger.showSnackBar(
-                SnackBar(
-                  content: Text(result.isOk
-                      ? 'Download shuru ho gaya — My Downloads me dekho.'
-                      : result.message),
-                  backgroundColor: result.isOk
-                      ? const Color(0xFF131720)
-                      : const Color(0xFFE50914),
-                  duration: const Duration(seconds: 4),
                 ),
-              );
-            }
+              )
           : null,
       onSelectServer: (server, index) async {
         if (!mounted) return;
