@@ -333,6 +333,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
               isTv: true,
               season: season,
               episode: episode,
+              imdbId: _currentMovie.imdbId,
             ),
           ],
           episodeTitle: title,
@@ -354,13 +355,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       episode: episode.episodeNumber,
       isHindiAudio: _isHindiAudio,
       originalLanguage: _currentMovie.originalLanguage,
+      imdbId: _currentMovie.imdbId,
     );
     if (!mounted) return;
     await showDownloadServerSheet(
       context: context,
-      servers: _isGameOfThrones
-          ? [...servers, _gotHindiServer(episode.seasonNumber)]
-          : servers,
+      servers: servers,
       currentServerIndex: -1,
       extraRowTitle:
           _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,
@@ -455,13 +455,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       episode: firstEp.episodeNumber,
       isHindiAudio: _isHindiAudio,
       originalLanguage: _currentMovie.originalLanguage,
+      imdbId: _currentMovie.imdbId,
     );
     if (!mounted) return;
     await showDownloadServerSheet(
       context: context,
-      servers: _isGameOfThrones
-          ? [...servers, _gotHindiServer(_selectedSeasonNumber)]
-          : servers,
+      servers: servers,
       currentServerIndex: -1,
       extraRowTitle:
           _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,

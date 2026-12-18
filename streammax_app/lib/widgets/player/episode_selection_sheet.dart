@@ -234,6 +234,7 @@ void showEpisodeSelectionSheet({
                                                           isHindiAudio,
                                                       originalLanguage: movie
                                                           .originalLanguage,
+                                                      imdbId: movie.imdbId,
                                                     );
                                           final playingIndex =
                                               (isCurrentRow && servers != null)

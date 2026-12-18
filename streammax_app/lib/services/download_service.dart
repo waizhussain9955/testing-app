@@ -2121,6 +2121,7 @@ class DownloadService {
           episode: ep.episodeNumber,
           isHindiAudio: isHindiAudio,
           originalLanguage: movie.originalLanguage,
+          imdbId: movie.imdbId,
         );
         final epServer = (serverIndex >= 0 && serverIndex < epServers.length)
             ? epServers[serverIndex]
