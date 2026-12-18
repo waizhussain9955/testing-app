@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/download_service.dart';
+import '../services/playdesi_service.dart';
 import '../services/player/stream_resolver_service.dart';
 import 'player_screen.dart';
 import 'provider_search_screen.dart';
@@ -317,6 +318,54 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
   }
 
+  /// PlayDesi direct Hindi download: resolves the episode's HLS
+  /// stream and downloads it (video + Hindi audio, full episode).
+  Future<void> _downloadPlayDesiEpisode(
+      int season, int episode, String title) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('PlayDesi Hindi stream dhoond raha hai...'),
+        backgroundColor: Color(0xFF131720),
+        duration: Duration(seconds: 3),
+      ),
+    );
+    final stream =
+        await PlayDesiService.resolveGotHindiStream(season, episode);
+    if (!mounted) return;
+    if (stream == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+              'PlayDesi stream nahi mili — Hindi Watch server wala tareeqa try karo.'),
+          backgroundColor: Color(0xFFE50914),
+          duration: Duration(seconds: 4),
+        ),
+      );
+      return;
+    }
+    final result = await DownloadService().startDownload(
+      _currentMovie,
+      downloadUrl: stream,
+      season: season,
+      episode: episode,
+      episodeTitle: title,
+      isHindiAudio: true,
+    );
+    if (!mounted) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(result.isOk
+            ? 'Download shuru ho gaya — My Downloads me dekho.'
+            : result.message),
+        backgroundColor:
+            result.isOk ? const Color(0xFF131720) : const Color(0xFFE50914),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
   /// One-tap Hindi download from the detail screen: opens the Hindi
   /// Watch server in the player, which auto-downloads the live Hindi
   /// stream (video + audio) as soon as playback starts.
@@ -363,10 +412,16 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           : servers,
       currentServerIndex: -1,
       extraRowTitle:
-          _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,
+          _isGameOfThrones ? '🇮🇳 Hindi — PlayDesi Direct Download' : null,
       extraRowSubtitle:
-          'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
-      onExtraRowTap: _isGameOfThrones ? _openHindiProviders : null,
+          'Tap karo — yehi episode Hindi me direct download hoga (video + audio)',
+      onExtraRowTap: _isGameOfThrones
+          ? () => _downloadPlayDesiEpisode(
+                episode.seasonNumber,
+                episode.episodeNumber,
+                'S${episode.seasonNumber} E${episode.episodeNumber} Hindi: ${episode.name}',
+              )
+          : null,
       onWatchOnlyTap: _isGameOfThrones
           ? () => _downloadHindiEpisode(
                 episode.seasonNumber,

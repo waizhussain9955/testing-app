@@ -7,6 +7,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/download_service.dart';
+import '../services/playdesi_service.dart';
 import '../services/firebase_service.dart';
 import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
@@ -629,9 +630,22 @@ class _PlayerScreenState extends State<PlayerScreen>
 (function(){
   var found = [];
   var playerState = [];
-  function add(u){ if(u && typeof u === 'string' && found.indexOf(u) === -1) found.push(u); }
+  function abs(u){
+    // Player state may hold a relative stream path (e.g. /range/.../
+    // master.m3u8); Dart-side validation needs an absolute http URL.
+    try { return new URL(u, location.href).href; } catch(e) { return u; }
+  }
+  function add(u){
+    if(u && typeof u === 'string' && u.indexOf('blob:') !== 0) {
+      u = abs(u);
+      if(found.indexOf(u) === -1) found.push(u);
+    }
+  }
   function addPlayerState(u){
-    if(u && typeof u === 'string' && playerState.indexOf(u) === -1) playerState.push(u);
+    if(u && typeof u === 'string' && u.indexOf('blob:') !== 0) {
+      u = abs(u);
+      if(playerState.indexOf(u) === -1) playerState.push(u);
+    }
     add(u);
   }
   try {
@@ -667,7 +681,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   // Bare .ts segments are useless alone: they cannot rebuild the playlist.
   function isHls(u){
     return (u.indexOf('.m3u8') !== -1 || u.indexOf('playlist') !== -1 ||
-        u.indexOf('/hls/') !== -1 || u.indexOf('manifest') !== -1) &&
+        u.indexOf('/hls/') !== -1 || u.indexOf('manifest') !== -1 ||
+        u.indexOf('/range/') !== -1) &&
         u.indexOf('.ts') === -1 && u.indexOf('.vtt') === -1;
   }
   function pathOf(url){ return url.split('#')[0].split('?')[0].toLowerCase(); }
@@ -874,22 +889,60 @@ class _PlayerScreenState extends State<PlayerScreen>
       servers: _currentServers,
       currentServerIndex: currentIndex,
       extraRowTitle: widget.movie.id == 1399
-          ? '🇮🇳 Hindi — All Seasons Full Episodes'
+          ? '🇮🇳 Hindi — PlayDesi Direct Download'
           : null,
       extraRowSubtitle:
-          'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
+          'Tap karo — yehi episode Hindi me direct download hoga (video + audio)',
       watchOnlyDownloadsDirectly: true,
       onExtraRowTap: widget.movie.id == 1399
-          ? () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ProviderSearchScreen(
-                    initialQuery: widget.movie.title,
-                    movie: widget.movie,
-                    initialProvider: 'hdhub4u',
-                  ),
+          ? () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final season = widget.seasonNumber ?? 1;
+              final episode =
+                  _currentEpisodeNumber ?? widget.episodeNumber ?? 1;
+              messenger.showSnackBar(
+                const SnackBar(
+                  content: Text('PlayDesi Hindi stream dhoond raha hai...'),
+                  backgroundColor: Color(0xFF131720),
+                  duration: Duration(seconds: 3),
                 ),
-              )
+              );
+              final stream = await PlayDesiService.resolveGotHindiStream(
+                  season, episode);
+              if (!mounted) return;
+              if (stream == null) {
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                        'PlayDesi stream nahi mili — Hindi Watch server wala tareeqa try karo.'),
+                    backgroundColor: Color(0xFFE50914),
+                    duration: Duration(seconds: 4),
+                  ),
+                );
+                return;
+              }
+              final result = await DownloadService().startDownload(
+                widget.movie,
+                downloadUrl: stream,
+                season: season,
+                episode: episode,
+                episodeTitle: _currentEpisodeTitle ?? widget.episodeTitle,
+                isHindiAudio: true,
+              );
+              if (!mounted) return;
+              messenger.hideCurrentSnackBar();
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(result.isOk
+                      ? 'Download shuru ho gaya — My Downloads me dekho.'
+                      : result.message),
+                  backgroundColor: result.isOk
+                      ? const Color(0xFF131720)
+                      : const Color(0xFFE50914),
+                  duration: const Duration(seconds: 4),
+                ),
+              );
+            }
           : null,
       onSelectServer: (server, index) async {
         if (!mounted) return;
