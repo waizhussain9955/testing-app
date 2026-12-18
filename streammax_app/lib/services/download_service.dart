@@ -1746,7 +1746,68 @@ class DownloadService {
       item.speed = 'Downloading HLS segments...';
       _notify();
 
-      for (var i = 0; i < video.segmentUris.length; i++) {
+      // Segments download 8-at-a-time: one-by-one over a slow CDN took
+      // far too long for a full episode (1702 segments). Order on disk
+      // is by index, so parallelism does not affect playback.
+      Future<bool> downloadSegments(
+          List<String> uris, String prefix) async {
+        var next = 0;
+        var failed = false;
+        Future<void> worker() async {
+          while (!failed &&
+              !task.cancelRequested &&
+              !task.pauseRequested) {
+            final i = next++;
+            if (i >= uris.length) return;
+            final name = '${prefix}_${i.toString().padLeft(3, '0')}.ts';
+            var ok = false;
+            for (var attempt = 0; attempt < 3 && !ok; attempt++) {
+              try {
+                ok = await fetchSegment(
+                    uris[i], File('${hlsDir.path}/$name'));
+              } catch (_) {
+                ok = false;
+              }
+              if (!ok && attempt < 2) {
+                await Future.delayed(
+                    Duration(milliseconds: 500 * (attempt + 1)));
+              }
+            }
+            if (!ok) {
+              failed = true;
+              return;
+            }
+            doneSegments++;
+            bumpProgress();
+          }
+        }
+
+        await Future.wait(List.generate(8, (_) => worker()));
+        return !failed;
+      }
+
+      final videoOk = await downloadSegments(video.segmentUris, 'seg');
+      if (task.cancelRequested) {
+        await _safeDeleteDir(hlsDir);
+        return;
+      }
+      if (task.pauseRequested) {
+        item.status = DownloadStatus.paused;
+        item.isCompleted = false;
+        item.speed = 'Paused';
+        _notify();
+        await _saveToStorage();
+        return;
+      }
+      if (!videoOk) {
+        await fail(
+            'A video segment failed to download for "${item.displayTitle}". Try another server.');
+        return;
+      }
+
+      final audioPl = audio;
+      if (audioPl != null) {
+        final audioOk = await downloadSegments(audioPl.segmentUris, 'aud');
         if (task.cancelRequested) {
           await _safeDeleteDir(hlsDir);
           return;
@@ -1759,46 +1820,12 @@ class DownloadService {
           await _saveToStorage();
           return;
         }
-        final name = 'seg_${i.toString().padLeft(3, '0')}.ts';
-        final ok = await fetchSegment(
-            video.segmentUris[i], File('${hlsDir.path}/$name'));
-        if (!ok) {
-          await fail(
-              'A video segment failed to download for "${item.displayTitle}". Try another server.');
-          return;
-        }
-        doneSegments++;
-        bumpProgress();
-      }
-
-      final audioPl = audio;
-      if (audioPl != null) {
-        for (var i = 0; i < audioPl.segmentUris.length; i++) {
-          if (task.cancelRequested) {
-            await _safeDeleteDir(hlsDir);
-            return;
-          }
-          if (task.pauseRequested) {
-            item.status = DownloadStatus.paused;
-            item.isCompleted = false;
-            item.speed = 'Paused';
-            _notify();
-            await _saveToStorage();
-            return;
-          }
-          final name = 'aud_${i.toString().padLeft(3, '0')}.ts';
-          final ok = await fetchSegment(
-              audioPl.segmentUris[i], File('${hlsDir.path}/$name'));
-          if (!ok) {
-            // A failed audio segment must not kill a good video download:
-            // keep the video and drop the audio track.
-            debugPrint(
-                '[DownloadService] HLS audio segment $i failed, dropping audio track.');
-            audio = null;
-            break;
-          }
-          doneSegments++;
-          bumpProgress();
+        if (!audioOk) {
+          // A failed audio segment must not kill a good video download:
+          // keep the video and drop the audio track.
+          debugPrint(
+              '[DownloadService] HLS audio segment failed, dropping audio track.');
+          audio = null;
         }
       }
 
