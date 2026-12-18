@@ -26,6 +26,8 @@ class PlayerGestureLayer extends StatelessWidget {
     // while seeking, changing volume/brightness mid-scrub. Brightness
     // now simply follows the phone's own brightness; volume and
     // brightness remain adjustable from the Volume & Brightness sheet.
+    return Stack(
+      children: [
         if (showVolumeHud)
           Center(
             child: _HudPill(
