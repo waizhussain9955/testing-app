@@ -579,11 +579,28 @@ class ProfileTab extends StatelessWidget {
             'About StreamMax',
             'v${UpdateService.currentVersion} (Official Pro Edition)',
             onTap: () {
-              showAboutDialog(
+              showDialog<void>(
                 context: context,
-                applicationName: 'StreamMax',
-                applicationVersion: 'v${UpdateService.currentVersion}',
-                applicationLegalese: 'StreamMax Media Player',
+                builder: (ctx) => AlertDialog(
+                  backgroundColor: const Color(0xFF131720),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
+                  title: const Text('StreamMax',
+                      style: TextStyle(color: Colors.white, fontSize: 18)),
+                  content: Text(
+                    'Version v${UpdateService.currentVersion}\n'
+                    'StreamMax Media Player',
+                    style: const TextStyle(
+                        color: Color(0xFF9EA3AE), fontSize: 13, height: 1.5),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Close',
+                          style: TextStyle(color: Colors.grey)),
+                    ),
+                  ],
+                ),
               );
             },
           ),
