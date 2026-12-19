@@ -1,3 +1,4 @@
+import 'legal_screen.dart';
 import '../services/crash_log_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -544,6 +545,34 @@ class ProfileTab extends StatelessWidget {
                 ),
               );
             },
+          ),
+          _buildSettingTile(
+            Icons.privacy_tip_rounded,
+            'Privacy Policy',
+            'How your data is used',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const LegalScreen(
+                  title: 'Privacy Policy',
+                  body: LegalScreen.privacyPolicy,
+                ),
+              ),
+            ),
+          ),
+          _buildSettingTile(
+            Icons.description_rounded,
+            'Terms & Conditions',
+            'Rules for using StreamMax',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const LegalScreen(
+                  title: 'Terms & Conditions',
+                  body: LegalScreen.terms,
+                ),
+              ),
+            ),
           ),
           _buildSettingTile(
             Icons.info_outline_rounded,
