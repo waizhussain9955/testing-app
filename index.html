@@ -23,7 +23,7 @@
   }
   *{margin:0;padding:0;box-sizing:border-box}
   html{scroll-behavior:smooth}
-  body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
+  body{overflow-x:hidden;background:var(--bg);color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
   a{color:inherit;text-decoration:none}
   .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
   /* Header */
@@ -121,6 +121,18 @@
     .brand{font-size:17px}
     .nav .btn{padding:9px 14px;font-size:14px}
   }
+  @media(max-width:640px){
+    .hero-grid{gap:36px}
+    .hero-actions{flex-direction:column;align-items:stretch}
+    .hero-actions .btn{width:100%;justify-content:center}
+    .hero-meta{gap:10px 16px}
+    .shots button{padding:6px 12px;font-size:13px}
+    h2{font-size:26px}
+    .card{padding:20px}
+    .step{padding:20px}
+    #coming-soon div{padding-left:20px;padding-right:20px}
+    summary{font-size:15px;gap:12px}
+  }
   @media(max-width:380px){.gallery{grid-template-columns:1fr}.gallery .phone{width:min(240px,80vw);margin:0 auto}}
 </style>
 </head>
@@ -151,7 +163,6 @@
         <a class="btn" href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk">
           <span>Download StreamMax<small>Version 1.0.7 · Android APK</small></span>
         </a>
-        <a class="btn btn-ghost" href="https://t.me/StreamMaxApp" target="_blank" rel="noopener">Telegram Channel</a>
       </div>
       <div class="hero-meta">
         <span><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Free to use</span>
@@ -257,7 +268,7 @@
       <span class="version-tag">Coming Soon</span>
       <h2>StreamMax is coming to the web</h2>
       <p style="color:var(--muted);margin:16px auto 0;max-width:600px;font-size:16.5px">Soon you will be able to watch movies and series directly on this website — no app needed. Open StreamMax in any browser on your phone, tablet, or computer, pick a title, and press play. Hindi dubbed and English audio, just like the app.</p>
-      <p style="color:var(--faint);margin-top:18px;font-size:14px">We are working on it now. Follow our <a href="https://t.me/StreamMaxApp" target="_blank" rel="noopener" style="color:#ff6b73;font-weight:600">Telegram channel</a> to be the first to know when it launches.</p>
+      <p style="color:var(--faint);margin-top:18px;font-size:14px">We are working on it now — stay tuned, it will be announced right here on this website.</p>
     </div>
   </div>
 </section>
@@ -285,7 +296,7 @@
       <details><summary>How do I update to the latest version?</summary><p>When a new version is released, the app shows an update popup. You can also download the latest APK from this page and install it over your current version — your downloads and history stay intact.</p></details>
       <details><summary>Can I watch downloaded movies without internet?</summary><p>Yes. Anything you download inside the app plays fully offline from the Downloads screen.</p></details>
       <details><summary>Why does Android warn me during installation?</summary><p>Because StreamMax is installed from outside the Play Store, Android shows a standard warning for all such apps. Tap "Install anyway" to continue. The step-by-step guide explains this with screenshots.</p></details>
-      <details><summary>Which Android versions are supported?</summary><p>StreamMax works on modern Android phones. If the app does not install on your device, check the troubleshooting guide or ask on our Telegram channel.</p></details>
+      <details><summary>Which Android versions are supported?</summary><p>StreamMax works on modern Android phones. If the app does not install on your device, check the troubleshooting guide.</p></details>
     </div>
   </div>
 </section>
@@ -307,7 +318,6 @@
         <a href="#install">How to Install</a>
         <a href="guide.html">Help Guide</a>
         <a href="#faq">FAQ</a>
-        <a href="https://t.me/StreamMaxApp" target="_blank" rel="noopener">Telegram</a>
         <a href="https://github.com/waizhussain9955/movie-app" target="_blank" rel="noopener">GitHub</a>
       </nav>
     </div>
