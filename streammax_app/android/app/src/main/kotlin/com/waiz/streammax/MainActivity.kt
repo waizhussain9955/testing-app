@@ -294,6 +294,7 @@ class MainActivity : FlutterFragmentActivity() {
                     )
                         .setSmallIcon(R.drawable.ic_stat_streammax)
                         .setColor(0xFFD81E26.toInt())
+                        .setColorized(true)
                         .setLargeIcon(
                             android.graphics.BitmapFactory.decodeResource(
                                 resources, R.mipmap.ic_launcher
