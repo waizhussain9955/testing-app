@@ -1,3 +1,4 @@
+import '../services/crash_log_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -510,6 +511,39 @@ class ProfileTab extends StatelessWidget {
               iconColor: parentalOn ? const Color(0xFF00E676) : const Color(0xFFE50914),
               onTap: () => _showParentalSheet(context),
             ),
+          ),
+          _buildSettingTile(
+            Icons.bug_report_rounded,
+            'Last Crash Log',
+            'If the app closed while watching, the reason is saved here',
+            onTap: () async {
+              final log = await CrashLogService.read();
+              if (!context.mounted) return;
+              showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  backgroundColor: const Color(0xFF131720),
+                  title: const Text('Last Crash Log',
+                      style: TextStyle(color: Colors.white, fontSize: 16)),
+                  content: SingleChildScrollView(
+                    child: Text(
+                      log.isEmpty
+                          ? 'No crash recorded yet.'
+                          : log,
+                      style: const TextStyle(
+                          color: Color(0xFF9EA3AE), fontSize: 11),
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Close',
+                          style: TextStyle(color: Colors.grey)),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           _buildSettingTile(
             Icons.info_outline_rounded,
