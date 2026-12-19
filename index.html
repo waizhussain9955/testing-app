@@ -35,8 +35,7 @@
   .nav-links a:hover{color:var(--text)}
   .menu-btn{display:none;background:var(--surface);border:1px solid var(--border);color:var(--text);width:40px;height:40px;border-radius:10px;cursor:pointer;align-items:center;justify-content:center}
   .menu-btn svg{width:20px;height:20px}
-  .mobile-menu{display:none;flex-direction:column;padding:8px 24px 16px;border-top:1px solid var(--border)}
-  .mobile-menu.open{display:flex}
+  .mobile-menu{display:none}
   .mobile-menu a{color:var(--muted);font-weight:500;font-size:15px;padding:11px 0;border-bottom:1px solid var(--border)}
   .mobile-menu a:last-child{border-bottom:none}
   .btn{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;background:var(--red);color:#fff;font-weight:600;border-radius:10px;padding:11px 20px;font-size:15px;transition:background .15s}
@@ -110,8 +109,8 @@
     .grid{grid-template-columns:1fr 1fr}
     .steps{grid-template-columns:1fr 1fr}
     .new-list{grid-template-columns:1fr}
-    .nav-links{display:none}
-    .menu-btn{display:flex}
+    .nav-links{display:flex;position:absolute;top:64px;left:0;right:0;overflow-x:auto;gap:22px;padding:10px 18px;background:rgba(11,13,18,.97);border-bottom:1px solid var(--border);white-space:nowrap;-webkit-overflow-scrolling:touch}
+    .hero{padding-top:76px}
   }
   @media(max-width:560px){
     .grid,.steps{grid-template-columns:1fr}
@@ -159,9 +158,6 @@
     </nav>
     <div style="display:flex;align-items:center;gap:10px">
       <a class="btn" href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk">Download APK</a>
-      <button class="menu-btn" onclick="document.getElementById('mobileMenu').classList.toggle('open')" aria-label="Menu">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
-      </button>
     </div>
   </div>
   <nav class="mobile-menu" id="mobileMenu">
