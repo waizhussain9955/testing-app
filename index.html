@@ -95,6 +95,10 @@
   .footer-links{display:flex;gap:24px;flex-wrap:wrap}
   .footer-links a{color:var(--muted)}
   .footer-links a:hover{color:var(--text)}
+  .gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;max-width:860px;margin:0 auto}
+  .gallery figure{text-align:center}
+  .gallery .phone{width:100%;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+  .gallery figcaption{color:var(--muted);font-size:14px;font-weight:500;margin-top:14px}
   @media(max-width:900px){
     .hero-grid{grid-template-columns:1fr;gap:44px}
     .grid{grid-template-columns:1fr 1fr}
@@ -144,7 +148,6 @@
       <div class="shots">
         <button class="active" onclick="showShot(this,'screenshots/home.jpg')">Home</button>
         <button onclick="showShot(this,'screenshots/details.jpg')">Details</button>
-        <button onclick="showShot(this,'screenshots/player.jpg')">Player</button>
         <button onclick="showShot(this,'screenshots/explore.jpg')">Explore</button>
       </div>
     </div>
@@ -190,7 +193,19 @@
   </div>
 </section>
 
-<section id="whats-new">
+<section id="screenshots">
+  <div class="wrap">
+    <h2 style="text-align:center">A look inside the app</h2>
+    <p class="section-lead" style="margin-left:auto;margin-right:auto;text-align:center">Real screens from StreamMax v1.0.7 — home, title details, and explore.</p>
+    <div class="gallery">
+      <figure><div class="phone"><img src="screenshots/home.jpg" alt="StreamMax home screen with trending movies" loading="lazy"></div><figcaption>Home</figcaption></figure>
+      <figure><div class="phone"><img src="screenshots/details.jpg" alt="StreamMax movie details screen" loading="lazy"></div><figcaption>Movie Details</figcaption></figure>
+      <figure><div class="phone"><img src="screenshots/explore.jpg" alt="StreamMax explore screen" loading="lazy"></div><figcaption>Explore</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="whats-new">
   <div class="wrap">
     <h2>What's new in v1.0.7</h2>
     <p class="section-lead">Our biggest update yet, based on what users asked for.</p>
@@ -215,7 +230,7 @@
   </div>
 </section>
 
-<section class="alt" id="install">
+<section id="install">
   <div class="wrap">
     <h2>How to install</h2>
     <p class="section-lead">StreamMax is installed directly from this site. It takes less than a minute.</p>
