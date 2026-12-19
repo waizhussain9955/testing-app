@@ -14,19 +14,16 @@ StreamMax ("the app") respects your privacy. This policy explains what data the 
 1. Data stored on your device
 Your watch history, downloads, profile name/avatar, and settings are stored only on your device. We do not have access to them and they are not sent to our servers.
 
-2. Firebase
-The app uses Firebase (Google) for push notifications and basic analytics/crash information. Firebase may collect device and app usage data as described in Google's Privacy Policy.
-
-3. Third-party content
+2. Third-party content
 Movies and shows are streamed from third-party sources. Those sources may collect data under their own privacy policies when you play content. We do not control those services.
 
-4. Children
+3. Children
 The app is not directed at children under 13.
 
-5. Changes
+4. Changes
 We may update this policy. Continued use of the app means you accept the updated policy.
 
-6. Contact
+5. Contact
 For privacy questions, contact the developer through the app's store listing.
 ''';
 
