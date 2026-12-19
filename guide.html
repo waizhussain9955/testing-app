@@ -21,12 +21,12 @@
 
       --primary: #e50914;
       --primary-light: #ff2d3a;
-      --primary-glow: rgba(229, 9, 20, 0.35);
-      --primary-gradient: linear-gradient(135deg, #e50914 0%, #b80710 100%);
+      --primary-glow: transparent;
+      --primary-gradient: #e50914;
 
       --accent-green: #00e676;
       --accent-amber: #ffb800;
-      --accent-cyan: #00d2ff;
+      --accent-cyan: #ff4d55;
 
       --text-main: #f0f3f8;
       --text-muted: #959fad;
@@ -86,7 +86,7 @@
       transform: translateX(-50%);
       width: min(800px, 100vw);
       height: 400px;
-      background: radial-gradient(ellipse at center, rgba(229, 9, 20, 0.2) 0%, rgba(6, 8, 13, 0) 70%);
+      background: transparent;
       pointer-events: none;
       z-index: 0;
       filter: blur(100px);
@@ -319,7 +319,7 @@
     }
     .dialog-link-highlight {
       display: inline-block;
-      color: #00d2ff;
+      color: #ff4d55;
       font-weight: 800;
       font-size: 14px;
       padding: 8px 16px;
@@ -442,9 +442,7 @@
 </head>
 <body>
 
-  <!-- Ambient Glow -->
-  <div class="glow-header"></div>
-
+  
   <!-- Navbar -->
   <nav class="navbar">
     <div class="container nav-inner">
@@ -476,11 +474,11 @@
 
       <!-- Quick Jump Chips -->
       <div class="jump-nav">
-        <a href="#play-protect" class="jump-chip">🛡️ Play Protect Issue</a>
-        <a href="#package-conflict" class="jump-chip">⚠️ Package Conflict Error</a>
-        <a href="#install-steps" class="jump-chip">📱 4-Step Fresh Install</a>
-        <a href="#updates" class="jump-chip">🔄 In-App Auto Updates</a>
-        <a href="#offline-mode" class="jump-chip">📴 Offline Airplane Mode</a>
+        <a href="#play-protect" class="jump-chip">Play Protect Issue</a>
+        <a href="#package-conflict" class="jump-chip">Package Conflict Error</a>
+        <a href="#install-steps" class="jump-chip">4-Step Fresh Install</a>
+        <a href="#updates" class="jump-chip">In-App Auto Updates</a>
+        <a href="#offline-mode" class="jump-chip">Offline Airplane Mode</a>
       </div>
     </section>
 
@@ -488,7 +486,7 @@
     <section class="guide-section" id="play-protect">
       <div class="guide-card">
         <div class="card-title-group">
-          <div class="card-icon icon-red">🛡️</div>
+          <div class="card-icon icon-red">1</div>
           <div>
             <h3>Issue 1: "Harmful app blocked" by Google Play Protect</h3>
             <p style="color: var(--text-muted); font-size: 13px;">App installs but Android blocks with a grey warning screen</p>
@@ -502,7 +500,7 @@
         <!-- Simulated Visual Box -->
         <div class="dialog-mockup">
           <div class="dialog-header">
-            <span>🛡️ Google Play Protect</span>
+            <span>Google Play Protect</span>
           </div>
           <div class="dialog-title">Harmful app blocked</div>
           <p class="dialog-desc">
@@ -512,7 +510,7 @@
 
           <!-- The Key Element to Click -->
           <div class="dialog-link-highlight">
-            👉 Tap Here: "Install anyway"
+            Tap Here: "Install anyway"
           </div>
 
           <div class="dialog-btn-dismiss">
@@ -522,7 +520,7 @@
 
         <div class="callout callout-green">
           <div>
-            <strong>✅ How to bypass in 1 second:</strong><br>
+            <strong>How to bypass in 1 second:</strong><br>
             Look right above the big blue <strong>"Got it"</strong> button. There is a smaller clickable link that says <strong>"Install anyway"</strong>. Tap <strong>"Install anyway"</strong> to install immediately!
           </div>
         </div>
@@ -530,7 +528,7 @@
         <div class="callout callout-amber">
           <div>
             <strong>Why does Google show this?</strong><br>
-            Google Play Protect flags almost all sideloaded streaming APKs (including PikaShow, MovieBox, and Castle) because the developer certificate is newly issued. StreamMax is 100% clean, contains no malware or adware, and is signed with an official RSA-2048 security key.
+            Google Play Protect flags almost all sideloaded streaming APKs (including PikaShow, MovieBox, and Castle) because the developer certificate is newly issued. This warning appears for many apps installed outside the Play Store, even when the APK comes from the official site.
           </div>
         </div>
       </div>
@@ -540,7 +538,7 @@
     <section class="guide-section" id="package-conflict">
       <div class="guide-card">
         <div class="card-title-group">
-          <div class="card-icon icon-amber">⚠️</div>
+          <div class="card-icon icon-amber">2</div>
           <div>
             <h3>Issue 2: "App not installed as package conflicts with an existing package"</h3>
             <p style="color: var(--text-muted); font-size: 13px;">App refuses to install over an older version</p>
@@ -578,7 +576,7 @@
     <section class="guide-section" id="install-steps">
       <div class="guide-card">
         <div class="card-title-group">
-          <div class="card-icon icon-green">📱</div>
+          <div class="card-icon icon-green">3</div>
           <div>
             <h3>Standard 4-Step Android Installation Guide</h3>
             <p style="color: var(--text-muted); font-size: 13px;">For Samsung, Xiaomi, Vivo, Oppo, OnePlus, and Realme devices</p>
@@ -589,7 +587,7 @@
           <li class="step-item">
             <div class="step-item-content">
               <h4>Download the Official APK</h4>
-              <p>Click <a href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk" style="color: #00d2ff; font-weight: bold;">Download StreamMax APK</a>. If Chrome asks <em>"File might be harmful. Do you want to download StreamMax.apk anyway?"</em>, tap <strong>Download anyway</strong>.</p>
+              <p>Click <a href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk" style="color: #ff4d55; font-weight: bold;">Download StreamMax APK</a>. If Chrome asks <em>"File might be harmful. Do you want to download StreamMax.apk anyway?"</em>, tap <strong>Download anyway</strong>.</p>
             </div>
           </li>
           <li class="step-item">
@@ -607,7 +605,7 @@
           <li class="step-item">
             <div class="step-item-content">
               <h4>Launch StreamMax</h4>
-              <p>Tap <strong>Open</strong>! You now have full access to unlimited movies and series in Full HD.</p>
+              <p>Tap <strong>Open</strong>! You can now start watching movies and series in HD.</p>
             </div>
           </li>
         </ul>
@@ -618,7 +616,7 @@
     <section class="guide-section" id="updates">
       <div class="guide-card">
         <div class="card-title-group">
-          <div class="card-icon icon-cyan">🔄</div>
+          <div class="card-icon icon-cyan">4</div>
           <div>
             <h3>How In-App OTA Auto-Updates Work</h3>
             <p style="color: var(--text-muted); font-size: 13px;">Never miss a movie server update or bug fix</p>
@@ -656,9 +654,9 @@
     <section class="guide-section" id="offline-mode">
       <div class="guide-card">
         <div class="card-title-group">
-          <div class="card-icon icon-green">📴</div>
+          <div class="card-icon icon-green">5</div>
           <div>
-            <h3>How to Use 100% Offline Mode (Airplane Support)</h3>
+            <h3>How to Use Offline Mode (Airplane Support)</h3>
             <p style="color: var(--text-muted); font-size: 13px;">Save mobile data and watch anywhere without internet</p>
           </div>
         </div>
