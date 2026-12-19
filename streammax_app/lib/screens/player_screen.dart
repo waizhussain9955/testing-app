@@ -118,6 +118,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void initState() {
     super.initState();
+    // Keep the screen on while watching (friend's phone kept going
+    // dark mid-movie: nothing held the screen awake).
+    _audioChannel
+        .invokeMethod('keepScreenOn', {'enabled': true}).catchError((_) {});
     _initSystemVolume();
     _selectedServerIndex = 0;
     _currentServers = List.from(widget.servers);
@@ -413,6 +417,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _saveProgressNow(force: true);
     try {
       _audioChannel.invokeMethod('setInterceptVolumeKeys', {'enabled': false});
+      _audioChannel.invokeMethod('keepScreenOn', {'enabled': false});
       _audioChannel.setMethodCallHandler(null);
     } catch (_) {}
     _hideControlsTimer?.cancel();
@@ -1251,7 +1256,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             }
           }
         }
-        setInterval(monitorPlay, 800);
+        setInterval(monitorPlay, 2000);
 
         function checkContent() {
           var b = document.body ? (document.body.innerText || '') : '';

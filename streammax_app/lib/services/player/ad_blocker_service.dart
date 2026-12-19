@@ -317,7 +317,7 @@ class AdBlockerService {
         // cleanupAds itself makes) into one scheduled pass.
         if (!window.__smAdCleanup) {
           window.__smAdCleanup = true;
-          setInterval(cleanupAds, 800);
+          setInterval(cleanupAds, 2000);
           try {
             var adScheduled = false;
             var adObserver = new MutationObserver(function() {

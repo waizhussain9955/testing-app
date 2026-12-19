@@ -108,6 +108,21 @@ class MainActivity : FlutterFragmentActivity() {
                         val percent = if (max > 0) current.toDouble() / max.toDouble() else 1.0
                         result.success(percent)
                     }
+                    "keepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runOnUiThread {
+                            if (enabled) {
+                                window.addFlags(
+                                    android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                                )
+                            } else {
+                                window.clearFlags(
+                                    android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                                )
+                            }
+                        }
+                        result.success(true)
+                    }
                     "setInterceptVolumeKeys" -> {
                         interceptVolumeKeys = call.argument<Boolean>("enabled") ?: false
                         result.success(true)
