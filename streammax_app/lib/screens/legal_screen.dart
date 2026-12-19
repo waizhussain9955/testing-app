@@ -45,6 +45,25 @@ By using StreamMax ("the app") you agree to these terms.
 6. To the maximum extent permitted by law, the developer is not liable for damages arising from use of the app or third-party content.
 ''';
 
+  static const String aboutUs = '''
+Welcome to StreamMax — your all-in-one movie and series streaming app.
+
+Watch trending movies, TV series, Pakistani dramas, Bollywood and Hollywood blockbusters, anime, and Hindi dubbed titles, all in one place.
+
+Features:
+• HD streaming with multiple servers
+• Hindi dubbed movies and series
+• Download for offline watching
+• Continue watching from where you left off
+• Watch history and resume playback
+• Cast to your Smart TV
+• Fast search across thousands of titles
+
+StreamMax is built to be simple, fast, and easy to use on any phone. New titles and features are added regularly.
+
+Thank you for using StreamMax!
+''';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(

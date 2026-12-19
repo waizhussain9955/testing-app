@@ -520,86 +520,13 @@ class ProfileTab extends StatelessWidget {
             onTap: () async {
               final log = await CrashLogService.read();
               if (!context.mounted) return;
-              showDialog<void>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  backgroundColor: const Color(0xFF131720),
-                  title: const Text('Last Crash Log',
-                      style: TextStyle(color: Colors.white, fontSize: 16)),
-                  content: SingleChildScrollView(
-                    child: Text(
-                      log.isEmpty
-                          ? 'No crash recorded yet.'
-                          : log,
-                      style: const TextStyle(
-                          color: Color(0xFF9EA3AE), fontSize: 11),
-                    ),
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const LegalScreen(
+                    title: 'About Us',
+                    body: LegalScreen.aboutUs,
                   ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Close',
-                          style: TextStyle(color: Colors.grey)),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-          _buildSettingTile(
-            Icons.privacy_tip_rounded,
-            'Privacy Policy',
-            'How your data is used',
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const LegalScreen(
-                  title: 'Privacy Policy',
-                  body: LegalScreen.privacyPolicy,
-                ),
-              ),
-            ),
-          ),
-          _buildSettingTile(
-            Icons.description_rounded,
-            'Terms & Conditions',
-            'Rules for using StreamMax',
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const LegalScreen(
-                  title: 'Terms & Conditions',
-                  body: LegalScreen.terms,
-                ),
-              ),
-            ),
-          ),
-          _buildSettingTile(
-            Icons.info_outline_rounded,
-            'About StreamMax',
-            'v${UpdateService.currentVersion} (Official Pro Edition)',
-            onTap: () {
-              showDialog<void>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  backgroundColor: const Color(0xFF131720),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                  title: const Text('StreamMax',
-                      style: TextStyle(color: Colors.white, fontSize: 18)),
-                  content: Text(
-                    'Version v${UpdateService.currentVersion}\n'
-                    'StreamMax Media Player',
-                    style: const TextStyle(
-                        color: Color(0xFF9EA3AE), fontSize: 13, height: 1.5),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Close',
-                          style: TextStyle(color: Colors.grey)),
-                    ),
-                  ],
                 ),
               );
             },
