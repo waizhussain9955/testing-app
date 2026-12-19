@@ -14,22 +14,19 @@ StreamMax ("the app") respects your privacy. This policy explains what data the 
 1. Data stored on your device
 Your watch history, downloads, profile name/avatar, and settings are stored only on your device. We do not have access to them and they are not sent to our servers.
 
-2. Advertising (Google AdMob)
-The app shows ads provided by Google AdMob. Google may collect device identifiers, IP address, and ad interaction data to serve and measure ads, as described in Google's Privacy Policy (policies.google.com/privacy). You can limit ad personalization in your device settings.
-
-3. Firebase
+2. Firebase
 The app uses Firebase (Google) for push notifications and basic analytics/crash information. Firebase may collect device and app usage data as described in Google's Privacy Policy.
 
-4. Third-party content
+3. Third-party content
 Movies and shows are streamed from third-party sources. Those sources may collect data under their own privacy policies when you play content. We do not control those services.
 
-5. Children
+4. Children
 The app is not directed at children under 13.
 
-6. Changes
+5. Changes
 We may update this policy. Continued use of the app means you accept the updated policy.
 
-7. Contact
+6. Contact
 For privacy questions, contact the developer through the app's store listing.
 ''';
 
@@ -46,11 +43,9 @@ By using StreamMax ("the app") you agree to these terms.
 
 4. The app is provided "as is" without warranties. Streams may be unavailable, slow, or removed by their sources at any time.
 
-5. Ads are shown to support the app. Ad content is provided by Google AdMob and is the responsibility of the advertisers.
+5. We may update the app and these terms at any time. Continued use means you accept the changes.
 
-6. We may update the app and these terms at any time. Continued use means you accept the changes.
-
-7. To the maximum extent permitted by law, the developer is not liable for damages arising from use of the app or third-party content.
+6. To the maximum extent permitted by law, the developer is not liable for damages arising from use of the app or third-party content.
 ''';
 
   @override
