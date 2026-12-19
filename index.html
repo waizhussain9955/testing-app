@@ -33,6 +33,12 @@
   .brand img{width:34px;height:34px;border-radius:8px}
   .nav-links{display:flex;gap:30px;font-size:14.5px;color:var(--muted);font-weight:500}
   .nav-links a:hover{color:var(--text)}
+  .menu-btn{display:none;background:var(--surface);border:1px solid var(--border);color:var(--text);width:40px;height:40px;border-radius:10px;cursor:pointer;align-items:center;justify-content:center}
+  .menu-btn svg{width:20px;height:20px}
+  .mobile-menu{display:none;flex-direction:column;padding:8px 24px 16px;border-top:1px solid var(--border)}
+  .mobile-menu.open{display:flex}
+  .mobile-menu a{color:var(--muted);font-weight:500;font-size:15px;padding:11px 0;border-bottom:1px solid var(--border)}
+  .mobile-menu a:last-child{border-bottom:none}
   .btn{display:inline-flex;align-items:center;gap:8px;background:var(--red);color:#fff;font-weight:600;border-radius:10px;padding:11px 20px;font-size:15px;transition:background .15s}
   .btn:hover{background:var(--red-dark)}
   .btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text)}
@@ -105,6 +111,7 @@
     .steps{grid-template-columns:1fr 1fr}
     .new-list{grid-template-columns:1fr}
     .nav-links{display:none}
+    .menu-btn{display:flex}
   }
   @media(max-width:560px){
     .grid,.steps{grid-template-columns:1fr}
@@ -112,8 +119,8 @@
     .hero{padding:40px 0 36px}
     section{padding:44px 0}
     .wrap{padding:0 18px}
-    h1{font-size:32px}
-    .hero p.lead{font-size:16px}
+    h1{font-size:27px;line-height:1.2}
+    .hero p.lead{font-size:15px;margin:16px 0 24px}
     .hero-actions .btn{flex:1;justify-content:center;text-align:center}
     .phone{width:min(260px,78vw)}
     .gallery .phone{width:100%}
@@ -149,15 +156,29 @@
       <a href="guide.html">Help Guide</a>
       <a href="#faq">FAQ</a>
     </nav>
-    <a class="btn" href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk">Download APK</a>
+    <div style="display:flex;align-items:center;gap:10px">
+      <a class="btn" href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk">Download APK</a>
+      <button class="menu-btn" onclick="document.getElementById('mobileMenu').classList.toggle('open')" aria-label="Menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+      </button>
+    </div>
   </div>
+  <nav class="mobile-menu" id="mobileMenu">
+    <a href="#features">Features</a>
+    <a href="#screenshots">Screenshots</a>
+    <a href="#whats-new">What's New</a>
+    <a href="#coming-soon">Coming Soon</a>
+    <a href="#install">How to Install</a>
+    <a href="guide.html">Help Guide</a>
+    <a href="#faq">FAQ</a>
+  </nav>
 </header>
 
 <div class="wrap hero">
   <div class="hero-grid">
     <div>
       <span class="version-tag">Version 1.0.7 is now available</span>
-      <h1>Movies and series in HD, with <span class="accent">Hindi dubbed</span> audio.</h1>
+      <h1>Movies and series in HD, with <span class="accent">Hindi dubbed</span> audio</h1>
       <p class="lead">StreamMax is a free Android app for watching movies and complete TV series. Stream in HD, download episodes for offline viewing, and pick up exactly where you left off.</p>
       <div class="hero-actions">
         <a class="btn" href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk">
