@@ -1,0 +1,306 @@
+import 'dart:convert';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:webview_flutter/webview_flutter.dart';
+
+const _apiKey = '15d2ea6d0dc1d476efbca3eba2b9bbfb';
+const _base = 'https://api.themoviedb.org/3';
+const _img = 'https://image.tmdb.org/t/p/w500';
+const _backdrop = 'https://image.tmdb.org/t/p/original';
+const _red = Color(0xFFE50914);
+const _bg = Color(0xFF0B0D12);
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  runApp(const StreamMaxTvApp());
+}
+
+class StreamMaxTvApp extends StatelessWidget {
+  const StreamMaxTvApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'StreamMax TV',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData.dark(useMaterial3: true).copyWith(scaffoldBackgroundColor: _bg),
+        home: const HomeScreen(),
+      );
+}
+
+class TitleItem {
+  final int id; final String name; final String? poster; final String? backdrop;
+  final String overview; final String year; final double rating; final bool isTv;
+  TitleItem.fromJson(Map<String, dynamic> j, this.isTv)
+      : id = j['id'] ?? 0,
+        name = (j['title'] ?? j['name'] ?? '') as String,
+        poster = j['poster_path'] != null ? '$_img${j['poster_path']}' : null,
+        backdrop = j['backdrop_path'] != null ? '$_backdrop${j['backdrop_path']}' : null,
+        overview = (j['overview'] ?? '') as String,
+        year = ((j['release_date'] ?? j['first_air_date'] ?? '') as String).split('-').first,
+        rating = (j['vote_average'] as num?)?.toDouble() ?? 0;
+}
+
+Future<List<TitleItem>> _fetch(String path, bool isTv) async {
+  try {
+    final r = await http.get(Uri.parse('$_base$path?api_key=$_apiKey&page=1')).timeout(const Duration(seconds: 12));
+    if (r.statusCode != 200) return [];
+    final results = (json.decode(r.body)['results'] as List?) ?? [];
+    return results.map((e) => TitleItem.fromJson(e as Map<String, dynamic>, isTv)).where((t) => t.poster != null).toList();
+  } catch (_) { return []; }
+}
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+  @override State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final Future<List<(String, List<TitleItem>)>> _rows = _load();
+  Future<List<(String, List<TitleItem>)>> _load() async {
+    final data = await Future.wait([
+      _fetch('/trending/movie/week', false),
+      _fetch('/trending/tv/week', true),
+      _fetch('/movie/now_playing', false),
+      _fetch('/discover/movie?with_original_language=hi&sort_by=popularity.desc', false),
+      _fetch('/movie/top_rated', false),
+    ]);
+    const names = ['Trending Movies', 'Trending Series', 'Latest Movies', 'Bollywood', 'Top Rated'];
+    return [for (var i = 0; i < names.length; i++) if (data[i].isNotEmpty) (names[i], data[i])];
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(48, 28, 48, 8),
+              child: Row(children: [
+                Icon(Icons.play_circle_fill, color: _red, size: 40),
+                SizedBox(width: 12),
+                Text('StreamMax TV', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+            Expanded(
+              child: FutureBuilder<List<(String, List<TitleItem>)>>(
+                future: _rows,
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return const Center(child: CircularProgressIndicator(color: _red));
+                  }
+                  final rows = snap.data ?? [];
+                  if (rows.isEmpty) {
+                    return const Center(child: Text('No content. Check internet and reopen.', style: TextStyle(fontSize: 22)));
+                  }
+                  return ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 40),
+                    itemCount: rows.length,
+                    itemBuilder: (context, i) => _Row(title: rows[i].$1, items: rows[i].$2, autofocus: i == 0),
+                  );
+                },
+              ),
+            ),
+          ]),
+        ),
+      );
+}
+
+class _Row extends StatelessWidget {
+  final String title; final List<TitleItem> items; final bool autofocus;
+  const _Row({required this.title, required this.items, this.autofocus = false});
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(48, 26, 48, 12),
+          child: Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+        ),
+        SizedBox(
+          height: 300,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            itemCount: items.length,
+            itemBuilder: (context, i) => _Card(item: items[i], autofocus: autofocus && i == 0),
+          ),
+        ),
+      ]);
+}
+
+class _Card extends StatefulWidget {
+  final TitleItem item; final bool autofocus;
+  const _Card({required this.item, this.autofocus = false});
+  @override State<_Card> createState() => _CardState();
+}
+
+class _CardState extends State<_Card> {
+  bool _focused = false;
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.item;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Focus(
+        autofocus: widget.autofocus,
+        onFocusChange: (f) => setState(() => _focused = f),
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter)) {
+            Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: t)));
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: t))),
+          child: AnimatedScale(
+            scale: _focused ? 1.08 : 1.0,
+            duration: const Duration(milliseconds: 150),
+            child: SizedBox(
+              width: 170,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  height: 255,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: _focused ? _red : Colors.transparent, width: 4),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(9),
+                    child: CachedNetworkImage(imageUrl: t.poster!, fit: BoxFit.cover, width: 170, height: 255),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 17, fontWeight: _focused ? FontWeight.w800 : FontWeight.w500)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class DetailsScreen extends StatefulWidget {
+  final TitleItem item;
+  const DetailsScreen({super.key, required this.item});
+  @override State<DetailsScreen> createState() => _DetailsScreenState();
+}
+
+class _DetailsScreenState extends State<DetailsScreen> {
+  String? _imdbId;
+  int _season = 1;
+  int _episode = 1;
+  int _seasonCount = 1;
+  int _episodeCount = 1;
+
+  @override
+  void initState() { super.initState(); _loadDetails(); }
+
+  Future<void> _loadDetails() async {
+    final t = widget.item;
+    try {
+      final path = t.isTv ? '/tv/${t.id}?append_to_response=external_ids' : '/movie/${t.id}';
+      final r = await http.get(Uri.parse('$_base$path&api_key=$_apiKey')).timeout(const Duration(seconds: 12));
+      if (r.statusCode != 200) return;
+      final d = json.decode(r.body) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _imdbId = t.isTv ? (d['external_ids'] as Map?)?['imdb_id'] as String? : d['imdb_id'] as String?;
+        _seasonCount = (d['number_of_seasons'] as int?) ?? 1;
+        final seasons = (d['seasons'] as List?) ?? [];
+        if (seasons.isNotEmpty) {
+          _episodeCount = (seasons.firstWhere((s) => s['season_number'] == 1, orElse: () => seasons.first)['episode_count'] as int?) ?? 1;
+        }
+      });
+    } catch (_) {}
+  }
+
+  List<(String, String)> get _servers {
+    final t = widget.item;
+    final list = <(String, String)>[
+      ('Server 1', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914'),
+      ('Server 2', t.isTv ? 'https://vidsrc.to/embed/tv/${t.id}/$_season/$_episode' : 'https://vidsrc.to/embed/movie/${t.id}'),
+    ];
+    if (_imdbId != null) {
+      final s = _season.toString().padLeft(2, '0');
+      final e = _episode.toString().padLeft(2, '0');
+      list.add(('HD Hindi', t.isTv ? 'https://play4u.org/series/$_imdbId/s-$s/ep-$e' : 'https://play4u.org/$_imdbId'));
+    }
+    return list;
+  }
+
+  Widget _tvButton(String label, VoidCallback onPressed, {bool autofocus = false}) => Padding(
+        padding: const EdgeInsets.only(right: 16, bottom: 12),
+        child: FilledButton(
+          autofocus: autofocus,
+          style: FilledButton.styleFrom(
+            backgroundColor: _red, foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 20),
+            textStyle: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+          ),
+          onPressed: onPressed,
+          child: Text(label),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.item;
+    return Scaffold(
+      body: Stack(children: [
+        if (t.backdrop != null)
+          Positioned.fill(child: CachedNetworkImage(imageUrl: t.backdrop!, fit: BoxFit.cover)),
+        const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [Color(0xF20B0D12), Color(0x660B0D12)], begin: Alignment.centerLeft, end: Alignment.centerRight),
+        ))),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(56),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Spacer(),
+              Text(t.name, style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              Text('${t.year}   ★ ${t.rating.toStringAsFixed(1)}   ${t.isTv ? 'Series' : 'Movie'}',
+                  style: const TextStyle(fontSize: 22, color: Colors.white70)),
+              const SizedBox(height: 16),
+              SizedBox(width: 820, child: Text(t.overview, maxLines: 3, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 21, height: 1.45))),
+              const SizedBox(height: 28),
+              if (t.isTv)
+                Wrap(children: [
+                  _tvButton('Season $_season', () => setState(() => _season = _season % _seasonCount + 1)),
+                  _tvButton('Episode $_episode', () => setState(() => _episode = _episode % _episodeCount + 1)),
+                ]),
+              Wrap(children: [
+                for (var i = 0; i < _servers.length; i++)
+                  _tvButton('▶ ${_servers[i].$1}', () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => PlayerScreen(url: _servers[i].$2, title: t.name))),
+                      autofocus: i == 0),
+              ]),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class PlayerScreen extends StatefulWidget {
+  final String url; final String title;
+  const PlayerScreen({super.key, required this.url, required this.title});
+  @override State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends State<PlayerScreen> {
+  late final WebViewController _controller = WebViewController()
+    ..setJavaScriptMode(JavaScriptMode.unrestricted)
+    ..setBackgroundColor(Colors.black)
+    ..loadRequest(Uri.parse(widget.url));
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        body: WebViewWidget(controller: _controller),
+      );
+}
