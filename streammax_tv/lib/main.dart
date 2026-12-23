@@ -240,7 +240,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
           _episodeCount = (seasons.firstWhere((s) => s['season_number'] == 1, orElse: () => seasons.first)['episode_count'] as int?) ?? 1;
         }
       });
-    } catch (_) {}
+    } catch (_) {
+      await Future.delayed(const Duration(seconds: 2));
+      if (mounted && _imdbId == null) _loadDetails();
+    }
   }
 
   List<(String, String)> get _servers {
@@ -377,10 +380,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
               if (!v.paused) playing = true;
               v.play().catch(function(){ v.muted = true; v.play().then(function(){ v.muted = false; }).catch(function(){}); });
             });
-            if (!playing && tries < 20) {
+            if (!playing && tries == 3) {
               var el = document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);
-              if (el) el.click();
-              document.querySelectorAll('button, .play, [class*=play], [id*=play]').forEach(function(b){ try { b.click(); } catch(e){} });
+              if (el && el.tagName !== 'VIDEO') el.click();
             }
           };
           var iv = setInterval(function(){ auto(); document.querySelectorAll('video').forEach(function(v){ if(!v.paused) clearInterval(iv); }); if(tries>15) clearInterval(iv); }, 2000); auto();
