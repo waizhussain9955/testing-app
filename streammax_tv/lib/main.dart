@@ -368,7 +368,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
           var play = function(){
             document.querySelectorAll('video').forEach(function(v){ v.muted = false; v.volume = 1; v.play().catch(function(){}); });
           };
-          play(); setInterval(play, 3000);
+          var tries = 0;
+          var auto = function(){
+            tries++;
+            var playing = false;
+            document.querySelectorAll('video').forEach(function(v){
+              v.muted = false; v.volume = 1;
+              if (!v.paused) playing = true;
+              v.play().catch(function(){ v.muted = true; v.play().then(function(){ v.muted = false; }).catch(function(){}); });
+            });
+            if (!playing && tries < 20) {
+              var el = document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);
+              if (el) el.click();
+              document.querySelectorAll('button, .play, [class*=play], [id*=play]').forEach(function(b){ try { b.click(); } catch(e){} });
+            }
+          };
+          auto(); setInterval(auto, 2000);
         })();
       '''),
     ))
