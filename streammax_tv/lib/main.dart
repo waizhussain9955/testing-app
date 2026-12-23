@@ -92,18 +92,19 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Row(children: [
                 Container(width: 52, height: 52, padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
                 SizedBox(width: 14),
-                Text('STREAMMAX', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
-                SizedBox(width: 18),
+                Text('STREAMMAX', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
+                SizedBox(width: 28),
+                Expanded(child: _HeaderButton(label: '🔍  Search movies & series…', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())))),
+                const SizedBox(width: 14),
+                _HeaderButton(label: '❤ My List', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()))),
+                const SizedBox(width: 14),
+                _HeaderButton(label: '⚙ Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
               ]),
             ),
+            const SizedBox(height: 6),
             Padding(
-              padding: const EdgeInsets.fromLTRB(48, 10, 48, 0),
+              padding: const EdgeInsets.fromLTRB(48, 0, 48, 0),
               child: Row(children: [
-                Expanded(child: _HeaderButton(label: '🔍  Search movies & series…', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())))),
-                const SizedBox(width: 16),
-                _HeaderButton(label: '❤ My List', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()))),
-                const SizedBox(width: 16),
-                _HeaderButton(label: '⚙ Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
               ]),
             ),
             Expanded(
@@ -260,16 +261,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
   Widget _tvButton(String label, VoidCallback onPressed, {bool autofocus = false}) => Padding(
         padding: const EdgeInsets.only(right: 16, bottom: 12),
-        child: FilledButton(
-          autofocus: autofocus,
-          style: FilledButton.styleFrom(
-            backgroundColor: _red, foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 20),
-            textStyle: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-          ),
-          onPressed: onPressed,
-          child: Text(label),
-        ),
+        child: _FocusButton(label: label, onPressed: onPressed, autofocus: autofocus),
       );
 
   @override
@@ -388,41 +380,61 @@ class _PlayerScreenState extends State<PlayerScreen> {
           },
           child: Stack(children: [
             WebViewWidget(controller: _controller),
-            Center(child: Container(
-              width: 92, height: 92,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: _red.withValues(alpha: 0.85),
-                border: Border.all(color: Colors.white, width: 4),
-                boxShadow: const [BoxShadow(color: _red, blurRadius: 28, spreadRadius: 3)],
-              ),
-              child: const Icon(Icons.play_arrow, color: Colors.white, size: 52),
-            )),
-            const Positioned(
-              left: 0, right: 0, bottom: 18,
-              child: Center(child: Text('OK = Play/Pause  •  ◀▶ = 10 sec  •  ▲▼ = Volume   •   OK = click/play   •   Back = wapas',
-                  style: TextStyle(fontSize: 16, color: Colors.white70,
-                      shadows: [Shadow(color: Colors.black, blurRadius: 8)]))),
-            ),
           ]),
         ),
       );
 }
 
 
+class _FocusButton extends StatefulWidget {
+  final String label;
+  final VoidCallback onPressed;
+  final bool autofocus;
+  final bool filled;
+  const _FocusButton({required this.label, required this.onPressed, this.autofocus = false, this.filled = true});
+  @override State<_FocusButton> createState() => _FocusButtonState();
+}
+
+class _FocusButtonState extends State<_FocusButton> {
+  bool _focused = false;
+  @override
+  Widget build(BuildContext context) => Focus(
+        autofocus: widget.autofocus,
+        onFocusChange: (f) => setState(() => _focused = f),
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter)) {
+            widget.onPressed();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          child: AnimatedScale(
+            scale: _focused ? 1.07 : 1.0,
+            duration: const Duration(milliseconds: 120),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 16),
+              decoration: BoxDecoration(
+                color: widget.filled ? _red : Colors.white10,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: _focused ? Colors.white : Colors.white24, width: _focused ? 4 : 1),
+                boxShadow: _focused ? const [BoxShadow(color: _red, blurRadius: 22, spreadRadius: 2)] : null,
+              ),
+              child: Text(widget.label,
+                  style: TextStyle(fontSize: 20, fontWeight: _focused ? FontWeight.w800 : FontWeight.w600, color: Colors.white)),
+            ),
+          ),
+        ),
+      );
+}
+
 class _HeaderButton extends StatelessWidget {
   final String label; final VoidCallback onPressed;
   const _HeaderButton({required this.label, required this.onPressed});
   @override
-  Widget build(BuildContext context) => OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.white, side: const BorderSide(color: Colors.white38),
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
-          textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-        ),
-        onPressed: onPressed,
-        child: Text(label),
-      );
+  Widget build(BuildContext context) => _FocusButton(label: label, onPressed: onPressed, filled: false);
 }
 
 Future<bool> toggleMyList(TitleItem t) async {
@@ -475,12 +487,12 @@ class _SearchScreenState extends State<SearchScreen> {
             TextField(
               autofocus: true,
               style: const TextStyle(fontSize: 24),
-              decoration: const InputDecoration(hintText: 'Movie ya series ka naam likho…', border: OutlineInputBorder()),
+              decoration: InputDecoration(hintText: 'Movie ya series ka naam likho…', filled: true, fillColor: Colors.white10, prefixIcon: const Icon(Icons.search, color: Colors.white70), border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Colors.white, width: 3))),
               onSubmitted: _search,
             ),
             const SizedBox(height: 24),
             Expanded(child: _results.isEmpty
-                ? const Text('Results yahan ayenge', style: TextStyle(fontSize: 20, color: Colors.white60))
+                ? const Text('Naam likh kar Enter dabao, results yahan ayenge', style: TextStyle(fontSize: 20, color: Colors.white60))
                 : GridView.builder(
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 6, childAspectRatio: 0.58, crossAxisSpacing: 16, mainAxisSpacing: 16),
