@@ -283,8 +283,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(56),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Spacer(),
+            child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const SizedBox(height: 60),
               Text(t.name, style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w800)),
               const SizedBox(height: 10),
               Text('${t.year}   ★ ${t.rating.toStringAsFixed(1)}   ${t.isTv ? 'Series' : 'Movie'}',
@@ -305,7 +305,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                       MaterialPageRoute(builder: (_) => PlayerScreen(url: _servers[i].$2, title: t.name))),
                       autofocus: i == 0),
               ]),
-            ]),
+            ])),
           ),
         ),
       ]),
