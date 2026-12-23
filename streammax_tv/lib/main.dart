@@ -16,6 +16,7 @@ const _bg = Color(0xFF0B0D12);
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(const StreamMaxTvApp());
 }
 
@@ -26,6 +27,14 @@ class StreamMaxTvApp extends StatelessWidget {
         title: 'StreamMax TV',
         debugShowCheckedModeBanner: false,
         theme: ThemeData.dark(useMaterial3: true).copyWith(scaffoldBackgroundColor: _bg),
+        builder: (context, child) {
+          final w = MediaQuery.sizeOf(context).width;
+          final scale = (w / 1600).clamp(0.55, 1.0);
+          return MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          );
+        },
         home: const HomeScreen(),
       );
 }
@@ -132,7 +141,7 @@ class _Row extends StatelessWidget {
           child: Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
         ),
         SizedBox(
-          height: 300,
+          height: MediaQuery.sizeOf(context).width < 1100 ? 215 : 300,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 40),
@@ -176,14 +185,14 @@ class _CardState extends State<_Card> {
               width: 170,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(
-                  height: 255,
+                  height: MediaQuery.sizeOf(context).width < 1100 ? 175 : 255,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: _focused ? _red : Colors.transparent, width: 4),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(9),
-                    child: CachedNetworkImage(imageUrl: t.poster!, fit: BoxFit.cover, width: 170, height: 255),
+                    child: CachedNetworkImage(imageUrl: t.poster!, fit: BoxFit.cover, width: 170, height: MediaQuery.sizeOf(context).width < 1100 ? 175 : 255),
                   ),
                 ),
                 const SizedBox(height: 8),
