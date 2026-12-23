@@ -35,7 +35,7 @@ class StreamMaxTvApp extends StatelessWidget {
             child: child!,
           );
         },
-        home: const HomeScreen(),
+        home: const SplashScreen(),
       );
 }
 
@@ -326,6 +326,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   ];
   late final WebViewController _controller = WebViewController()
     ..setJavaScriptMode(JavaScriptMode.unrestricted)
+    ..setUserAgent('Mozilla/5.0 (Linux; Android 14; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36')
     ..setBackgroundColor(Colors.black)
     ..setNavigationDelegate(NavigationDelegate(
       onNavigationRequest: (req) {
@@ -350,6 +351,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
             try { window.open = function(){ return null; }; } catch(e) {}
           };
           kill(); setInterval(kill, 1500);
+          var play = function(){
+            document.querySelectorAll('video').forEach(function(v){ v.muted = false; v.volume = 1; v.play().catch(function(){}); });
+          };
+          play(); setInterval(play, 3000);
         })();
       '''),
     ))
@@ -465,6 +470,44 @@ class _MyListScreenState extends State<MyListScreen> {
                 ? const Text('Abhi list khali hai. Movie khol kar My List mein add karo.', style: TextStyle(fontSize: 20, color: Colors.white60))
                 : ListView(children: [for (final t in _items) ListTile(title: Text(t.name, style: const TextStyle(fontSize: 22)))])),
           ]),
+        )),
+      );
+}
+
+
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key});
+  @override State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..forward();
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 2200), () {
+      if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeScreen()));
+    });
+  }
+  @override
+  void dispose() { _c.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: _bg,
+        body: Center(child: ScaleTransition(
+          scale: Tween<double>(begin: 0.6, end: 1.0).animate(CurvedAnimation(parent: _c, curve: Curves.easeOutBack)),
+          child: FadeTransition(
+            opacity: _c,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 150, height: 150, padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(32)),
+                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+              const SizedBox(height: 24),
+              const Text('STREAMMAX', style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: 4, color: _red)),
+              const SizedBox(height: 8),
+              const Text('TV', style: TextStyle(fontSize: 22, color: Colors.white70, letterSpacing: 6)),
+            ]),
+          ),
         )),
       );
 }
