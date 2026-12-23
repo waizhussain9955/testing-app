@@ -90,9 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(48, 28, 48, 8),
               child: Row(children: [
-                Container(width: 46, height: 46, alignment: Alignment.center,
-                  decoration: BoxDecoration(color: _red, borderRadius: BorderRadius.circular(10)),
-                  child: Text('S', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Colors.white))),
+                Container(width: 52, height: 52, padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
                 SizedBox(width: 14),
                 Text('STREAMMAX', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
                 SizedBox(width: 18),
