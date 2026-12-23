@@ -207,7 +207,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
       final d = json.decode(r.body) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
-        _imdbId = t.isTv ? (d['external_ids'] as Map?)?['imdb_id'] as String? : d['imdb_id'] as String?;
+        _imdbId = t.isTv ? ((d['external_ids'] as Map?)?['imdb_id'] as String?) : (d['imdb_id'] as String?);
         _seasonCount = (d['number_of_seasons'] as int?) ?? 1;
         final seasons = (d['seasons'] as List?) ?? [];
         if (seasons.isNotEmpty) {
