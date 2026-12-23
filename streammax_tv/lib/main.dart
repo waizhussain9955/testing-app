@@ -179,7 +179,7 @@ class _CardState extends State<_Card> {
         child: GestureDetector(
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: t))),
           child: AnimatedScale(
-            scale: _focused ? 1.12 : 1.0,
+            scale: 1.0,
             duration: const Duration(milliseconds: 150),
             child: SizedBox(
               width: MediaQuery.sizeOf(context).width < 1100 ? 95 : 170,
@@ -425,7 +425,7 @@ class _FocusButtonState extends State<_FocusButton> {
         child: GestureDetector(
           onTap: widget.onPressed,
           child: AnimatedScale(
-            scale: _focused ? 1.07 : 1.0,
+            scale: 1.0,
             duration: const Duration(milliseconds: 120),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 16),
