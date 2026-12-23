@@ -78,8 +78,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(48, 28, 48, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(48, 28, 48, 8),
               child: Row(children: [
                 Container(width: 46, height: 46, alignment: Alignment.center,
                   decoration: BoxDecoration(color: _red, borderRadius: BorderRadius.circular(10)),
