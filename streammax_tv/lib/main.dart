@@ -260,8 +260,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
   List<(String, String)> get _servers {
     final t = widget.item;
     final list = <(String, String)>[
-      ('Server 1', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914'),
-      ('Server 2', t.isTv ? 'https://vidsrc.to/embed/tv/${t.id}/$_season/$_episode' : 'https://vidsrc.to/embed/movie/${t.id}'),
+      ('Server 1', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914&autoplay=true' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914&autoplay=true'),
+      ('Server 2', t.isTv ? 'https://vidsrc.to/embed/tv/${t.id}/$_season/$_episode?autoplay=1' : 'https://vidsrc.to/embed/movie/${t.id}?autoplay=1'),
     ];
     final s = _season.toString().padLeft(2, '0');
     final e = _episode.toString().padLeft(2, '0');
@@ -391,10 +391,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               if (!v.paused) playing = true;
               v.play().catch(function(){ v.muted = true; v.play().then(function(){ v.muted = false; }).catch(function(){}); });
             });
-            if (!playing && tries == 3) {
-              var el = document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);
-              if (el && el.tagName !== 'VIDEO') el.click();
-            }
+
           };
           var iv = setInterval(function(){ auto(); document.querySelectorAll('video').forEach(function(v){ if(!v.paused) clearInterval(iv); }); if(tries>15) clearInterval(iv); }, 2000); auto();
         })();
