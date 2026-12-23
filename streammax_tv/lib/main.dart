@@ -383,7 +383,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               document.querySelectorAll('button, .play, [class*=play], [id*=play]').forEach(function(b){ try { b.click(); } catch(e){} });
             }
           };
-          auto(); setInterval(auto, 2000);
+          var iv = setInterval(function(){ auto(); document.querySelectorAll('video').forEach(function(v){ if(!v.paused) clearInterval(iv); }); if(tries>15) clearInterval(iv); }, 2000); auto();
         })();
       '''),
     ))
