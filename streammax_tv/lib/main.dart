@@ -301,7 +301,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
               Wrap(children: [
                 _tvButton('❤ My List', () => toggleMyList(t)),
                 for (var i = 0; i < _servers.length; i++)
-                  _tvButton('▶ ${_servers[i].$1}', () => Navigator.push(context,
+                  _tvButton('▶ ${_servers[i].$1}', _servers[i].$2.isEmpty ? () {} : () => Navigator.push(context,
                       MaterialPageRoute(builder: (_) => PlayerScreen(url: _servers[i].$2, title: t.name))),
                       autofocus: i == 0),
               ]),
