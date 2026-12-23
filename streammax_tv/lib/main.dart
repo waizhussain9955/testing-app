@@ -320,9 +320,39 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
+  static const _trusted = [
+    'vidlink.pro', 'vidsrc.to', 'vidsrc.buzz', 'play4u.org', 'hdplay4u.tv',
+    'cloudnestra.com', 'prorcp.com', 'jwplayer.com', 'jwplatform.com', 'cdn.jsdelivr.net',
+  ];
   late final WebViewController _controller = WebViewController()
     ..setJavaScriptMode(JavaScriptMode.unrestricted)
     ..setBackgroundColor(Colors.black)
+    ..setNavigationDelegate(NavigationDelegate(
+      onNavigationRequest: (req) {
+        final host = Uri.tryParse(req.url)?.host ?? '';
+        final ok = _trusted.any((d) => host == d || host.endsWith('.$d'));
+        return ok ? NavigationDecision.navigate : NavigationDecision.prevent;
+      },
+      onPageFinished: (_) => _controller.runJavaScript(r'''
+        (function(){
+          var kill = function(){
+            document.querySelectorAll('iframe').forEach(function(f){
+              var src = f.src || '';
+              if (src && !src.includes('vidlink') && !src.includes('vidsrc') && !src.includes('play4u')) f.remove();
+            });
+            document.querySelectorAll('div').forEach(function(d){
+              var t = (d.innerText || '');
+              var st = window.getComputedStyle(d);
+              if ((st.position === 'fixed' || st.position === 'absolute') &&
+                  (t.includes('casino') || t.includes('Khelne') || t.includes('Trending now') ||
+                   t.includes('special offer') || t.includes('18+'))) d.remove();
+            });
+            try { window.open = function(){ return null; }; } catch(e) {}
+          };
+          kill(); setInterval(kill, 1500);
+        })();
+      '''),
+    ))
     ..loadRequest(Uri.parse(widget.url));
   @override
   Widget build(BuildContext context) => Scaffold(
