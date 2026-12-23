@@ -263,7 +263,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
         child: FilledButton(
           autofocus: autofocus,
           style: FilledButton.styleFrom(
-            backgroundColor: _red, foregroundColor: Colors.white, focusColor: Colors.white,
+            backgroundColor: _red, foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 20),
             textStyle: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
           ),
@@ -416,7 +416,7 @@ class _HeaderButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => OutlinedButton(
         style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.white, focusColor: _red, side: const BorderSide(color: Colors.white38),
+          foregroundColor: Colors.white, side: const BorderSide(color: Colors.white38),
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
           textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
         ),
