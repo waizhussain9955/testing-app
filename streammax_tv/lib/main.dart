@@ -248,10 +248,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
       ('Server 1', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914'),
       ('Server 2', t.isTv ? 'https://vidsrc.to/embed/tv/${t.id}/$_season/$_episode' : 'https://vidsrc.to/embed/movie/${t.id}'),
     ];
+    final s = _season.toString().padLeft(2, '0');
+    final e = _episode.toString().padLeft(2, '0');
     if (_imdbId != null) {
-      final s = _season.toString().padLeft(2, '0');
-      final e = _episode.toString().padLeft(2, '0');
-      list.add(('HD Hindi', t.isTv ? 'https://play4u.org/series/$_imdbId/s-$s/ep-$e' : 'https://play4u.org/$_imdbId'));
+      list.add(('🇮🇳 HD Hindi', t.isTv ? 'https://play4u.org/series/$_imdbId/s-$s/ep-$e' : 'https://play4u.org/$_imdbId'));
+    } else {
+      list.add(('🇮🇳 HD Hindi (loading…)', ''));
     }
     return list;
   }
