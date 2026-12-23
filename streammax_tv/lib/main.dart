@@ -8,8 +8,8 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 const _apiKey = '15d2ea6d0dc1d476efbca3eba2b9bbfb';
 const _base = 'https://api.themoviedb.org/3';
-const _img = 'https://image.tmdb.org/t/p/w500';
-const _backdrop = 'https://image.tmdb.org/t/p/original';
+const _img = 'https://image.tmdb.org/t/p/w342';
+const _backdrop = 'https://image.tmdb.org/t/p/w1280';
 const _red = Color(0xFFE50914);
 const _bg = Color(0xFF0B0D12);
 
@@ -94,15 +94,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 SizedBox(width: 14),
                 Text('STREAMMAX', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
                 SizedBox(width: 18),
-                Text('TV  •  v1.0.7', style: TextStyle(fontSize: 20, color: Colors.white60)),
               ]),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(48, 10, 48, 0),
               child: Row(children: [
-                _HeaderButton(label: '🔍 Search', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
+                Expanded(child: _HeaderButton(label: '🔍  Search movies & series…', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())))),
                 const SizedBox(width: 16),
                 _HeaderButton(label: '❤ My List', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()))),
+                const SizedBox(width: 16),
+                _HeaderButton(label: '⚙ Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
               ]),
             ),
             Expanded(
@@ -177,20 +178,21 @@ class _CardState extends State<_Card> {
         child: GestureDetector(
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: t))),
           child: AnimatedScale(
-            scale: _focused ? 1.08 : 1.0,
+            scale: _focused ? 1.12 : 1.0,
             duration: const Duration(milliseconds: 150),
             child: SizedBox(
-              width: 170,
+              width: MediaQuery.sizeOf(context).width < 1100 ? 95 : 170,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(
                   height: MediaQuery.sizeOf(context).width < 1100 ? 130 : 255,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: _focused ? _red : Colors.transparent, width: 4),
+                    border: Border.all(color: _focused ? Colors.white : Colors.transparent, width: 5),
+                    boxShadow: _focused ? const [BoxShadow(color: _red, blurRadius: 24, spreadRadius: 2)] : null,
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(9),
-                    child: CachedNetworkImage(imageUrl: t.poster!, fit: BoxFit.cover, width: 170, height: MediaQuery.sizeOf(context).width < 1100 ? 175 : 255),
+                    child: CachedNetworkImage(imageUrl: t.poster!, fit: BoxFit.cover, width: MediaQuery.sizeOf(context).width < 1100 ? 95 : 170, height: MediaQuery.sizeOf(context).width < 1100 ? 175 : 255),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -261,7 +263,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
         child: FilledButton(
           autofocus: autofocus,
           style: FilledButton.styleFrom(
-            backgroundColor: _red, foregroundColor: Colors.white,
+            backgroundColor: _red, foregroundColor: Colors.white, focusColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 20),
             textStyle: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
           ),
@@ -299,10 +301,17 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   _tvButton('Episode $_episode', () => setState(() => _episode = _episode % _episodeCount + 1)),
                 ]),
               Wrap(children: [
-                _tvButton('❤ My List', () => toggleMyList(t)),
+                _tvButton('❤ My List', () async {
+                  final added = await toggleMyList(t);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(added ? 'My List mein add ho gaya ❤' : 'My List se hata diya'),
+                      duration: const Duration(seconds: 2)));
+                  }
+                }),
                 for (var i = 0; i < _servers.length; i++)
                   _tvButton('▶ ${_servers[i].$1}', _servers[i].$2.isEmpty ? () {} : () => Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => PlayerScreen(url: _servers[i].$2, title: t.name))),
+                      MaterialPageRoute(builder: (_) { saveHistory('tv_watch_history', t.name); return PlayerScreen(url: _servers[i].$2, title: t.name); })),
                       autofocus: i == 0),
               ]),
             ])),
@@ -362,7 +371,39 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.black,
-        body: WebViewWidget(controller: _controller),
+        body: Focus(
+          autofocus: true,
+          onKeyEvent: (node, event) {
+            if (event is! KeyDownEvent) return KeyEventResult.ignored;
+            final k = event.logicalKey;
+            if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.mediaPlayPause) {
+              _controller.runJavaScript(r'''
+                (function(){
+                  var v = document.querySelector('video');
+                  if (v) { if (v.paused) { v.muted=false; v.play(); } else { v.pause(); } return; }
+                  var el = document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);
+                  if (el) el.click();
+                })();
+              ''');
+              return KeyEventResult.handled;
+            }
+            if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.arrowLeft) {
+              final sec = k == LogicalKeyboardKey.arrowRight ? 10 : -10;
+              _controller.runJavaScript("var v=document.querySelector('video'); if(v) v.currentTime += $sec;");
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Stack(children: [
+            WebViewWidget(controller: _controller),
+            const Positioned(
+              left: 0, right: 0, bottom: 18,
+              child: Center(child: Text('OK = Play/Pause   •   ◀ ▶ = 10 sec   •   Back = wapas',
+                  style: TextStyle(fontSize: 16, color: Colors.white70,
+                      shadows: [Shadow(color: Colors.black, blurRadius: 8)]))),
+            ),
+          ]),
+        ),
       );
 }
 
@@ -373,7 +414,7 @@ class _HeaderButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => OutlinedButton(
         style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.white, side: const BorderSide(color: Colors.white38),
+          foregroundColor: Colors.white, focusColor: _red, side: const BorderSide(color: Colors.white38),
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
           textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
         ),
@@ -382,13 +423,23 @@ class _HeaderButton extends StatelessWidget {
       );
 }
 
-Future<void> toggleMyList(TitleItem t) async {
+Future<bool> toggleMyList(TitleItem t) async {
   final prefs = await SharedPreferences.getInstance();
   final list = prefs.getStringList('tv_my_list') ?? [];
-  final entry = '${t.isTv ? 'tv' : 'movie'}:${t.id}:${t.name}:${t.poster ?? ''}';
-  list.removeWhere((e) => e.startsWith('${t.isTv ? 'tv' : 'movie'}:${t.id}:'));
-  if (!list.contains(entry)) list.add(entry);
+  final key = '${t.isTv ? 'tv' : 'movie'}:${t.id}:';
+  final exists = list.any((e) => e.startsWith(key));
+  list.removeWhere((e) => e.startsWith(key));
+  if (!exists) list.add('$key${t.name}');
   await prefs.setStringList('tv_my_list', list);
+  return !exists;
+}
+
+Future<void> saveHistory(String prefKey, String value) async {
+  final prefs = await SharedPreferences.getInstance();
+  final list = prefs.getStringList(prefKey) ?? [];
+  list.remove(value);
+  list.insert(0, value);
+  await prefs.setStringList(prefKey, list.take(30).toList());
 }
 
 class SearchScreen extends StatefulWidget {
@@ -400,6 +451,7 @@ class _SearchScreenState extends State<SearchScreen> {
   List<TitleItem> _results = [];
   Future<void> _search(String q) async {
     if (q.trim().isEmpty) return;
+    saveHistory('tv_search_history', q.trim());
     try {
       final r = await http.get(Uri.parse('$_base/search/multi?api_key=$_apiKey&query=${Uri.encodeComponent(q)}&include_adult=false'))
           .timeout(const Duration(seconds: 12));
@@ -508,6 +560,58 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               const Text('TV', style: TextStyle(fontSize: 22, color: Colors.white70, letterSpacing: 6)),
             ]),
           ),
+        )),
+      );
+}
+
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+  @override State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  List<String> _watch = [];
+  List<String> _search = [];
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _watch = prefs.getStringList('tv_watch_history') ?? [];
+      _search = prefs.getStringList('tv_search_history') ?? [];
+    });
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(child: Padding(
+          padding: const EdgeInsets.all(56),
+          child: ListView(children: [
+            Row(children: [
+              Container(width: 64, height: 64, padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+              const SizedBox(width: 18),
+              const Text('Settings', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800)),
+            ]),
+            const SizedBox(height: 36),
+            const Text('About StreamMax TV', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            const Text('Movies and series in HD, with Hindi dubbed audio. Watch on Android TV and Google TV with your remote.',
+                style: TextStyle(fontSize: 20, color: Colors.white70, height: 1.5)),
+            const SizedBox(height: 24),
+            const Text('Version  v1.0.7', style: TextStyle(fontSize: 22)),
+            const SizedBox(height: 36),
+            const Text('Watch History', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            Text(_watch.isEmpty ? 'Abhi kuch nahi dekha.' : _watch.take(10).join('   •   '),
+                style: const TextStyle(fontSize: 20, color: Colors.white70, height: 1.5)),
+            const SizedBox(height: 28),
+            const Text('Search History', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            Text(_search.isEmpty ? 'Abhi koi search nahi ki.' : _search.take(10).join('   •   '),
+                style: const TextStyle(fontSize: 20, color: Colors.white70, height: 1.5)),
+          ]),
         )),
       );
 }
