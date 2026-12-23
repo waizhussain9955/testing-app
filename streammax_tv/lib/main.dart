@@ -329,6 +329,8 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
+  double _cx = 0.5;
+  double _cy = 0.5;
   static const _trusted = [
     'vidlink.pro', 'vidsrc.to', 'vidsrc.buzz', 'play4u.org', 'hdplay4u.tv',
     'cloudnestra.com', 'prorcp.com', 'jwplayer.com', 'jwplatform.com', 'cdn.jsdelivr.net',
@@ -376,29 +378,40 @@ class _PlayerScreenState extends State<PlayerScreen> {
           onKeyEvent: (node, event) {
             if (event is! KeyDownEvent) return KeyEventResult.ignored;
             final k = event.logicalKey;
-            if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.mediaPlayPause) {
-              _controller.runJavaScript(r'''
-                (function(){
-                  var v = document.querySelector('video');
-                  if (v) { if (v.paused) { v.muted=false; v.play(); } else { v.pause(); } return; }
-                  var el = document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);
-                  if (el) el.click();
-                })();
-              ''');
+            const step = 0.06;
+            if (k == LogicalKeyboardKey.arrowRight) { setState(() => _cx = (_cx + step).clamp(0.02, 0.98)); return KeyEventResult.handled; }
+            if (k == LogicalKeyboardKey.arrowLeft) { setState(() => _cx = (_cx - step).clamp(0.02, 0.98)); return KeyEventResult.handled; }
+            if (k == LogicalKeyboardKey.arrowDown) { setState(() => _cy = (_cy + step).clamp(0.02, 0.98)); return KeyEventResult.handled; }
+            if (k == LogicalKeyboardKey.arrowUp) { setState(() => _cy = (_cy - step).clamp(0.02, 0.98)); return KeyEventResult.handled; }
+            if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter) {
+              _controller.runJavaScript("(function(){var el=document.elementFromPoint(window.innerWidth*" + _cx.toString() + ",window.innerHeight*" + _cy.toString() + "); if(el) el.click(); var v=document.querySelector('video'); if(v&&v.paused){v.muted=false;v.play().catch(function(){});}})();");
               return KeyEventResult.handled;
             }
-            if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.arrowLeft) {
-              final sec = k == LogicalKeyboardKey.arrowRight ? 10 : -10;
-              _controller.runJavaScript("var v=document.querySelector('video'); if(v) v.currentTime += $sec;");
+            if (k == LogicalKeyboardKey.mediaPlayPause) {
+              _controller.runJavaScript("var v=document.querySelector('video'); if(v){ if(v.paused){v.muted=false;v.play();} else v.pause(); }");
               return KeyEventResult.handled;
             }
             return KeyEventResult.ignored;
           },
           child: Stack(children: [
             WebViewWidget(controller: _controller),
+            Positioned(
+              left: MediaQuery.sizeOf(context).width * _cx - 22,
+              top: MediaQuery.sizeOf(context).height * _cy - 22,
+              child: Container(
+                width: 44, height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _red.withValues(alpha: 0.35),
+                  border: Border.all(color: Colors.white, width: 3),
+                  boxShadow: const [BoxShadow(color: _red, blurRadius: 18, spreadRadius: 2)],
+                ),
+                child: const Center(child: Icon(Icons.play_arrow, color: Colors.white, size: 22)),
+              ),
+            ),
             const Positioned(
               left: 0, right: 0, bottom: 18,
-              child: Center(child: Text('OK = Play/Pause   •   ◀ ▶ = 10 sec   •   Back = wapas',
+              child: Center(child: Text('Arrow = cursor ghumao   •   OK = click/play   •   Back = wapas',
                   style: TextStyle(fontSize: 16, color: Colors.white70,
                       shadows: [Shadow(color: Colors.black, blurRadius: 8)]))),
             ),
