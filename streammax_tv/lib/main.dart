@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 const _apiKey = '15d2ea6d0dc1d476efbca3eba2b9bbfb';
@@ -65,8 +66,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _fetch('/movie/now_playing', false),
       _fetch('/discover/movie?with_original_language=hi&sort_by=popularity.desc', false),
       _fetch('/movie/top_rated', false),
+      _fetch('/discover/movie?with_genres=28,53&sort_by=popularity.desc', false),
+      _fetch('/discover/tv?with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc', true),
+      _fetch('/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc', true),
     ]);
-    const names = ['Trending Movies', 'Trending Series', 'Latest Movies', 'Bollywood', 'Top Rated'];
+    const names = ['Trending Movies', 'Trending Series', 'Latest Movies', 'Bollywood', 'Top Rated', 'Action & Thriller', 'Pakistani Dramas', 'Anime'];
     return [for (var i = 0; i < names.length; i++) if (data[i].isNotEmpty) (names[i], data[i])];
   }
 
@@ -77,9 +81,21 @@ class _HomeScreenState extends State<HomeScreen> {
             const Padding(
               padding: EdgeInsets.fromLTRB(48, 28, 48, 8),
               child: Row(children: [
-                Icon(Icons.play_circle_fill, color: _red, size: 40),
-                SizedBox(width: 12),
-                Text('StreamMax TV', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+                Container(width: 46, height: 46, alignment: Alignment.center,
+                  decoration: BoxDecoration(color: _red, borderRadius: BorderRadius.circular(10)),
+                  child: Text('S', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Colors.white))),
+                SizedBox(width: 14),
+                Text('STREAMMAX', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
+                SizedBox(width: 18),
+                Text('TV  •  v1.0.7', style: TextStyle(fontSize: 20, color: Colors.white60)),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(48, 10, 48, 0),
+              child: Row(children: [
+                _HeaderButton(label: '🔍 Search', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
+                const SizedBox(width: 16),
+                _HeaderButton(label: '❤ My List', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()))),
               ]),
             ),
             Expanded(
@@ -274,6 +290,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   _tvButton('Episode $_episode', () => setState(() => _episode = _episode % _episodeCount + 1)),
                 ]),
               Wrap(children: [
+                _tvButton('❤ My List', () => toggleMyList(t)),
                 for (var i = 0; i < _servers.length; i++)
                   _tvButton('▶ ${_servers[i].$1}', () => Navigator.push(context,
                       MaterialPageRoute(builder: (_) => PlayerScreen(url: _servers[i].$2, title: t.name))),
@@ -302,5 +319,113 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.black,
         body: WebViewWidget(controller: _controller),
+      );
+}
+
+
+class _HeaderButton extends StatelessWidget {
+  final String label; final VoidCallback onPressed;
+  const _HeaderButton({required this.label, required this.onPressed});
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white, side: const BorderSide(color: Colors.white38),
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+          textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+        ),
+        onPressed: onPressed,
+        child: Text(label),
+      );
+}
+
+Future<void> toggleMyList(TitleItem t) async {
+  final prefs = await SharedPreferences.getInstance();
+  final list = prefs.getStringList('tv_my_list') ?? [];
+  final entry = '${t.isTv ? 'tv' : 'movie'}:${t.id}:${t.name}:${t.poster ?? ''}';
+  list.removeWhere((e) => e.startsWith('${t.isTv ? 'tv' : 'movie'}:${t.id}:'));
+  if (!list.contains(entry)) list.add(entry);
+  await prefs.setStringList('tv_my_list', list);
+}
+
+class SearchScreen extends StatefulWidget {
+  const SearchScreen({super.key});
+  @override State<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<SearchScreen> {
+  List<TitleItem> _results = [];
+  Future<void> _search(String q) async {
+    if (q.trim().isEmpty) return;
+    try {
+      final r = await http.get(Uri.parse('$_base/search/multi?api_key=$_apiKey&query=${Uri.encodeComponent(q)}&include_adult=false'))
+          .timeout(const Duration(seconds: 12));
+      if (r.statusCode != 200) return;
+      final results = (json.decode(r.body)['results'] as List?) ?? [];
+      setState(() => _results = results
+          .where((e) => e['media_type'] == 'movie' || e['media_type'] == 'tv')
+          .map((e) => TitleItem.fromJson(e as Map<String, dynamic>, e['media_type'] == 'tv'))
+          .where((t) => t.poster != null).toList());
+    } catch (_) {}
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(child: Padding(
+          padding: const EdgeInsets.all(48),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Search', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 20),
+            TextField(
+              autofocus: true,
+              style: const TextStyle(fontSize: 24),
+              decoration: const InputDecoration(hintText: 'Movie ya series ka naam likho…', border: OutlineInputBorder()),
+              onSubmitted: _search,
+            ),
+            const SizedBox(height: 24),
+            Expanded(child: _results.isEmpty
+                ? const Text('Results yahan ayenge', style: TextStyle(fontSize: 20, color: Colors.white60))
+                : GridView.builder(
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 6, childAspectRatio: 0.58, crossAxisSpacing: 16, mainAxisSpacing: 16),
+                    itemCount: _results.length,
+                    itemBuilder: (context, i) => _Card(item: _results[i], autofocus: i == 0),
+                  )),
+          ]),
+        )),
+      );
+}
+
+class MyListScreen extends StatefulWidget {
+  const MyListScreen({super.key});
+  @override State<MyListScreen> createState() => _MyListScreenState();
+}
+
+class _MyListScreenState extends State<MyListScreen> {
+  List<TitleItem> _items = [];
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('tv_my_list') ?? [];
+    setState(() => _items = list.map((e) {
+          final parts = e.split(':');
+          return TitleItem.fromJson({
+            'id': int.tryParse(parts[1]) ?? 0,
+            'title': parts.length > 2 ? parts[2] : '',
+            'poster_path': null,
+          }, parts[0] == 'tv');
+        }).toList());
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(child: Padding(
+          padding: const EdgeInsets.all(48),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('My List', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 24),
+            Expanded(child: _items.isEmpty
+                ? const Text('Abhi list khali hai. Movie khol kar My List mein add karo.', style: TextStyle(fontSize: 20, color: Colors.white60))
+                : ListView(children: [for (final t in _items) ListTile(title: Text(t.name, style: const TextStyle(fontSize: 22)))])),
+          ]),
+        )),
       );
 }
