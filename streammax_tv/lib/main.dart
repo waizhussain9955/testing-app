@@ -337,21 +337,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
       },
       onPageFinished: (_) => _controller.runJavaScript(r'''
         (function(){
+          try { window.open = function(){ return null; }; } catch(e) {}
+          try { Object.defineProperty(window, 'Notification', {value: undefined}); } catch(e) {}
           var kill = function(){
             document.querySelectorAll('iframe').forEach(function(f){
-              var src = f.src || '';
-              if (src && !src.includes('vidlink') && !src.includes('vidsrc') && !src.includes('play4u')) f.remove();
+              var src = (f.src || '').toLowerCase();
+              var good = src.includes('vidlink') || src.includes('vidsrc') || src.includes('play4u') ||
+                         src.includes('cloudnestra') || src.includes('prorcp');
+              if (!good) f.remove();
             });
-            document.querySelectorAll('div').forEach(function(d){
-              var t = (d.innerText || '');
+            document.querySelectorAll('a[target="_blank"], a[href^="http"]').forEach(function(a){
+              a.removeAttribute('target');
+              a.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); }, true);
+            });
+            document.querySelectorAll('div, section, aside').forEach(function(d){
+              var t = (d.innerText || '').toLowerCase();
               var st = window.getComputedStyle(d);
-              if ((st.position === 'fixed' || st.position === 'absolute') &&
-                  (t.includes('casino') || t.includes('Khelne') || t.includes('Trending now') ||
-                   t.includes('special offer') || t.includes('18+'))) d.remove();
+              var bad = t.includes('casino') || t.includes('khelne') || t.includes('trending now') ||
+                        t.includes('special offer') || t.includes('18+') || t.includes('not a robot') ||
+                        t.includes('confirm you') || t.includes('you won') || t.includes('gift');
+              if (bad && !d.querySelector('video')) d.remove();
+              else if ((st.position === 'fixed') && !d.querySelector('video') && d.id !== 'player') d.style.display = 'none';
             });
-            try { window.open = function(){ return null; }; } catch(e) {}
+            document.querySelectorAll('img').forEach(function(im){
+              var st = window.getComputedStyle(im);
+              if (st.position === 'fixed' || st.position === 'absolute') im.remove();
+            });
           };
-          kill(); setInterval(kill, 1500);
+          kill(); setInterval(kill, 800);
           var play = function(){
             document.querySelectorAll('video').forEach(function(v){ v.muted = false; v.volume = 1; v.play().catch(function(){}); });
           };
