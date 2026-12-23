@@ -654,6 +654,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _search = prefs.getStringList('tv_search_history') ?? [];
     });
   }
+  Future<void> _deleteOne(String key, String value) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(key) ?? [];
+    list.remove(value);
+    await prefs.setStringList(key, list);
+    _load();
+  }
+  Future<void> _clearAll(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(key);
+    _load();
+  }
+  Widget _historySection(String title, List<String> items, String key) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+            const SizedBox(width: 20),
+            if (items.isNotEmpty)
+              _FocusButton(label: '🗑 Clear all', filled: false, onPressed: () => _clearAll(key)),
+          ]),
+          const SizedBox(height: 12),
+          if (items.isEmpty)
+            const Text('Abhi kuch nahi hai.', style: TextStyle(fontSize: 20, color: Colors.white60)),
+          ...items.take(10).map((e) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(children: [
+                  Expanded(child: Text(e, style: const TextStyle(fontSize: 20, color: Colors.white70))),
+                  _FocusButton(label: '✕ Delete', filled: false, onPressed: () => _deleteOne(key, e)),
+                ]),
+              )),
+        ],
+      );
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(child: Padding(
@@ -674,15 +707,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 24),
             const Text('Version  v1.0.7', style: TextStyle(fontSize: 22)),
             const SizedBox(height: 36),
-            const Text('Watch History', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            Text(_watch.isEmpty ? 'Abhi kuch nahi dekha.' : _watch.take(10).join('   •   '),
-                style: const TextStyle(fontSize: 20, color: Colors.white70, height: 1.5)),
-            const SizedBox(height: 28),
-            const Text('Search History', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            Text(_search.isEmpty ? 'Abhi koi search nahi ki.' : _search.take(10).join('   •   '),
-                style: const TextStyle(fontSize: 20, color: Colors.white70, height: 1.5)),
+            _historySection('Watch History', _watch, 'tv_watch_history'),
+            const SizedBox(height: 36),
+            _historySection('Search History', _search, 'tv_search_history'),
           ]),
         )),
       );
