@@ -116,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                   final rows = snap.data ?? [];
                   if (rows.isEmpty) {
-                    return const Center(child: Text('No content. Check internet and reopen.', style: TextStyle(fontSize: 22)));
+                    return const Center(child: Text('Internet nahi hai bhai. Wi-Fi check karke app dobara kholo.', style: TextStyle(fontSize: 24)));
                   }
                   return ListView.builder(
                     padding: const EdgeInsets.only(bottom: 40),
@@ -220,6 +220,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
   int _episode = 1;
   int _seasonCount = 1;
   int _episodeCount = 1;
+  String _genres = '';
+  String _runtime = '';
+  String _cast = '';
+  List<TitleItem> _similar = [];
 
   @override
   void initState() { super.initState(); _loadDetails(); }
@@ -227,7 +231,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   Future<void> _loadDetails() async {
     final t = widget.item;
     try {
-      final path = t.isTv ? '/tv/${t.id}?append_to_response=external_ids' : '/movie/${t.id}';
+      final path = t.isTv ? '/tv/${t.id}?append_to_response=external_ids,credits,similar' : '/movie/${t.id}?append_to_response=credits,similar';
       final r = await http.get(Uri.parse('$_base$path&api_key=$_apiKey')).timeout(const Duration(seconds: 12));
       if (r.statusCode != 200) return;
       final d = json.decode(r.body) as Map<String, dynamic>;
@@ -235,6 +239,13 @@ class _DetailsScreenState extends State<DetailsScreen> {
       setState(() {
         _imdbId = t.isTv ? ((d['external_ids'] as Map?)?['imdb_id'] as String?) : (d['imdb_id'] as String?);
         _seasonCount = (d['number_of_seasons'] as int?) ?? 1;
+        _genres = ((d['genres'] as List?) ?? []).map((g) => g['name']).join('  •  ');
+        final rt = d['runtime'] as int?;
+        _runtime = rt != null && rt > 0 ? '${rt ~/ 60}h ${rt % 60}m' : '';
+        _cast = (((d['credits'] as Map?)?['cast'] as List?) ?? []).take(6).map((c) => c['name']).join(', ');
+        _similar = (((d['similar'] as Map?)?['results'] as List?) ?? [])
+            .map((e) => TitleItem.fromJson(e as Map<String, dynamic>, t.isTv))
+            .where((e) => e.poster != null).take(12).toList();
         final seasons = (d['seasons'] as List?) ?? [];
         if (seasons.isNotEmpty) {
           _episodeCount = (seasons.firstWhere((s) => s['season_number'] == 1, orElse: () => seasons.first)['episode_count'] as int?) ?? 1;
