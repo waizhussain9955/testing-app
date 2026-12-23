@@ -29,7 +29,7 @@ class StreamMaxTvApp extends StatelessWidget {
         theme: ThemeData.dark(useMaterial3: true).copyWith(scaffoldBackgroundColor: _bg),
         builder: (context, child) {
           final w = MediaQuery.sizeOf(context).width;
-          final scale = (w / 1600).clamp(0.55, 1.0);
+          final scale = (w / 1600).clamp(0.42, 1.0);
           return MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
@@ -88,7 +88,7 @@ class _HomeScreenState extends State<HomeScreen> {
         body: SafeArea(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(48, 28, 48, 8),
+              padding: EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width < 1100 ? 16 : 48, 16, 16, 4),
               child: Row(children: [
                 Container(width: 52, height: 52, padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
                 SizedBox(width: 14),
@@ -139,7 +139,7 @@ class _Row extends StatelessWidget {
           child: Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
         ),
         SizedBox(
-          height: MediaQuery.sizeOf(context).width < 1100 ? 215 : 300,
+          height: MediaQuery.sizeOf(context).width < 1100 ? 165 : 300,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 40),
@@ -183,7 +183,7 @@ class _CardState extends State<_Card> {
               width: 170,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(
-                  height: MediaQuery.sizeOf(context).width < 1100 ? 175 : 255,
+                  height: MediaQuery.sizeOf(context).width < 1100 ? 130 : 255,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: _focused ? _red : Colors.transparent, width: 4),
