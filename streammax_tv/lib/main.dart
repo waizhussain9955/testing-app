@@ -379,21 +379,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
             });
           };
           kill(); setInterval(kill, 800);
-          var play = function(){
-            document.querySelectorAll('video').forEach(function(v){ v.muted = false; v.volume = 1; v.play().catch(function(){}); });
-          };
-          var tries = 0;
-          var auto = function(){
-            tries++;
-            var playing = false;
-            document.querySelectorAll('video').forEach(function(v){
-              v.muted = false; v.volume = 1;
-              if (!v.paused) playing = true;
-              v.play().catch(function(){ v.muted = true; v.play().then(function(){ v.muted = false; }).catch(function(){}); });
-            });
-
-          };
-          var iv = setInterval(function(){ auto(); document.querySelectorAll('video').forEach(function(v){ if(!v.paused) clearInterval(iv); }); if(tries>15) clearInterval(iv); }, 2000); auto();
         })();
       '''),
     ))
