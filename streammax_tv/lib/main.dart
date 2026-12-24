@@ -416,25 +416,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.black,
-        body: Focus(
-          autofocus: true,
-          onKeyEvent: (node, event) {
-            if (event is! KeyDownEvent) return KeyEventResult.ignored;
-            final k = event.logicalKey;
-            if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.mediaPlayPause || k == LogicalKeyboardKey.gameButtonA) {
-              _controller.runJavaScript("(function(){var v=document.querySelector('video'); if(v){ if(v.paused){v.muted=false;v.play().catch(function(){});} else v.pause(); return;} var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2); if(el) el.click();})();");
-              return KeyEventResult.handled;
-            }
-            if (k == LogicalKeyboardKey.arrowRight) { _controller.runJavaScript("var v=document.querySelector('video'); if(v) v.currentTime+=10;"); return KeyEventResult.handled; }
-            if (k == LogicalKeyboardKey.arrowLeft) { _controller.runJavaScript("var v=document.querySelector('video'); if(v) v.currentTime-=10;"); return KeyEventResult.handled; }
-            if (k == LogicalKeyboardKey.arrowUp) { _controller.runJavaScript("var v=document.querySelector('video'); if(v){v.muted=false;v.volume=Math.min(1,v.volume+0.1);}"); return KeyEventResult.handled; }
-            if (k == LogicalKeyboardKey.arrowDown) { _controller.runJavaScript("var v=document.querySelector('video'); if(v) v.volume=Math.max(0,v.volume-0.1);"); return KeyEventResult.handled; }
-            return KeyEventResult.ignored;
-          },
-          child: Stack(children: [
+        body: Stack(children: [
             WebViewWidget(controller: _controller),
-          ]),
-        ),
+        ]),
       );
 }
 
