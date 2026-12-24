@@ -13,8 +13,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "tapCenter") {
                     val decor = window.decorView
-                    val x = decor.width / 2f
-                    val y = decor.height / 2f
+                    val x = decor.width * 0.045f
+                    val y = decor.height * 0.92f
                     val down = SystemClock.uptimeMillis()
                     decor.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
                     decor.dispatchTouchEvent(MotionEvent.obtain(down, down + 80, MotionEvent.ACTION_UP, x, y, 0))
