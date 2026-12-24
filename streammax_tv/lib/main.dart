@@ -619,7 +619,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           var boost = function(){
             document.querySelectorAll('video').forEach(function(v){
               v.preload = 'auto'; v.muted = false;
-              try { if (window.hls && window.hls.levels) window.hls.currentLevel = window.hls.levels.length - 1; } catch(e) {}
+              try { if (window.hls && window.hls.levels && !window.__smQ) { var lv = window.hls.levels; var pick = 0; for (var i=0;i<lv.length;i++) { if ((lv[i].height||0) <= 720) pick = i; } window.hls.currentLevel = pick; } } catch(e) {}
             });
           };
           kill(); boost(); setInterval(function(){ kill(); boost(); }, 1000);
@@ -636,6 +636,39 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _remote.invokeMethod('playerActive', true);
     _remote.setMethodCallHandler((call) async {
       final cmd = call.method;
+      if (cmd == 'caption' || cmd == 'language' || cmd == 'quality') {
+        _controller.runJavaScript(r'''
+          (function(){
+            var v = document.querySelector('video'); if (!v) return;
+            var cmd = 'CMD';
+            if (cmd === 'caption') {
+              var tracks = v.textTracks;
+              if (!tracks || tracks.length === 0) return;
+              var cur = -1;
+              for (var i=0;i<tracks.length;i++) if (tracks[i].mode === 'showing') cur = i;
+              var next = cur + 1;
+              for (var j=0;j<tracks.length;j++) tracks[j].mode = 'disabled';
+              if (next < tracks.length) tracks[next].mode = 'showing';
+            } else if (cmd === 'language') {
+              var at = v.audioTracks;
+              if (at && at.length > 1) {
+                var cur2 = 0;
+                for (var i=0;i<at.length;i++) if (at[i].enabled) cur2 = i;
+                var next2 = (cur2 + 1) % at.length;
+                for (var j=0;j<at.length;j++) at[j].enabled = (j === next2);
+              } else if (window.hls && window.hls.audioTracks && window.hls.audioTracks.length > 1) {
+                window.hls.audioTrack = (window.hls.audioTrack + 1) % window.hls.audioTracks.length;
+              }
+            } else if (cmd === 'quality') {
+              if (window.hls && window.hls.levels && window.hls.levels.length > 1) {
+                window.__smQ = true;
+                window.hls.currentLevel = (window.hls.currentLevel + 1) % window.hls.levels.length;
+              }
+            }
+          })();
+        '''.replaceAll('CMD', cmd));
+        return;
+      }
       _controller.runJavaScript(
         "(function(){var v=document.querySelector('video'); if(!v) return;"
         " if('$cmd'==='pause') v.pause();"

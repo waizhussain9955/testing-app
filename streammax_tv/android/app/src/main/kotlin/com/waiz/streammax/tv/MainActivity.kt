@@ -35,6 +35,9 @@ class MainActivity : FlutterActivity() {
                 KeyEvent.KEYCODE_DPAD_LEFT -> "back"
                 KeyEvent.KEYCODE_DPAD_UP -> "volup"
                 KeyEvent.KEYCODE_DPAD_DOWN -> "voldown"
+                KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_CAPTIONS -> "caption"
+                KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_LANGUAGE_SWITCH -> "language"
+                KeyEvent.KEYCODE_3 -> "quality"
                 else -> null
             }
             if (cmd != null && cmd != "toggle" && cmd != "pause" && cmd != "play") {
