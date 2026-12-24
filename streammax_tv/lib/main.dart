@@ -55,7 +55,7 @@ class TitleItem {
 
 Future<List<TitleItem>> _fetch(String path, bool isTv) async {
   try {
-    final r = await http.get(Uri.parse('$_base$path?api_key=$_apiKey&page=1')).timeout(const Duration(seconds: 12));
+    final r = await http.get(Uri.parse('$_base$path${path.contains('?') ? '&' : '?'}api_key=$_apiKey&page=1')).timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) return [];
     final results = (json.decode(r.body)['results'] as List?) ?? [];
     return results.map((e) => TitleItem.fromJson(e as Map<String, dynamic>, isTv)).where((t) => t.poster != null).toList();
@@ -411,7 +411,7 @@ class _CardState extends State<_Card> {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(9),
-                    child: CachedNetworkImage(imageUrl: t.poster ?? '', fit: BoxFit.cover, width: MediaQuery.sizeOf(context).width < 1100 ? 150 : 260, height: MediaQuery.sizeOf(context).width < 1100 ? 175 : 255),
+                    child: CachedNetworkImage(imageUrl: t.backdrop ?? t.poster ?? '', fit: BoxFit.cover, width: MediaQuery.sizeOf(context).width < 1100 ? 150 : 260, height: MediaQuery.sizeOf(context).width < 1100 ? 95 : 160),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -444,9 +444,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
   String _runtime = '';
   String _cast = '';
   List<TitleItem> _similar = [];
+  List<(int, int)> _seasons = [];
+  List<(int, String)> _episodes = [];
+  int _resumeSeason = 0;
+  int _resumeEpisode = 0;
+  int _resumeAt = 0;
 
   @override
-  void initState() { super.initState(); _loadDetails(); }
+  void initState() { super.initState(); _loadDetails(); _loadResume(); }
 
   Future<void> _loadDetails() async {
     final t = widget.item;
@@ -456,6 +461,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
       if (r.statusCode != 200) return;
       final d = json.decode(r.body) as Map<String, dynamic>;
       if (!mounted) return;
+      _loadEpisodes();
       setState(() {
         _imdbId = t.isTv ? ((d['external_ids'] as Map?)?['imdb_id'] as String?) : (d['imdb_id'] as String?);
         _seasonCount = (d['number_of_seasons'] as int?) ?? 1;
@@ -467,14 +473,53 @@ class _DetailsScreenState extends State<DetailsScreen> {
             .map((e) => TitleItem.fromJson(e as Map<String, dynamic>, t.isTv))
             .where((e) => e.poster != null).take(12).toList();
         final seasons = (d['seasons'] as List?) ?? [];
-        if (seasons.isNotEmpty) {
-          _episodeCount = (seasons.firstWhere((s) => s['season_number'] == 1, orElse: () => seasons.first)['episode_count'] as int?) ?? 1;
+        _seasons = [for (final x in seasons) if (((x['season_number'] as int?) ?? 0) > 0)
+          ((x['season_number'] as int), (x['episode_count'] as int?) ?? 1)];
+        if (_seasons.isNotEmpty) {
+          _seasonCount = _seasons.length;
+          _episodeCount = _seasons.firstWhere((x) => x.$1 == _season, orElse: () => _seasons.first).$2;
         }
       });
     } catch (_) {
       await Future.delayed(const Duration(seconds: 2));
       if (mounted && _imdbId == null) _loadDetails();
     }
+  }
+
+  Future<void> _loadResume() async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getString('resume_${widget.item.id}');
+    if (v == null || !mounted) return;
+    final parts = v.split(':');
+    if (parts.length < 3) return;
+    setState(() {
+      _resumeSeason = int.tryParse(parts[0]) ?? 0;
+      _resumeEpisode = int.tryParse(parts[1]) ?? 0;
+      _resumeAt = int.tryParse(parts[2]) ?? 0;
+      if (_resumeSeason > 0) { _season = _resumeSeason; _episode = _resumeEpisode; }
+    });
+    _loadEpisodes();
+  }
+  Future<void> _loadEpisodes() async {
+    if (!widget.item.isTv) return;
+    try {
+      final r = await http.get(Uri.parse('$_base/tv/${widget.item.id}/season/$_season?api_key=$_apiKey')).timeout(const Duration(seconds: 12));
+      if (r.statusCode != 200 || !mounted) return;
+      final d = json.decode(r.body) as Map<String, dynamic>;
+      final eps = (d['episodes'] as List?) ?? [];
+      setState(() {
+        _episodes = [for (final e in eps) ((e['episode_number'] as int?) ?? 0, (e['name'] as String?) ?? '')];
+        if (_episodes.isNotEmpty) _episodeCount = _episodes.length;
+      });
+    } catch (_) {}
+  }
+  void _play(int i, {bool resume = false}) {
+    final t = widget.item;
+    saveHistory('tv_watch_history', t.isTv ? '${t.name} S$_season E$_episode' : t.name);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
+      url: _servers[i].$2, title: t.name,
+      resumeKey: 'resume_${t.id}', season: _season, episode: _episode,
+      startAt: resume ? _resumeAt : 0)));
   }
 
   List<(String, String)> get _servers {
@@ -539,12 +584,30 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 ]),
               ),
               const SizedBox(height: 28),
-              if (t.isTv)
+              if (t.isTv) ...[
+                const Text('Seasons', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
                 Wrap(children: [
-                  _tvButton('Season $_season', () => setState(() => _season = _season % _seasonCount + 1)),
-                  _tvButton('Episode $_episode', () => setState(() => _episode = _episode % _episodeCount + 1)),
+                  for (final sn in (_seasons.isEmpty ? [(1, _episodeCount)] : _seasons))
+                    _tvButton('${sn.$1 == _season ? '● ' : ''}Season ${sn.$1}', () {
+                      setState(() { _season = sn.$1; _episode = 1; _episodeCount = sn.$2; _episodes = []; });
+                      _loadEpisodes();
+                    }),
                 ]),
+                const SizedBox(height: 10),
+                Text('Season $_season Episodes', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                Wrap(children: [
+                  for (final ep in (_episodes.isEmpty
+                      ? [for (var i = 1; i <= _episodeCount; i++) (i, '')] : _episodes))
+                    _tvButton('${ep.$1 == _episode ? '● ' : ''}E${ep.$1}${ep.$2.isEmpty ? '' : ' ${ep.$2}'}',
+                      () => setState(() => _episode = ep.$1)),
+                ]),
+                const SizedBox(height: 10),
+              ],
               Wrap(children: [
+                if (_resumeAt > 30)
+                  _tvButton('▶ Resume S$_resumeSeason E$_resumeEpisode (${_resumeAt ~/ 60}m)', () => _play(0, resume: true), autofocus: true),
                 _tvButton('My List', () async {
                   final added = await toggleMyList(t);
                   if (context.mounted) {
@@ -554,10 +617,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   }
                 }),
                 for (var i = 0; i < _servers.length; i++)
-                  _tvButton('▶ ${_servers[i].$1}', _servers[i].$2.isEmpty ? () {} : () => Navigator.push(context,
-                      MaterialPageRoute(builder: (_) { saveHistory('tv_watch_history', t.name); return PlayerScreen(url: _servers[i].$2, title: t.name); })),
-                      autofocus: i == 0),
+                  _tvButton('▶ ${_servers[i].$1}', _servers[i].$2.isEmpty ? () {} : () => _play(i),
+                      autofocus: i == 0 && _resumeAt <= 30),
               ]),
+              if (_similar.isNotEmpty) _Row(title: 'Similar', items: _similar),
             ])),
           ),
         ),
@@ -568,7 +631,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
 class PlayerScreen extends StatefulWidget {
   final String url; final String title;
-  const PlayerScreen({super.key, required this.url, required this.title});
+  final String? resumeKey; final int season; final int episode; final int startAt;
+  const PlayerScreen({super.key, required this.url, required this.title,
+    this.resumeKey, this.season = 1, this.episode = 1, this.startAt = 0});
   @override State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
@@ -588,6 +653,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return ok ? NavigationDecision.navigate : NavigationDecision.prevent;
       },
       onPageFinished: (_) => _controller.runJavaScript(r'''
+        var STARTAT = STARTATVALUE;
         (function(){
           try { window.open = function(){ return null; }; } catch(e) {}
           try { Object.defineProperty(window, 'Notification', {value: undefined}); } catch(e) {}
@@ -619,13 +685,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
           var boost = function(){
             document.querySelectorAll('video').forEach(function(v){
               v.preload = 'auto'; v.muted = false;
+              if (!window.__smSeek && STARTAT > 30 && v.duration && v.duration > STARTAT + 60) {
+                window.__smSeek = true; try { v.currentTime = STARTAT; } catch(e) {}
+              }
+              if (window.Resume && v.currentTime > 10) { try { Resume.postMessage(String(v.currentTime)); } catch(e) {} }
               try { if (window.hls && window.hls.levels && !window.__smQ) { var lv = window.hls.levels; var pick = 0; for (var i=0;i<lv.length;i++) { if ((lv[i].height||0) <= 720) pick = i; } window.hls.currentLevel = pick; } } catch(e) {}
             });
           };
           kill(); boost(); setInterval(function(){ kill(); boost(); }, 1000);
         })();
-      '''),
+      '''.replaceAll('STARTATVALUE', '${widget.startAt}')),
     ))
+    ..addJavaScriptChannel('Resume', onMessageReceived: (msg) async {
+      final key = widget.resumeKey;
+      if (key == null) return;
+      final pos = double.tryParse(msg.message)?.round() ?? 0;
+      if (pos < 10) return;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, '${widget.season}:${widget.episode}:$pos');
+    })
     ..loadRequest(Uri.parse(widget.url));
 
   static const _remote = MethodChannel('streammax_tv/remote');
