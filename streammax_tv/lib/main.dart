@@ -118,31 +118,39 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (rows.isEmpty) {
                     return const Center(child: Text('Internet nahi hai bhai. Wi-Fi check karke app dobara kholo.', style: TextStyle(fontSize: 24)));
                   }
-                  final hero = rows.first.$2.first;
+                  final heroes = rows.first.$2.take(5).toList();
                   return ListView(
                     padding: const EdgeInsets.only(bottom: 40),
                     children: [
-                      Container(
-                        height: 260,
-                        margin: const EdgeInsets.fromLTRB(48, 18, 48, 8),
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
-                        clipBehavior: Clip.antiAlias,
-                        child: Stack(fit: StackFit.expand, children: [
-                          if (hero.backdrop != null) CachedNetworkImage(imageUrl: hero.backdrop!, fit: BoxFit.cover),
-                          const DecoratedBox(decoration: BoxDecoration(
-                            gradient: LinearGradient(colors: [Color(0xE60B0D12), Colors.transparent], begin: Alignment.centerLeft, end: Alignment.centerRight))),
-                          Padding(
-                            padding: const EdgeInsets.all(36),
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
-                              Text(hero.name, style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900)),
-                              const SizedBox(height: 8),
-                              Text('${hero.year}   ★ ${hero.rating.toStringAsFixed(1)}', style: const TextStyle(fontSize: 20, color: Colors.white70)),
-                              const SizedBox(height: 16),
-                              _FocusButton(label: '▶ Watch Now', autofocus: true,
-                                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: hero)))),
-                            ]),
-                          ),
-                        ]),
+                      SizedBox(
+                        height: 300,
+                        child: PageView.builder(
+                          itemCount: heroes.length,
+                          itemBuilder: (context, idx) {
+                            final hero = heroes[idx];
+                            return Container(
+                              margin: const EdgeInsets.fromLTRB(48, 18, 48, 8),
+                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
+                              clipBehavior: Clip.antiAlias,
+                              child: Stack(fit: StackFit.expand, children: [
+                                if (hero.backdrop != null) CachedNetworkImage(imageUrl: hero.backdrop!, fit: BoxFit.cover),
+                                const DecoratedBox(decoration: BoxDecoration(
+                                  gradient: LinearGradient(colors: [Color(0xE60B0D12), Colors.transparent], begin: Alignment.centerLeft, end: Alignment.centerRight))),
+                                Padding(
+                                  padding: const EdgeInsets.all(36),
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
+                                    Text(hero.name, style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900)),
+                                    const SizedBox(height: 8),
+                                    Text('${hero.year}   ★ ${hero.rating.toStringAsFixed(1)}   ${idx + 1}/5', style: const TextStyle(fontSize: 20, color: Colors.white70)),
+                                    const SizedBox(height: 16),
+                                    _FocusButton(label: '▶ Watch Now', autofocus: idx == 0,
+                                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: hero)))),
+                                  ]),
+                                ),
+                              ]),
+                            );
+                          },
+                        ),
                       ),
                       for (var i = 0; i < rows.length; i++)
                         _Row(title: rows[i].$1, items: rows[i].$2),
