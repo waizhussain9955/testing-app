@@ -9,14 +9,21 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    private var playerActive = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streammax_tv/remote")
+        channel?.setMethodCallHandler { call, result ->
+            if (call.method == "playerActive") {
+                playerActive = call.arguments as? Boolean ?: false
+                result.success(true)
+            } else result.notImplemented()
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        if (playerActive && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val cmd = when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
                 KeyEvent.KEYCODE_MEDIA_PLAY -> "play"

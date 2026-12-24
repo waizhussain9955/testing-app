@@ -389,6 +389,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    _remote.invokeMethod('playerActive', true);
     _remote.setMethodCallHandler((call) async {
       final cmd = call.method;
       _controller.runJavaScript(
@@ -401,6 +402,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _remote.invokeMethod('playerActive', false);
     _remote.setMethodCallHandler(null);
     super.dispose();
   }
