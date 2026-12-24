@@ -298,8 +298,25 @@ class _DetailsScreenState extends State<DetailsScreen> {
               Text('${t.year}   ★ ${t.rating.toStringAsFixed(1)}   ${t.isTv ? 'Series' : 'Movie'}',
                   style: const TextStyle(fontSize: 22, color: Colors.white70)),
               const SizedBox(height: 16),
-              SizedBox(width: 820, child: Text(t.overview, maxLines: 3, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 21, height: 1.45))),
+              Container(
+                width: 860,
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t.overview, maxLines: 3, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 21, height: 1.45)),
+                  if (_genres.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12),
+                      child: Text(_genres, style: const TextStyle(fontSize: 19, color: Colors.white70))),
+                  if (_runtime.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6),
+                      child: Text('Time: $_runtime', style: const TextStyle(fontSize: 19, color: Colors.white70))),
+                  if (_cast.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6),
+                      child: Text('Cast: $_cast', style: const TextStyle(fontSize: 19, color: Colors.white70))),
+                ]),
+              ),
               const SizedBox(height: 28),
               if (t.isTv)
                 Wrap(children: [
