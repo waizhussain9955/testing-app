@@ -92,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Row(children: [
                 Container(width: 52, height: 52, padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
                 SizedBox(width: 14),
-                Text('STREAMMAX', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
+                Text('STREAMMAX TV', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
                 SizedBox(width: 28),
                 Expanded(child: _HeaderButton(label: '🔍  Search movies & series…', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())))),
                 const SizedBox(width: 14),
