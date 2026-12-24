@@ -403,7 +403,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (event is! KeyDownEvent) return false;
     final k = event.logicalKey;
     if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter ||
-        k == LogicalKeyboardKey.mediaPlayPause || k == LogicalKeyboardKey.space) {
+        k == LogicalKeyboardKey.mediaPlayPause || k == LogicalKeyboardKey.space ||
+        k == LogicalKeyboardKey.gameButtonA || k == LogicalKeyboardKey.mediaPlay ||
+        k == LogicalKeyboardKey.mediaPause || k == LogicalKeyboardKey.numpadEnter) {
       _controller.runJavaScript("(function(){function go(d){try{var v=d.querySelector('video'); if(v){ if(v.paused){v.muted=false;v.volume=1;v.play().catch(function(){});} else v.pause(); return true;}}catch(e){} return false;} if(go(document)) return; var fs=document.querySelectorAll('iframe'); for(var i=0;i<fs.length;i++){try{if(go(fs[i].contentDocument)) return;}catch(e){}} var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2); if(el) el.click();})();");
       return true;
     }
@@ -434,7 +436,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           onKeyEvent: (node, event) {
             if (event is! KeyDownEvent) return KeyEventResult.ignored;
             final k = event.logicalKey;
-            if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.mediaPlayPause) {
+            if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.mediaPlayPause || k == LogicalKeyboardKey.gameButtonA) {
               _controller.runJavaScript("(function(){var v=document.querySelector('video'); if(v){ if(v.paused){v.muted=false;v.play().catch(function(){});} else v.pause(); return;} var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2); if(el) el.click();})();");
               return KeyEventResult.handled;
             }
