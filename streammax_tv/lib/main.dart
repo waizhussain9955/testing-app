@@ -103,8 +103,8 @@ class _HomeScreenState extends State<HomeScreen> {
         body: SafeArea(
           child: Row(children: [
             Container(
-              width: 220,
-              color: const Color(0xFF11141C),
+              width: 200,
+              color: const Color(0xFF0E1220),
               padding: const EdgeInsets.all(24),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(width: 64, height: 64, padding: const EdgeInsets.all(8),
