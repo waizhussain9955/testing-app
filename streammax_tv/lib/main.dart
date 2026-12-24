@@ -391,7 +391,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         k == LogicalKeyboardKey.mediaPlayPause || k == LogicalKeyboardKey.space ||
         k == LogicalKeyboardKey.gameButtonA || k == LogicalKeyboardKey.mediaPlay ||
         k == LogicalKeyboardKey.mediaPause || k == LogicalKeyboardKey.numpadEnter) {
-      _controller.runJavaScript("(function(){function go(d){try{var v=d.querySelector('video'); if(v){ if(v.paused){v.muted=false;v.volume=1;v.play().catch(function(){});} else v.pause(); return true;}}catch(e){} return false;} if(go(document)) return; var fs=document.querySelectorAll('iframe'); for(var i=0;i<fs.length;i++){try{if(go(fs[i].contentDocument)) return;}catch(e){}} var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2); if(el) el.click();})();");
+      const MethodChannel('streammax_tv/tap').invokeMethod('tapCenter');
+      return true;}}catch(e){} return false;} if(go(document)) return; var fs=document.querySelectorAll('iframe'); for(var i=0;i<fs.length;i++){try{if(go(fs[i].contentDocument)) return;}catch(e){}} var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2); if(el) el.click();})();");
       return true;
     }
     if (k == LogicalKeyboardKey.arrowRight) { _controller.runJavaScript("document.querySelectorAll('video').forEach(function(v){v.currentTime+=10;});"); return true; }
