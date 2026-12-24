@@ -1,6 +1,8 @@
 package com.waiz.streammax.tv
 
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -25,7 +27,12 @@ class MainActivity : FlutterActivity() {
                 else -> null
             }
             if (cmd != null) {
-                channel?.invokeMethod(cmd, null)
+                val decor = window.decorView
+                val x = decor.width / 2f
+                val y = decor.height / 2f
+                val t = SystemClock.uptimeMillis()
+                decor.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0))
+                decor.dispatchTouchEvent(MotionEvent.obtain(t, t + 80, MotionEvent.ACTION_UP, x, y, 0))
                 return true
             }
         }
