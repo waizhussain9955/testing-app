@@ -134,15 +134,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: const EdgeInsets.only(top: 8, bottom: 40),
                     children: [
                       SizedBox(
-                        height: 360,
+                        height: 480,
                         child: PageView.builder(
                           controller: _pageController,
                           itemCount: heroes.length,
                           itemBuilder: (context, idx) {
                             final hero = heroes[idx];
                             return Container(
-                              margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
+                              margin: const EdgeInsets.fromLTRB(0, 8, 0, 8),
+                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(0)),
                               clipBehavior: Clip.antiAlias,
                               child: Stack(fit: StackFit.expand, children: [
                                 if (hero.backdrop != null) CachedNetworkImage(imageUrl: hero.backdrop!, fit: BoxFit.cover),
