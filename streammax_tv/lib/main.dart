@@ -260,8 +260,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
   List<(String, String)> get _servers {
     final t = widget.item;
     final list = <(String, String)>[
-      ('Server 1', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914&autoplay=true' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914&autoplay=true'),
-      ('Server 2', t.isTv ? 'https://vidsrc.to/embed/tv/${t.id}/$_season/$_episode?autoplay=1' : 'https://vidsrc.to/embed/movie/${t.id}?autoplay=1'),
+      ('Server 1', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914'),
+      ('Server 2', t.isTv ? 'https://vidsrc.to/embed/tv/${t.id}/$_season/$_episode' : 'https://vidsrc.to/embed/movie/${t.id}'),
     ];
     final s = _season.toString().padLeft(2, '0');
     final e = _episode.toString().padLeft(2, '0');
