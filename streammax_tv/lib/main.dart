@@ -101,7 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Padding(padding: const EdgeInsets.fromLTRB(32, 16, 32, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
               padding: EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width < 1100 ? 16 : 48, 16, 16, 4),
               child: Row(children: [
@@ -141,7 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           itemBuilder: (context, idx) {
                             final hero = heroes[idx];
                             return Container(
-                              margin: const EdgeInsets.fromLTRB(24, 32, 24, 8),
+                              margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                               decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
                               clipBehavior: Clip.antiAlias,
                               child: Stack(fit: StackFit.expand, children: [
