@@ -146,7 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           itemBuilder: (context, idx) {
                             final hero = heroes[idx];
                             return Container(
-                              margin: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+                              margin: const EdgeInsets.fromLTRB(24, 32, 24, 8),
                               decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
                               clipBehavior: Clip.antiAlias,
                               child: Stack(fit: StackFit.expand, children: [
