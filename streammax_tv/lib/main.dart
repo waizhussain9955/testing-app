@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -382,6 +383,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
       '''),
     ))
     ..loadRequest(Uri.parse(widget.url));
+
+  static const _remote = MethodChannel('streammax_tv/remote');
+
+  @override
+  void initState() {
+    super.initState();
+    _remote.setMethodCallHandler((call) async {
+      final cmd = call.method;
+      _controller.runJavaScript(
+        "(function(){var v=document.querySelector('video'); if(!v) return;"
+        " if('$cmd'==='pause') v.pause();"
+        " else if('$cmd'==='play'){v.muted=false;v.play().catch(function(){});}"
+        " else { if(v.paused){v.muted=false;v.play().catch(function(){});} else v.pause(); }})();");
+    });
+  }
+
+  @override
+  void dispose() {
+    _remote.setMethodCallHandler(null);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
