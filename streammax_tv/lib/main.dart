@@ -95,34 +95,34 @@ class _HomeScreenState extends State<HomeScreen> {
       _fetch('/discover/movie?with_genres=28,53&sort_by=popularity.desc', false),
       _fetch('/discover/tv?with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc', true),
       _fetch('/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc', true),
+      _fetch('/tv/top_rated', true),
+      _fetch('/discover/tv?with_genres=16&sort_by=vote_average.desc&vote_count.gte=200', true),
     ]);
-    const names = ['Trending Now', 'Trending Series', 'Recently Added', 'Popular Movies', 'Recommended For You', 'Action & Thriller', 'Pakistani Dramas', 'Kids & Anime'];
+    const names = ['Trending Now', 'Trending Series', 'Recently Added', 'Popular Movies', 'Top Rated Movies', 'Action & Thriller', 'Pakistani Dramas', 'Cartoon', 'Top Rated Series', 'Top Cartoon'];
     return [for (var i = 0; i < names.length; i++) if (data[i].isNotEmpty) (names[i], data[i])];
   }
   void _open(String label) {
     setState(() => _selected = label);
     if (label == 'Favorites') Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()));
     if (label == 'Settings' || label == 'About') Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
-    if (label == 'Live TV' || label == 'Sports') {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$label jald araha hai bhai')));
-    }
+    if (label == 'Watch History') Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen()));
   }
   @override
   Widget build(BuildContext context) {
     final now = TimeOfDay.now();
     final time = '${now.hourOfPeriod == 0 ? 12 : now.hourOfPeriod}:${now.minute.toString().padLeft(2, '0')} ${now.period == DayPeriod.am ? 'AM' : 'PM'}';
     final nav = <(IconData, String)>[
-      (Icons.home, 'Home'), (Icons.live_tv, 'Live TV'), (Icons.movie, 'Movies'),
-      (Icons.tv, 'Series'), (Icons.child_care, 'Kids'), (Icons.sports_soccer, 'Sports'),
-      (Icons.favorite, 'Favorites'), (Icons.settings, 'Settings'), (Icons.info, 'About'),
+      (Icons.home, 'Home'), (Icons.movie, 'Movies'),
+      (Icons.tv, 'Series'), (Icons.child_care, 'Cartoon'),
+      (Icons.favorite, 'Favorites'), (Icons.history, 'Watch History'),
+      (Icons.settings, 'Settings'), (Icons.info, 'About'),
     ];
     final cats = <(IconData, String, Color)>[
-      (Icons.live_tv, 'Live TV', const Color(0xFFF00012)),
-      (Icons.movie, 'Movies', const Color(0xFF23262D)),
+      (Icons.movie, 'Movies', const Color(0xFFF00012)),
       (Icons.tv, 'Series', const Color(0xFF23262D)),
-      (Icons.child_care, 'Kids', const Color(0xFF6D28D9)),
-      (Icons.sports_soccer, 'Sports', const Color(0xFF15803D)),
+      (Icons.child_care, 'Cartoon', const Color(0xFF6D28D9)),
       (Icons.favorite, 'Favorites', const Color(0xFFB45309)),
+      (Icons.history, 'Watch History', const Color(0xFF15803D)),
     ];
     return Scaffold(
       body: SafeArea(
@@ -201,7 +201,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               const SizedBox(height: 10),
                               SizedBox(width: 640, child: Text(hero.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 48, height: 1.05, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Colors.white))),
                               const SizedBox(height: 4),
-                              Text('${hero.year}  ★ ${hero.rating.toStringAsFixed(1)}  •  Movies • Series • Live TV • More', style: const TextStyle(fontSize: 17, color: Colors.white70)),
+                              Text('${hero.year}  ★ ${hero.rating.toStringAsFixed(1)}  •  Movies • Series • Cartoon • More', style: const TextStyle(fontSize: 17, color: Colors.white70)),
                               const SizedBox(height: 16),
                               Row(children: [
                                 _FocusButton(label: '▶ Watch Now', autofocus: idx == 0, scrollIntoView: false,
@@ -227,7 +227,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: _CategoryCard(icon: c.$1, label: c.$2, color: c.$3, onPressed: () => _open(c.$2)),
                       )),
                     ]),
-                    for (final r in rows) _Row(title: r.$1, items: r.$2),
+                    for (final r in rows.where((r) =>
+                      _selected == 'Home' ||
+                      (_selected == 'Movies' && (r.$1.contains('Movies') || r.$1 == 'Action & Thriller' || r.$1 == 'Trending Now')) ||
+                      (_selected == 'Series' && (r.$1.contains('Series') || r.$1 == 'Pakistani Dramas')) ||
+                      (_selected == 'Cartoon' && r.$1.contains('Cartoon'))))
+                      _Row(title: r.$1, items: r.$2),
                   ]);
                 },
               )),
@@ -848,6 +853,40 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       );
 }
 
+
+
+class HistoryScreen extends StatefulWidget {
+  const HistoryScreen({super.key});
+  @override State<HistoryScreen> createState() => _HistoryScreenState();
+}
+class _HistoryScreenState extends State<HistoryScreen> {
+  List<String> _list = [];
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) setState(() => _list = prefs.getStringList('tv_watch_history') ?? []);
+  }
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('tv_watch_history', _list);
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(child: Padding(padding: const EdgeInsets.all(48), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Watch History', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 24),
+        if (_list.isEmpty) const Text('Abhi koi movie nahi dekhi bhai', style: TextStyle(fontSize: 22, color: Colors.white70)),
+        Expanded(child: ListView(children: [
+          for (final item in _list) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [
+            Expanded(child: Text(item, style: const TextStyle(fontSize: 22))),
+            _FocusButton(label: 'Delete', filled: false, onPressed: () { setState(() => _list.remove(item)); _save(); }),
+          ])),
+        ])),
+        if (_list.isNotEmpty) _FocusButton(label: 'Clear All', onPressed: () { setState(() => _list = []); _save(); }),
+      ]))),
+  );
+}
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
