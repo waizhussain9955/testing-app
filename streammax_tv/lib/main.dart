@@ -164,7 +164,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       onPageChanged: (i) => setState(() => _sliderIndex = i),
                       itemBuilder: (context, idx) {
                         final hero = heroes[idx];
-                        return Container(
+                        return Focus(
+                          onKeyEvent: (node, event) {
+                            if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                              final n = (_sliderIndex + 1) % heroes.length;
+                              _pageController.animateToPage(n, duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
+                              return KeyEventResult.handled;
+                            }
+                            if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                              final n = (_sliderIndex - 1 + heroes.length) % heroes.length;
+                              _pageController.animateToPage(n, duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
+                              return KeyEventResult.handled;
+                            }
+                            return KeyEventResult.ignored;
+                          },
+                          child: Container(
                           decoration: BoxDecoration(borderRadius: BorderRadius.circular(22),
                             border: Border.all(color: const Color(0x66F00012)),
                             boxShadow: const [BoxShadow(color: Color(0x33F00012), blurRadius: 28)]),
