@@ -139,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: const EdgeInsets.only(bottom: 40),
                     children: [
                       SizedBox(
-                        height: 300,
+                        height: 240,
                         child: PageView.builder(
                           controller: _pageController,
                           itemCount: heroes.length,
