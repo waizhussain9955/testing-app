@@ -159,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (rows.isEmpty) return const Center(child: Text('Internet nahi hai bhai. Wi-Fi check karke app dobara kholo.', style: TextStyle(fontSize: 24)));
                   final heroes = rows.first.$2.take(5).toList();
                   return ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 36), children: [
-                    SizedBox(height: 380, child: PageView.builder(
+                    SizedBox(height: 340, child: PageView.builder(
                       controller: _pageController, itemCount: heroes.length,
                       onPageChanged: (i) => setState(() => _sliderIndex = i),
                       itemBuilder: (context, idx) {
@@ -184,13 +184,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                 const Text('StreamMax', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
                               ]),
                               const SizedBox(height: 10),
-                              const Text('Unlimited', style: TextStyle(fontSize: 52, height: 1.0, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
-                              const Text('Entertainment', style: TextStyle(fontSize: 52, height: 1.0, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: _red)),
+                              const Text('Unlimited', style: TextStyle(fontSize: 44, height: 1.0, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
+                              const Text('Entertainment', style: TextStyle(fontSize: 44, height: 1.0, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: _red)),
                               const SizedBox(height: 10),
                               const Text('Movies • Series • Live TV • More', style: TextStyle(fontSize: 19, color: Colors.white)),
                               const SizedBox(height: 16),
                               Row(children: [
-                                _FocusButton(label: '▶ Watch Now', autofocus: idx == 0,
+                                _FocusButton(label: '▶ Watch Now', autofocus: idx == 0, scrollIntoView: false,
                                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: hero)))),
 
                                 const Spacer(),
@@ -272,7 +272,7 @@ class _NavItemState extends State<_NavItem> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         decoration: BoxDecoration(
           gradient: widget.selected || _f ? const LinearGradient(colors: [Color(0xFFF00012), Color(0xFF8F000B)]) : null,
-          color: widget.selected || _f ? null : Colors.white10,
+          color: widget.selected || _f ? null : Colors.black,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: _f ? Colors.white : Colors.transparent, width: 2),
           boxShadow: _f ? const [BoxShadow(color: Color(0x66F00012), blurRadius: 18)] : null,
@@ -642,8 +642,8 @@ class _FocusButton extends StatefulWidget {
   final String label;
   final VoidCallback onPressed;
   final bool autofocus;
-  final bool filled;
-  const _FocusButton({required this.label, required this.onPressed, this.autofocus = false, this.filled = true});
+  final bool filled; final bool scrollIntoView;
+  const _FocusButton({required this.label, required this.onPressed, this.autofocus = false, this.filled = true, this.scrollIntoView = true});
   @override State<_FocusButton> createState() => _FocusButtonState();
 }
 
@@ -654,7 +654,7 @@ class _FocusButtonState extends State<_FocusButton> {
         autofocus: widget.autofocus,
         onFocusChange: (f) {
           setState(() => _focused = f);
-          if (f) Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 300), alignment: 0.2);
+          if (f && widget.scrollIntoView) Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 300), alignment: 0.2);
         },
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent &&
