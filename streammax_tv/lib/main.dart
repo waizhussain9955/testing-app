@@ -139,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: const EdgeInsets.only(bottom: 40),
                     children: [
                       SizedBox(
-                        height: 240,
+                        height: 320,
                         child: PageView.builder(
                           controller: _pageController,
                           itemCount: heroes.length,
@@ -156,7 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 Padding(
                                   padding: const EdgeInsets.all(36),
                                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
-                                    Text(hero.name, style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900)),
+                                    Text(hero.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w900)),
                                     const SizedBox(height: 8),
                                     Text('${hero.year}   ★ ${hero.rating.toStringAsFixed(1)}   ${idx + 1}/5', style: const TextStyle(fontSize: 20, color: Colors.white70)),
                                     const SizedBox(height: 16),
