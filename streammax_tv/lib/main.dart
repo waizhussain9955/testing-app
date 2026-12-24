@@ -94,11 +94,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 SizedBox(width: 14),
                 Text('STREAMMAX TV', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
                 SizedBox(width: 28),
-                Expanded(child: _HeaderButton(label: '🔍  Search movies & series…', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())))),
+                Expanded(child: _HeaderButton(label: 'Search movies & series…', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())))),
                 const SizedBox(width: 14),
-                _HeaderButton(label: '❤ My List', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()))),
+                _HeaderButton(label: 'My List', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()))),
                 const SizedBox(width: 14),
-                _HeaderButton(label: '⚙ Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
+                _HeaderButton(label: 'Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
               ]),
             ),
             const SizedBox(height: 6),
@@ -349,7 +349,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   _tvButton('Episode $_episode', () => setState(() => _episode = _episode % _episodeCount + 1)),
                 ]),
               Wrap(children: [
-                _tvButton('❤ My List', () async {
+                _tvButton('My List', () async {
                   final added = await toggleMyList(t);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
