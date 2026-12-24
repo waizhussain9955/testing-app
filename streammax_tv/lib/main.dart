@@ -584,7 +584,7 @@ class _SearchScreenState extends State<SearchScreen> {
         body: SafeArea(child: Padding(
           padding: const EdgeInsets.all(48),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Search', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w800)),
+            const Text('Search Movies & Series', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800)),
             const SizedBox(height: 20),
             TextField(
               autofocus: true,
