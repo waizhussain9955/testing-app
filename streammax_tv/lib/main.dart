@@ -384,36 +384,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     ))
     ..loadRequest(Uri.parse(widget.url));
 
-  bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent) return false;
-    final k = event.logicalKey;
-    if (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter ||
-        k == LogicalKeyboardKey.mediaPlayPause || k == LogicalKeyboardKey.space ||
-        k == LogicalKeyboardKey.gameButtonA || k == LogicalKeyboardKey.mediaPlay ||
-        k == LogicalKeyboardKey.mediaPause || k == LogicalKeyboardKey.numpadEnter) {
-      const MethodChannel('streammax_tv/tap').invokeMethod('tapCenter');
-      return true;}}catch(e){} return false;} if(go(document)) return; var fs=document.querySelectorAll('iframe'); for(var i=0;i<fs.length;i++){try{if(go(fs[i].contentDocument)) return;}catch(e){}} var el=document.elementFromPoint(window.innerWidth/2,window.innerHeight/2); if(el) el.click();})();");
-      return true;
-    }
-    if (k == LogicalKeyboardKey.arrowRight) { _controller.runJavaScript("document.querySelectorAll('video').forEach(function(v){v.currentTime+=10;});"); return true; }
-    if (k == LogicalKeyboardKey.arrowLeft) { _controller.runJavaScript("document.querySelectorAll('video').forEach(function(v){v.currentTime-=10;});"); return true; }
-    if (k == LogicalKeyboardKey.arrowUp) { _controller.runJavaScript("document.querySelectorAll('video').forEach(function(v){v.muted=false;v.volume=Math.min(1,v.volume+0.1);});"); return true; }
-    if (k == LogicalKeyboardKey.arrowDown) { _controller.runJavaScript("document.querySelectorAll('video').forEach(function(v){v.volume=Math.max(0,v.volume-0.1);});"); return true; }
-    return false;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
-  }
-
-  @override
-  void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.black,
