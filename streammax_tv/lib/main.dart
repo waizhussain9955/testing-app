@@ -116,12 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 _HeaderButton(label: 'Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
               ]),
             ),
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(48, 0, 48, 0),
-              child: Row(children: [
-              ]),
-            ),
+            const SizedBox(height: 12),
             Expanded(
               child: FutureBuilder<List<(String, List<TitleItem>)>>(
                 future: _rows,
