@@ -131,10 +131,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   final heroes = rows.first.$2.take(5).toList();
                   return ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.only(bottom: 40),
+                    padding: const EdgeInsets.only(top: 8, bottom: 40),
                     children: [
                       SizedBox(
-                        height: 320,
+                        height: 360,
                         child: PageView.builder(
                           controller: _pageController,
                           itemCount: heroes.length,
