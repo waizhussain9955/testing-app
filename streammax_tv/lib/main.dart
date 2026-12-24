@@ -187,7 +187,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               const Text('Unlimited', style: TextStyle(fontSize: 44, height: 1.0, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
                               const Text('Entertainment', style: TextStyle(fontSize: 44, height: 1.0, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: _red)),
                               const SizedBox(height: 10),
-                              const Text('Movies • Series • Live TV • More', style: TextStyle(fontSize: 19, color: Colors.white)),
+                              Text(hero.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white)),
+                              const SizedBox(height: 4),
+                              Text('${hero.year}  ★ ${hero.rating.toStringAsFixed(1)}  •  Movies • Series • Live TV • More', style: const TextStyle(fontSize: 17, color: Colors.white70)),
                               const SizedBox(height: 16),
                               Row(children: [
                                 _FocusButton(label: '▶ Watch Now', autofocus: idx == 0, scrollIntoView: false,
