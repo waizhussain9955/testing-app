@@ -286,7 +286,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
         if (t.backdrop != null)
           Positioned.fill(child: CachedNetworkImage(imageUrl: t.backdrop!, fit: BoxFit.cover)),
         const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [Color(0xF20B0D12), Color(0x660B0D12)], begin: Alignment.centerLeft, end: Alignment.centerRight),
+          gradient: LinearGradient(colors: [Color(0xCC0B0D12), Color(0x330B0D12)], begin: Alignment.bottomLeft, end: Alignment.topRight),
         ))),
         SafeArea(
           child: Padding(
