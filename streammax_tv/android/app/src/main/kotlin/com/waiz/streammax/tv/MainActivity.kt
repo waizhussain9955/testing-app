@@ -31,7 +31,15 @@ class MainActivity : FlutterActivity() {
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER -> "toggle"
+                KeyEvent.KEYCODE_DPAD_RIGHT -> "forward"
+                KeyEvent.KEYCODE_DPAD_LEFT -> "back"
+                KeyEvent.KEYCODE_DPAD_UP -> "volup"
+                KeyEvent.KEYCODE_DPAD_DOWN -> "voldown"
                 else -> null
+            }
+            if (cmd != null && cmd != "toggle" && cmd != "pause" && cmd != "play") {
+                channel?.invokeMethod(cmd, null)
+                return true
             }
             if (cmd != null) {
                 val decor = window.decorView

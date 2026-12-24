@@ -396,6 +396,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         "(function(){var v=document.querySelector('video'); if(!v) return;"
         " if('$cmd'==='pause') v.pause();"
         " else if('$cmd'==='play'){v.muted=false;v.play().catch(function(){});}"
+        " else if('$cmd'==='forward') v.currentTime+=10;"
+        " else if('$cmd'==='back') v.currentTime-=10;"
+        " else if('$cmd'==='volup'){v.muted=false;v.volume=Math.min(1,v.volume+0.1);}"
+        " else if('$cmd'==='voldown') v.volume=Math.max(0,v.volume-0.1);"
         " else { if(v.paused){v.muted=false;v.play().catch(function(){});} else v.pause(); }})();");
     });
   }
