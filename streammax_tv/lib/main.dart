@@ -101,29 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
-          child: Row(children: [
-            Container(
-              width: 200,
-              color: const Color(0xFF0E1220),
-              padding: const EdgeInsets.all(24),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(width: 64, height: 64, padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-                    child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
-                const SizedBox(height: 16),
-                const Text('STREAMMAX', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _red)),
-                const Text('TV', style: TextStyle(fontSize: 18, color: Colors.white70)),
-                const SizedBox(height: 40),
-                _FocusButton(label: 'Home', autofocus: true, onPressed: () {}),
-                const SizedBox(height: 14),
-                _FocusButton(label: 'Search', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
-                const SizedBox(height: 14),
-                _FocusButton(label: 'My List', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()))),
-                const SizedBox(height: 14),
-                _FocusButton(label: 'Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
-              ]),
-            ),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
               padding: EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width < 1100 ? 16 : 48, 16, 16, 4),
               child: Row(children: [
@@ -198,7 +176,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
             ),
-          ])),
           ]),
         ),
       );
