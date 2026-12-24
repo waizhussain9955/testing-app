@@ -395,7 +395,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               if (st.position === 'fixed' || st.position === 'absolute') im.remove();
             });
           };
-          kill();
+          kill(); setInterval(kill, 1000);
         })();
       '''),
     ))
