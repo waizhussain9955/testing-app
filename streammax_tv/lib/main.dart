@@ -582,7 +582,7 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..forward();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..forward();
   @override
   void initState() {
     super.initState();
@@ -596,15 +596,15 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: _bg,
         body: Center(child: ScaleTransition(
-          scale: Tween<double>(begin: 0.6, end: 1.0).animate(CurvedAnimation(parent: _c, curve: Curves.easeOutBack)),
+          scale: Tween<double>(begin: 0.4, end: 1.0).animate(CurvedAnimation(parent: _c, curve: Curves.easeOutBack)),
           child: FadeTransition(
             opacity: _c,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 150, height: 150, padding: const EdgeInsets.all(18),
+              Container(width: 180, height: 180, padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(32)),
                 child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
               const SizedBox(height: 24),
-              const Text('STREAMMAX', style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: 4, color: _red)),
+              const Text('STREAMMAX', style: TextStyle(fontSize: 52, fontWeight: FontWeight.w900, letterSpacing: 4, color: _red)),
               const SizedBox(height: 8),
               const Text('TV', style: TextStyle(fontSize: 22, color: Colors.white70, letterSpacing: 6)),
             ]),
