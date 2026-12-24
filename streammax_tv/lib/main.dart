@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -68,6 +69,20 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final Future<List<(String, List<TitleItem>)>> _rows = _load();
+  final _pageController = PageController();
+  Timer? _sliderTimer;
+  int _sliderIndex = 0;
+  @override
+  void initState() {
+    super.initState();
+    _sliderTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!_pageController.hasClients) return;
+      _sliderIndex = (_sliderIndex + 1) % 5;
+      _pageController.animateToPage(_sliderIndex, duration: const Duration(milliseconds: 600), curve: Curves.easeInOut);
+    });
+  }
+  @override
+  void dispose() { _sliderTimer?.cancel(); _pageController.dispose(); super.dispose(); }
   Future<List<(String, List<TitleItem>)>> _load() async {
     final data = await Future.wait([
       _fetch('/trending/movie/week', false),
@@ -126,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       SizedBox(
                         height: 300,
                         child: PageView.builder(
+                          controller: _pageController,
                           itemCount: heroes.length,
                           itemBuilder: (context, idx) {
                             final hero = heroes[idx];
