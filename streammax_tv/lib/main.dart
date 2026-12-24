@@ -480,8 +480,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
   List<(String, String)> get _servers {
     final t = widget.item;
     final list = <(String, String)>[
-      ('Server 1', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914'),
-      ('Server 2', t.isTv ? 'https://vidsrc.to/embed/tv/${t.id}/$_season/$_episode' : 'https://vidsrc.to/embed/movie/${t.id}'),
+      ('Server 1 HD', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914&autoplay=true' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914&autoplay=true'),
+      ('Server 2 HD', t.isTv ? 'https://vidsrc.buzz/embed/tv/${t.id}/$_season/$_episode' : 'https://vidsrc.buzz/embed/movie/${t.id}'),
+      ('Server 3 HD', t.isTv ? 'https://vidsrc.net/embed/tv?tmdb=${t.id}&season=$_season&episode=$_episode' : 'https://vidsrc.net/embed/movie?tmdb=${t.id}'),
     ];
     final s = _season.toString().padLeft(2, '0');
     final e = _episode.toString().padLeft(2, '0');
@@ -573,7 +574,7 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   static const _trusted = [
-    'vidlink.pro', 'vidsrc.to', 'vidsrc.buzz', 'play4u.org', 'hdplay4u.tv',
+    'vidlink.pro', 'vidsrc.to', 'vidsrc.buzz', 'vidsrc.net', 'play4u.org', 'hdplay4u.tv',
     'cloudnestra.com', 'prorcp.com', 'jwplayer.com', 'jwplatform.com', 'cdn.jsdelivr.net',
   ];
   late final WebViewController _controller = WebViewController()
@@ -615,7 +616,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
               if (st.position === 'fixed' || st.position === 'absolute') im.remove();
             });
           };
-          kill(); setInterval(kill, 1000);
+          var boost = function(){
+            document.querySelectorAll('video').forEach(function(v){
+              v.preload = 'auto'; v.muted = false;
+              try { if (window.hls && window.hls.levels) window.hls.currentLevel = window.hls.levels.length - 1; } catch(e) {}
+            });
+          };
+          kill(); boost(); setInterval(function(){ kill(); boost(); }, 1000);
         })();
       '''),
     ))
