@@ -123,7 +123,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: const EdgeInsets.only(bottom: 40),
                     children: [
                       Container(
-                        height: 340,
+                        height: 260,
                         margin: const EdgeInsets.fromLTRB(48, 18, 48, 8),
                         decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
                         clipBehavior: Clip.antiAlias,
