@@ -125,7 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       Container(
                         height: 260,
                         margin: const EdgeInsets.fromLTRB(48, 18, 48, 8),
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
                         clipBehavior: Clip.antiAlias,
                         child: Stack(fit: StackFit.expand, children: [
                           if (hero.backdrop != null) CachedNetworkImage(imageUrl: hero.backdrop!, fit: BoxFit.cover),
