@@ -194,7 +194,7 @@ class _Row extends StatelessWidget {
           height: MediaQuery.sizeOf(context).width < 1100 ? 165 : 300,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 48),
             itemCount: items.length,
             itemBuilder: (context, i) => _Card(item: items[i], autofocus: autofocus && i == 0),
           ),
@@ -217,7 +217,10 @@ class _CardState extends State<_Card> {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Focus(
         autofocus: widget.autofocus,
-        onFocusChange: (f) => setState(() => _focused = f),
+        onFocusChange: (f) {
+          setState(() => _focused = f);
+          if (f) Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 300), alignment: 0.2);
+        },
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent &&
               (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter)) {
@@ -502,7 +505,10 @@ class _FocusButtonState extends State<_FocusButton> {
   @override
   Widget build(BuildContext context) => Focus(
         autofocus: widget.autofocus,
-        onFocusChange: (f) => setState(() => _focused = f),
+        onFocusChange: (f) {
+          setState(() => _focused = f);
+          if (f) Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 300), alignment: 0.2);
+        },
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent &&
               (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter)) {
