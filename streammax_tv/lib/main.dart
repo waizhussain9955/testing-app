@@ -193,7 +193,7 @@ class _CardState extends State<_Card> {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(9),
-                    child: CachedNetworkImage(imageUrl: t.poster!, fit: BoxFit.cover, width: MediaQuery.sizeOf(context).width < 1100 ? 95 : 170, height: MediaQuery.sizeOf(context).width < 1100 ? 175 : 255),
+                    child: CachedNetworkImage(imageUrl: t.poster ?? '', fit: BoxFit.cover, width: MediaQuery.sizeOf(context).width < 1100 ? 95 : 170, height: MediaQuery.sizeOf(context).width < 1100 ? 175 : 255),
                   ),
                 ),
                 const SizedBox(height: 8),
