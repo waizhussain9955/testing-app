@@ -76,9 +76,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _sliderTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _sliderTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!_pageController.hasClients) return;
-      _sliderIndex = (_sliderIndex + 1) % 5;
+      final current = _pageController.page?.round() ?? _sliderIndex;
+      _sliderIndex = (current + 1) % 5;
       _pageController.animateToPage(_sliderIndex, duration: const Duration(milliseconds: 600), curve: Curves.easeInOut);
     });
   }
