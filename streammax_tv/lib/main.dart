@@ -11,8 +11,8 @@ const _apiKey = '15d2ea6d0dc1d476efbca3eba2b9bbfb';
 const _base = 'https://api.themoviedb.org/3';
 const _img = 'https://image.tmdb.org/t/p/w342';
 const _backdrop = 'https://image.tmdb.org/t/p/w1280';
-const _red = Color(0xFFE50914);
-const _bg = Color(0xFF0B0D12);
+const _red = Color(0xFFF00012);
+const _bg = Color(0xFF050505);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,10 +72,11 @@ class _HomeScreenState extends State<HomeScreen> {
   final _pageController = PageController();
   Timer? _sliderTimer;
   int _sliderIndex = 0;
+  String _selected = 'Home';
   @override
   void initState() {
     super.initState();
-    _sliderTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _sliderTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!_pageController.hasClients) return;
       _sliderIndex = (_sliderIndex + 1) % 5;
       _pageController.animateToPage(_sliderIndex, duration: const Duration(milliseconds: 600), curve: Curves.easeInOut);
@@ -94,86 +95,229 @@ class _HomeScreenState extends State<HomeScreen> {
       _fetch('/discover/tv?with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc', true),
       _fetch('/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc', true),
     ]);
-    const names = ['Trending Movies', 'Trending Series', 'Latest Movies', 'Bollywood', 'Top Rated', 'Action & Thriller', 'Pakistani Dramas', 'Anime'];
+    const names = ['Trending Now', 'Trending Series', 'Recently Added', 'Popular Movies', 'Recommended For You', 'Action & Thriller', 'Pakistani Dramas', 'Kids & Anime'];
     return [for (var i = 0; i < names.length; i++) if (data[i].isNotEmpty) (names[i], data[i])];
   }
-
+  void _open(String label) {
+    setState(() => _selected = label);
+    if (label == 'Favorites') Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()));
+    if (label == 'Settings') Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    if (label == 'Live TV' || label == 'Sports') {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$label jald araha hai bhai')));
+    }
+  }
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: Padding(padding: const EdgeInsets.fromLTRB(32, 16, 32, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width < 1100 ? 16 : 48, 16, 16, 4),
-              child: Row(children: [
-                Container(width: 52, height: 52, padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
-                SizedBox(width: 14),
-                Text('STREAMMAX TV', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
-                SizedBox(width: 28),
-                Expanded(child: _HeaderButton(label: 'Search movies & series…', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())))),
-                const SizedBox(width: 14),
-                _HeaderButton(label: 'My List', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()))),
-                const SizedBox(width: 14),
-                _HeaderButton(label: 'Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
-              ]),
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: FutureBuilder<List<(String, List<TitleItem>)>>(
+  Widget build(BuildContext context) {
+    final now = TimeOfDay.now();
+    final time = '${now.hourOfPeriod == 0 ? 12 : now.hourOfPeriod}:${now.minute.toString().padLeft(2, '0')} ${now.period == DayPeriod.am ? 'AM' : 'PM'}';
+    final nav = <(IconData, String)>[
+      (Icons.home, 'Home'), (Icons.live_tv, 'Live TV'), (Icons.movie, 'Movies'),
+      (Icons.tv, 'Series'), (Icons.child_care, 'Kids'), (Icons.sports_soccer, 'Sports'),
+      (Icons.favorite, 'Favorites'), (Icons.settings, 'Settings'),
+    ];
+    final cats = <(IconData, String, Color)>[
+      (Icons.live_tv, 'Live TV', const Color(0xFFF00012)),
+      (Icons.movie, 'Movies', const Color(0xFF23262D)),
+      (Icons.tv, 'Series', const Color(0xFF23262D)),
+      (Icons.child_care, 'Kids', const Color(0xFF6D28D9)),
+      (Icons.sports_soccer, 'Sports', const Color(0xFF15803D)),
+      (Icons.favorite, 'Favorites', const Color(0xFFB45309)),
+    ];
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(28, 14, 28, 14),
+          child: Column(children: [
+            Row(children: [
+              Container(width: 46, height: 46, padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+              const SizedBox(width: 12),
+              const Text('STREAMMAX', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
+              const Spacer(),
+              _IconBtn(icon: Icons.search, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
+              const SizedBox(width: 10),
+              _IconBtn(icon: Icons.settings, onPressed: () => _open('Settings')),
+              Container(width: 1, height: 34, margin: const EdgeInsets.symmetric(horizontal: 16), color: Colors.white24),
+              Text(time, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            ]),
+            const SizedBox(height: 14),
+            Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 196, child: Column(children: [
+                for (final n in nav) _NavItem(icon: n.$1, label: n.$2, selected: _selected == n.$2, onPressed: () => _open(n.$2)),
+              ])),
+              const SizedBox(width: 22),
+              Expanded(child: FutureBuilder<List<(String, List<TitleItem>)>>(
                 future: _rows,
                 builder: (context, snap) {
-                  if (snap.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator(color: _red));
-                  }
+                  if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: _red));
                   final rows = snap.data ?? [];
-                  if (rows.isEmpty) {
-                    return const Center(child: Text('Internet nahi hai bhai. Wi-Fi check karke app dobara kholo.', style: TextStyle(fontSize: 24)));
-                  }
+                  if (rows.isEmpty) return const Center(child: Text('Internet nahi hai bhai. Wi-Fi check karke app dobara kholo.', style: TextStyle(fontSize: 24)));
                   final heroes = rows.first.$2.take(5).toList();
-                  return ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.only(top: 8, bottom: 40),
-                    children: [
-                      SizedBox(
-                        height: 480,
-                        child: PageView.builder(
-                          controller: _pageController,
-                          itemCount: heroes.length,
-                          itemBuilder: (context, idx) {
-                            final hero = heroes[idx];
-                            return Container(
-                              margin: const EdgeInsets.fromLTRB(0, 8, 0, 8),
-                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(0)),
-                              clipBehavior: Clip.antiAlias,
-                              child: Stack(fit: StackFit.expand, children: [
-                                if (hero.backdrop != null) CachedNetworkImage(imageUrl: hero.backdrop!, fit: BoxFit.cover),
-                                const DecoratedBox(decoration: BoxDecoration(
-                                  gradient: LinearGradient(colors: [Color(0xE60B0D12), Colors.transparent], begin: Alignment.centerLeft, end: Alignment.centerRight))),
-                                Padding(
-                                  padding: const EdgeInsets.all(36),
-                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
-                                    Text(hero.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w900)),
-                                    const SizedBox(height: 8),
-                                    Text('${hero.year}   ★ ${hero.rating.toStringAsFixed(1)}   ${idx + 1}/5', style: const TextStyle(fontSize: 20, color: Colors.white70)),
-                                    const SizedBox(height: 16),
-                                    _FocusButton(label: '▶ Watch Now', autofocus: idx == 0,
-                                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: hero)))),
-                                  ]),
-                                ),
+                  return ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 36), children: [
+                    SizedBox(height: 380, child: PageView.builder(
+                      controller: _pageController, itemCount: heroes.length,
+                      onPageChanged: (i) => setState(() => _sliderIndex = i),
+                      itemBuilder: (context, idx) {
+                        final hero = heroes[idx];
+                        return Container(
+                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(22),
+                            border: Border.all(color: const Color(0x66F00012)),
+                            boxShadow: const [BoxShadow(color: Color(0x33F00012), blurRadius: 28)]),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(fit: StackFit.expand, children: [
+                            if (hero.backdrop != null) CachedNetworkImage(imageUrl: hero.backdrop!, fit: BoxFit.cover),
+                            const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                              colors: [Color(0xF2050505), Color(0x99050505), Colors.transparent],
+                              begin: Alignment.centerLeft, end: Alignment.centerRight))),
+                            Padding(padding: const EdgeInsets.all(34), child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
+                              Text(hero.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900)),
+                              const SizedBox(height: 8),
+                              Text('${hero.year}   ★ ${hero.rating.toStringAsFixed(1)}   ${hero.isTv ? 'Series' : 'Movie'}',
+                                style: const TextStyle(fontSize: 19, color: Colors.white70)),
+                              const SizedBox(height: 8),
+                              SizedBox(width: 620, child: Text(hero.overview, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 17, color: Colors.white70))),
+                              const SizedBox(height: 16),
+                              Row(children: [
+                                _FocusButton(label: '▶ Watch Now', autofocus: idx == 0,
+                                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: hero)))),
+                                const SizedBox(width: 12),
+                                _FocusButton(label: 'Details', filled: false,
+                                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: hero)))),
+                                const Spacer(),
+                                for (var d = 0; d < heroes.length; d++)
+                                  Container(width: d == _sliderIndex ? 22 : 8, height: 8,
+                                    margin: const EdgeInsets.only(left: 6),
+                                    decoration: BoxDecoration(color: d == _sliderIndex ? _red : Colors.white38,
+                                      borderRadius: BorderRadius.circular(99))),
                               ]),
-                            );
-                          },
-                        ),
-                      ),
-                      for (var i = 0; i < rows.length; i++)
-                        _Row(title: rows[i].$1, items: rows[i].$2),
-                    ],
-                  );
+                            ])),
+                          ]),
+                        );
+                      },
+                    )),
+                    const SizedBox(height: 18),
+                    Row(children: [
+                      for (final c in cats) Expanded(child: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: _CategoryCard(icon: c.$1, label: c.$2, color: c.$3, onPressed: () => _open(c.$2)),
+                      )),
+                    ]),
+                    for (final r in rows) _Row(title: r.$1, items: r.$2),
+                  ]);
                 },
-              ),
-            ),
-          ])),
+              )),
+            ])),
+          ]),
         ),
-      );
+      ),
+    );
+  }
+}
+
+class _IconBtn extends StatefulWidget {
+  final IconData icon; final VoidCallback onPressed;
+  const _IconBtn({required this.icon, required this.onPressed});
+  @override State<_IconBtn> createState() => _IconBtnState();
+}
+class _IconBtnState extends State<_IconBtn> {
+  bool _f = false;
+  @override
+  Widget build(BuildContext context) => Focus(
+    onFocusChange: (f) => setState(() => _f = f),
+    onKeyEvent: (n, e) {
+      if (e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter)) {
+        widget.onPressed(); return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: GestureDetector(onTap: widget.onPressed, child: Container(
+      width: 48, height: 48,
+      decoration: BoxDecoration(color: _f ? _red : Colors.white10, borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _f ? Colors.white : Colors.white24, width: _f ? 3 : 1)),
+      child: Icon(widget.icon, color: Colors.white, size: 26),
+    )),
+  );
+}
+
+class _NavItem extends StatefulWidget {
+  final IconData icon; final String label; final bool selected; final VoidCallback onPressed;
+  const _NavItem({required this.icon, required this.label, required this.selected, required this.onPressed});
+  @override State<_NavItem> createState() => _NavItemState();
+}
+class _NavItemState extends State<_NavItem> {
+  bool _f = false;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Focus(
+      onFocusChange: (f) => setState(() => _f = f),
+      onKeyEvent: (n, e) {
+        if (e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter)) {
+          widget.onPressed(); return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(onTap: widget.onPressed, child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        decoration: BoxDecoration(
+          gradient: widget.selected || _f ? const LinearGradient(colors: [Color(0xFFF00012), Color(0xFF8F000B)]) : null,
+          color: widget.selected || _f ? null : Colors.white10,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _f ? Colors.white : Colors.transparent, width: 2),
+          boxShadow: _f ? const [BoxShadow(color: Color(0x66F00012), blurRadius: 18)] : null,
+        ),
+        child: Row(children: [
+          Icon(widget.icon, color: Colors.white, size: 24),
+          const SizedBox(width: 12),
+          Text(widget.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)),
+        ]),
+      )),
+    ),
+  );
+}
+
+class _CategoryCard extends StatefulWidget {
+  final IconData icon; final String label; final Color color; final VoidCallback onPressed;
+  const _CategoryCard({required this.icon, required this.label, required this.color, required this.onPressed});
+  @override State<_CategoryCard> createState() => _CategoryCardState();
+}
+class _CategoryCardState extends State<_CategoryCard> {
+  bool _f = false;
+  @override
+  Widget build(BuildContext context) => Focus(
+    onFocusChange: (f) {
+      setState(() => _f = f);
+      if (f) Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 300), alignment: 0.2);
+    },
+    onKeyEvent: (n, e) {
+      if (e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter)) {
+        widget.onPressed(); return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: GestureDetector(onTap: widget.onPressed, child: AnimatedScale(
+      scale: _f ? 1.04 : 1.0, duration: const Duration(milliseconds: 150),
+      child: Container(height: 104,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [widget.color, const Color(0xFF101216)],
+            begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: _f ? _red : Colors.white24, width: _f ? 3 : 1),
+          boxShadow: _f ? const [BoxShadow(color: Color(0x66F00012), blurRadius: 20)] : null,
+        ),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(widget.icon, color: Colors.white, size: 36),
+          const SizedBox(height: 8),
+          Text(widget.label, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        ]),
+      ),
+    )),
+  );
 }
 
 class _Row extends StatelessWidget {
@@ -182,14 +326,14 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(48, 26, 48, 12),
-          child: Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+          padding: const EdgeInsets.fromLTRB(4, 24, 4, 12),
+          child: Row(children: [Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)), const Spacer(), const Text('See All  ›', style: TextStyle(fontSize: 17, color: Colors.white70))]),
         ),
         SizedBox(
-          height: MediaQuery.sizeOf(context).width < 1100 ? 165 : 300,
+          height: MediaQuery.sizeOf(context).width < 1100 ? 195 : 335,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             itemCount: items.length,
             itemBuilder: (context, i) => _Card(item: items[i], autofocus: autofocus && i == 0),
           ),
@@ -227,7 +371,7 @@ class _CardState extends State<_Card> {
         child: GestureDetector(
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: t))),
           child: AnimatedScale(
-            scale: 1.0,
+            scale: _focused ? 1.03 : 1.0,
             duration: const Duration(milliseconds: 150),
             child: SizedBox(
               width: MediaQuery.sizeOf(context).width < 1100 ? 95 : 170,
@@ -247,6 +391,8 @@ class _CardState extends State<_Card> {
                 const SizedBox(height: 8),
                 Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 17, fontWeight: _focused ? FontWeight.w800 : FontWeight.w500)),
+                Text('${t.year}  ★ ${t.rating.toStringAsFixed(1)}  ${t.isTv ? 'Series' : 'Movie'}',
+                    style: const TextStyle(fontSize: 14, color: Colors.white60)),
               ]),
             ),
           ),
