@@ -1025,12 +1025,21 @@ class _SearchScreenState extends State<SearchScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Search Movies & Series', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800)),
             const SizedBox(height: 20),
-            TextField(
+            Focus(
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                  FocusScope.of(context).nextFocus();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: TextField(
               autofocus: true,
               style: const TextStyle(fontSize: 24),
               decoration: InputDecoration(hintText: 'Search movies and series…', filled: true, fillColor: Colors.white10, prefixIcon: const Icon(Icons.search, color: Colors.white70), border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Colors.white, width: 3))),
               onSubmitted: _search,
               onChanged: (v) { if (v.trim().length >= 2) _search(v); },
+              ),
             ),
             if (_history.isNotEmpty) ...[
               const SizedBox(height: 20),
