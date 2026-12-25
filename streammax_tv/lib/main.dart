@@ -117,7 +117,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void _open(String label) {
     setState(() => _selected = label);
     if (label == 'Favorites') Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()));
-    if (label == 'Settings' || label == 'About') Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    if (label == 'Settings') Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    if (label == 'About') Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutScreen()));
     if (label == 'Watch History') Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen()));
   }
   @override
@@ -161,7 +162,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
             const SizedBox(height: 14),
             Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 196, child: Column(children: [
+              SizedBox(width: 196, child: ListView(children: [
                 for (final n in nav) _NavItem(icon: n.$1, label: n.$2, selected: _selected == n.$2, onPressed: () => _open(n.$2)),
               ])),
               const SizedBox(width: 22),
@@ -1204,4 +1205,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
         )),
       );
+}
+
+class AboutScreen extends StatelessWidget {
+  const AboutScreen({super.key});
+  Widget _section(String title, String body) => Padding(
+    padding: const EdgeInsets.only(bottom: 28),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 10),
+      Text(body, style: const TextStyle(fontSize: 20, color: Colors.white70, height: 1.55)),
+    ]),
+  );
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(child: Padding(padding: const EdgeInsets.all(56), child: ListView(children: [
+      Row(children: [
+        Container(width: 72, height: 72, padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+        const SizedBox(width: 18),
+        const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('StreamMax TV', style: TextStyle(fontSize: 42, fontWeight: FontWeight.w900)),
+          Text('Version 1.0.7', style: TextStyle(fontSize: 20, color: Colors.white60)),
+        ]),
+      ]),
+      const SizedBox(height: 36),
+      _section('About', 'StreamMax TV par movies, series aur cartoon HD mein dekho, Hindi dubbed audio ke sath. Remote se chalao, favorites save karo, aur jahan chora tha wahin se resume karo.'),
+      _section('Features', 'Movies, Series aur Cartoon sections. Top rated aur trending rows. Search, Favorites aur Watch History poster ke sath. Season aur episode select karke play. Caption, language aur quality player menu se.'),
+      _section('Terms & Conditions', 'StreamMax TV sirf personal entertainment ke liye hai. App mein dikhne wala content third-party servers se ata hai, StreamMax us content ka owner nahi hai. Internet connection zaroori hai aur quality aap ke internet aur TV par depend karti hai. App ko ghalat tareeqe se istemal karna mana hai. Hum kabhi bhi features badal ya band kar sakte hain.'),
+      _section('Privacy Policy', 'Aap ki Favorites, Watch History aur resume position sirf aap ke TV par save hoti hai. Hum aap ka personal data nahi lete aur na bechte hain. Search aur movie data ke liye third-party services istemal hoti hain.'),
+      _section('Contact', 'Koi masla ho to app ko dobara kholo aur internet check karo. StreamMax team aap ke liye app ko behtar banati rahegi.'),
+    ]))),
+  );
 }
