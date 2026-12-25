@@ -16,6 +16,10 @@ const _backdrop = 'https://image.tmdb.org/t/p/w780';
 const _red = Color(0xFFF00012);
 const _bg = Color(0xFF050505);
 
+void logTv(String name, [Map<String, Object>? params]) {
+  FirebaseAnalytics.instance.logEvent(name: name, parameters: params).catchError((_) {});
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
@@ -160,6 +164,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return [for (var i = 0; i < names.length; i++) if (data[i].isNotEmpty) (names[i], data[i])];
   }
   void _open(String label) {
+    logTv('select_section', {'section': label});
     setState(() => _selected = label);
     if (label == 'Favorites') Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()));
     if (label == 'Settings') Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
@@ -468,6 +473,7 @@ class _CardState extends State<_Card> {
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent &&
               (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter)) {
+            logTv('open_details', {'title': t.name});
             Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: t)));
             return KeyEventResult.handled;
           }
@@ -596,7 +602,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     final t = widget.item;
     FirebaseAnalytics.instance.logEvent(name: 'play_title', parameters: {
       'title': t.name, 'type': t.isTv ? 'series' : 'movie',
-      'season': _season, 'episode': _episode,
+      'season': _season, 'episode': _episode, 'server': _servers[i].$1,
     }).catchError((_) {});
     saveHistory('tv_watch_history', t.encode());
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
@@ -961,6 +967,7 @@ Future<bool> toggleMyList(TitleItem t) async {
   list.removeWhere((e) => e.startsWith(key) || (TitleItem.decode(e)?.id == t.id));
   if (!exists) list.add(t.encode());
   await prefs.setStringList('tv_my_list', list);
+  logTv(exists ? 'favorite_remove' : 'favorite_add', {'title': t.name});
   return !exists;
 }
 
@@ -1000,6 +1007,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _search(String q) async {
     if (q.trim().isEmpty) return;
     saveHistory('tv_search_history', q.trim());
+    logTv('search', {'query': q.trim()});
     _loadHistory();
     try {
       final r = await http.get(Uri.parse('$_base/search/multi?api_key=$_apiKey&query=${Uri.encodeComponent(q)}&include_adult=false'))
