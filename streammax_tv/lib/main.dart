@@ -117,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _checkUpdate();
+    _namePrompt();
     _sliderTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!_pageController.hasClients) return;
       final current = _pageController.page?.round() ?? _sliderIndex;
@@ -126,6 +127,43 @@ class _HomeScreenState extends State<HomeScreen> {
   }
   @override
   void dispose() { _sliderTimer?.cancel(); _pageController.dispose(); super.dispose(); }
+  Future<void> _namePrompt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final name = prefs.getString('tv_user_name') ?? '';
+    if (name.isNotEmpty) return;
+    final count = (prefs.getInt('tv_launch_count') ?? 0) + 1;
+    await prefs.setInt('tv_launch_count', count);
+    if (count < 4 || !mounted) return;
+    final ctrl = TextEditingController();
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF14161C),
+        title: const Text('Welcome to StreamMax TV'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Please enter your name to continue.'),
+          const SizedBox(height: 16),
+          TextField(controller: ctrl, autofocus: true,
+            style: const TextStyle(fontSize: 22),
+            decoration: InputDecoration(hintText: 'Your name', filled: true, fillColor: Colors.white10,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Colors.white, width: 3)))),
+        ]),
+        actions: [
+          _FocusButton(label: 'Save', onPressed: () async {
+            final entered = ctrl.text.trim();
+            if (entered.isEmpty) return;
+            await prefs.setString('tv_user_name', entered);
+            await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: entered);
+            logTv('set_name', {'user_name': entered});
+            if (ctx.mounted) Navigator.pop(ctx);
+          }),
+        ],
+      ),
+    );
+  }
   Future<void> _checkUpdate() async {
     try {
       final r = await http.get(Uri.parse(
