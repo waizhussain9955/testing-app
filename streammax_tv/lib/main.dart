@@ -910,9 +910,28 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   List<TitleItem> _results = [];
+  List<String> _history = [];
+  @override void initState() { super.initState(); _loadHistory(); }
+  Future<void> _loadHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) setState(() => _history = prefs.getStringList('tv_search_history') ?? []);
+  }
+  Future<void> _deleteHistory(String v) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('tv_search_history') ?? [];
+    list.remove(v);
+    await prefs.setStringList('tv_search_history', list);
+    _loadHistory();
+  }
+  Future<void> _clearHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('tv_search_history');
+    _loadHistory();
+  }
   Future<void> _search(String q) async {
     if (q.trim().isEmpty) return;
     saveHistory('tv_search_history', q.trim());
+    _loadHistory();
     try {
       final r = await http.get(Uri.parse('$_base/search/multi?api_key=$_apiKey&query=${Uri.encodeComponent(q)}&include_adult=false'))
           .timeout(const Duration(seconds: 12));
@@ -937,6 +956,22 @@ class _SearchScreenState extends State<SearchScreen> {
               decoration: InputDecoration(hintText: 'Movie ya series ka naam likho…', filled: true, fillColor: Colors.white10, prefixIcon: const Icon(Icons.search, color: Colors.white70), border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Colors.white, width: 3))),
               onSubmitted: _search,
             ),
+            if (_history.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Row(children: [
+                const Text('Search History', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                const SizedBox(width: 16),
+                _FocusButton(label: 'Clear All', filled: false, onPressed: _clearHistory),
+              ]),
+              const SizedBox(height: 12),
+              Wrap(spacing: 12, runSpacing: 12, children: [
+                for (final h in _history.take(10)) Row(mainAxisSize: MainAxisSize.min, children: [
+                  _FocusButton(label: h, filled: false, onPressed: () => _search(h)),
+                  const SizedBox(width: 6),
+                  _FocusButton(label: '✕', filled: false, onPressed: () => _deleteHistory(h)),
+                ]),
+              ]),
+            ],
             const SizedBox(height: 24),
             Expanded(child: _results.isEmpty
                 ? const Text('Naam likh kar Enter dabao, results yahan ayenge', style: TextStyle(fontSize: 20, color: Colors.white60))
@@ -1199,7 +1234,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 24),
             const Text('Version  v1.0.7', style: TextStyle(fontSize: 22)),
             const SizedBox(height: 36),
-            _historySection('Search History', _search, 'tv_search_history'),
           ]),
         )),
       );
