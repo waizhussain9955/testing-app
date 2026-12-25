@@ -119,6 +119,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final _pageController = PageController();
   Timer? _sliderTimer;
   int _sliderIndex = 0;
+  int _heroCount = 5;
+  final _sidebarFocus = FocusNode();
   String _selected = 'Home';
   @override
   void initState() {
@@ -127,12 +129,13 @@ class _HomeScreenState extends State<HomeScreen> {
     _sliderTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!_pageController.hasClients) return;
       final current = _pageController.page?.round() ?? _sliderIndex;
-      _sliderIndex = (current + 1) % 5;
+      if (_heroCount <= 1) return;
+      _sliderIndex = (current + 1) % _heroCount;
       _pageController.animateToPage(_sliderIndex, duration: const Duration(milliseconds: 600), curve: Curves.easeInOut);
     });
   }
   @override
-  void dispose() { _sliderTimer?.cancel(); _pageController.dispose(); super.dispose(); }
+  void dispose() { _sliderTimer?.cancel(); _pageController.dispose(); _sidebarFocus.dispose(); super.dispose(); }
   Future<void> _startupDialogs() async { await _namePrompt(); if (mounted) await _checkUpdate(); }
   Future<void> _namePrompt() async {
     final prefs = await SharedPreferences.getInstance();
@@ -285,7 +288,7 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 14),
             Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: 196, child: ListView(children: [
-                for (final n in nav) _NavItem(icon: n.$1, label: n.$2, selected: _selected == n.$2, onPressed: () => _open(n.$2)),
+                for (var i = 0; i < nav.length; i++) _NavItem(icon: nav[i].$1, label: nav[i].$2, selected: _selected == nav[i].$2, focusNode: i == 0 ? _sidebarFocus : null, onPressed: () => _open(nav[i].$2)),
               ])),
               const SizedBox(width: 22),
               Expanded(child: FutureBuilder<List<(String, List<TitleItem>)>>(
@@ -295,6 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   final rows = snap.data ?? [];
                   if (rows.isEmpty) return const Center(child: Text('No internet connection. Check your Wi-Fi and reopen the app.', style: TextStyle(fontSize: 24)));
                   final heroes = rows.first.$2.take(5).toList();
+                  _heroCount = heroes.length;
                   return ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 36), children: [
                     SizedBox(height: 340, child: PageView.builder(
                       controller: _pageController, itemCount: heroes.length,
@@ -309,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               return KeyEventResult.handled;
                             }
                             if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                              if (_sliderIndex == 0) { node.focusInDirection(TraversalDirection.left); return KeyEventResult.handled; }
+                              if (_sliderIndex == 0) { _sidebarFocus.requestFocus(); return KeyEventResult.handled; }
                               final n = (_sliderIndex - 1 + heroes.length) % heroes.length;
                               _pageController.animateToPage(n, duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
                               return KeyEventResult.handled;
@@ -408,8 +412,8 @@ class _IconBtnState extends State<_IconBtn> {
 }
 
 class _NavItem extends StatefulWidget {
-  final IconData icon; final String label; final bool selected; final VoidCallback onPressed;
-  const _NavItem({required this.icon, required this.label, required this.selected, required this.onPressed});
+  final IconData icon; final String label; final bool selected; final VoidCallback onPressed; final FocusNode? focusNode;
+  const _NavItem({required this.icon, required this.label, required this.selected, required this.onPressed, this.focusNode});
   @override State<_NavItem> createState() => _NavItemState();
 }
 class _NavItemState extends State<_NavItem> {
@@ -418,6 +422,7 @@ class _NavItemState extends State<_NavItem> {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Focus(
+      focusNode: widget.focusNode,
       onFocusChange: (f) => setState(() => _f = f),
       onKeyEvent: (n, e) {
         if (e is KeyDownEvent && (e.logicalKey == LogicalKeyboardKey.select || e.logicalKey == LogicalKeyboardKey.enter)) {
@@ -603,7 +608,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
       if (!mounted) return;
       _loadEpisodes();
       setState(() {
-        _imdbId = t.isTv ? ((d['external_ids'] as Map?)?['imdb_id'] as String?) : (d['imdb_id'] as String?);
+        final rawImdb = t.isTv ? ((d['external_ids'] as Map?)?['imdb_id'] as String?) : (d['imdb_id'] as String?);
+        _imdbId = (rawImdb == null || rawImdb.isEmpty) ? null : rawImdb;
+        _detailsFailed = _imdbId == null;
         _genres = ((d['genres'] as List?) ?? []).map((g) => g['name']).join('  •  ');
         final rt = d['runtime'] as int?;
         _runtime = rt != null && rt > 0 ? '${rt ~/ 60}h ${rt % 60}m' : '';
@@ -1010,8 +1017,9 @@ Future<bool> toggleMyList(TitleItem t) async {
   final prefs = await SharedPreferences.getInstance();
   final list = prefs.getStringList('tv_my_list') ?? [];
   final key = '${t.isTv ? 'tv' : 'movie'}:${t.id}:';
-  final exists = list.any((e) => e.startsWith(key) || (TitleItem.decode(e)?.id == t.id));
-  list.removeWhere((e) => e.startsWith(key) || (TitleItem.decode(e)?.id == t.id));
+  bool same(String e) { final d = TitleItem.decode(e); return e.startsWith(key) || (d != null && d.id == t.id && d.isTv == t.isTv); }
+  final exists = list.any(same);
+  list.removeWhere(same);
   if (!exists) list.add(t.encode());
   await prefs.setStringList('tv_my_list', list);
   logTv(exists ? 'favorite_remove' : 'favorite_add', {'title': t.name});
@@ -1061,8 +1069,9 @@ class _SearchScreenState extends State<SearchScreen> {
     try {
       final r = await http.get(Uri.parse('$_base/search/multi?api_key=$_apiKey&query=${Uri.encodeComponent(q)}&include_adult=false'))
           .timeout(const Duration(seconds: 12));
-      if (r.statusCode != 200) return;
+      if (r.statusCode != 200 || !mounted || token != _searchToken) return;
       final results = (json.decode(r.body)['results'] as List?) ?? [];
+      if (!mounted || token != _searchToken) return;
       setState(() => _results = results
           .where((e) => e['media_type'] == 'movie' || e['media_type'] == 'tv')
           .map((e) => TitleItem.fromJson(e as Map<String, dynamic>, e['media_type'] == 'tv'))
@@ -1165,7 +1174,7 @@ class _MyListScreenState extends State<MyListScreen> {
             const SizedBox(height: 24),
             Expanded(child: _items.isEmpty
                 ? const Text('Your list is empty. Open a movie and add it to Favorites.', style: TextStyle(fontSize: 20, color: Colors.white60))
-                : ListView(children: [for (final t in _items) _PosterRow(item: t, onDelete: () async { await toggleMyList(t); if (mounted) setState(() => _items.remove(t)); })])),
+                : ListView(children: [for (final t in _items) _PosterRow(item: t, onDelete: () async { final prefs = await SharedPreferences.getInstance(); final list = prefs.getStringList('tv_my_list') ?? []; list.removeWhere((e) { final d = TitleItem.decode(e); return d != null && d.id == t.id && d.isTv == t.isTv; }); await prefs.setStringList('tv_my_list', list); if (mounted) setState(() => _items.remove(t)); })])),
           ]),
         )),
       );
@@ -1306,9 +1315,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _nameCtrl.text = prefs.getString('tv_user_name') ?? '';
-    });
+    if (mounted) setState(() { _nameCtrl.text = prefs.getString('tv_user_name') ?? ''; });
   }
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -1385,7 +1392,7 @@ class _AboutScreenState extends State<AboutScreen> {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(child: Padding(padding: const EdgeInsets.all(56), child: Focus(autofocus: true, onKeyEvent: (node, event) { if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.arrowDown || event.logicalKey == LogicalKeyboardKey.arrowUp)) { final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 260.0 : -260.0; _scroll.animateTo((_scroll.offset + d).clamp(0.0, _scroll.position.maxScrollExtent), duration: const Duration(milliseconds: 300), curve: Curves.easeOut); return KeyEventResult.handled; } return KeyEventResult.ignored; }, child: ListView(controller: _scroll, children: [
+    body: SafeArea(child: Padding(padding: const EdgeInsets.all(56), child: Focus(autofocus: true, onKeyEvent: (node, event) { if ((event is KeyDownEvent || event is KeyRepeatEvent) && _scroll.hasClients && (event.logicalKey == LogicalKeyboardKey.arrowDown || event.logicalKey == LogicalKeyboardKey.arrowUp)) { final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 260.0 : -260.0; _scroll.animateTo((_scroll.offset + d).clamp(0.0, _scroll.position.maxScrollExtent), duration: const Duration(milliseconds: 300), curve: Curves.easeOut); return KeyEventResult.handled; } return KeyEventResult.ignored; }, child: ListView(controller: _scroll, children: [
       Row(children: [
         Container(width: 72, height: 72, padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),

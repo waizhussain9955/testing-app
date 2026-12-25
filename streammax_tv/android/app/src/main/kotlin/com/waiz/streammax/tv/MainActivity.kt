@@ -29,7 +29,7 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
             } else if (call.method == "openUpdate") {
                 val url = call.arguments as? String ?: ""
-                if (url.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                try { if (url.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) { }
                 result.success(true)
             } else result.notImplemented()
         }
