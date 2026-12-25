@@ -706,6 +706,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
             });
           };
           kill(); boost(); setInterval(function(){ kill(); boost(); }, 1000);
+          if (!window.__smLowQ) {
+            window.__smLowQ = true;
+            setTimeout(function(){
+              var els = document.querySelectorAll('button, div, span, a');
+              for (var i=0;i<els.length;i++) {
+                var tx = (els[i].innerText || '');
+                if (tx.indexOf('1080p') >= 0 && tx.length < 40) { els[i].click(); break; }
+              }
+              setTimeout(function(){
+                var els2 = document.querySelectorAll('button, div, span, a, li');
+                var pick = null;
+                for (var j=0;j<els2.length;j++) {
+                  var t2 = (els2[j].innerText || '').trim();
+                  if ((t2.indexOf('720p') >= 0 || t2 === '720') && t2.indexOf('HEVC') < 0 && t2.length < 40) { pick = els2[j]; break; }
+                }
+                if (!pick) for (var k=0;k<els2.length;k++) {
+                  var t3 = (els2[k].innerText || '').trim();
+                  if (t3.indexOf('480p') >= 0 && t3.length < 40) { pick = els2[k]; break; }
+                }
+                if (pick) pick.click();
+              }, 800);
+            }, 2500);
+          }
         })();
       '''.replaceAll('STARTATVALUE', '${widget.startAt}')),
     ))
