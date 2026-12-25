@@ -10,7 +10,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 const _apiKey = '15d2ea6d0dc1d476efbca3eba2b9bbfb';
 const _base = 'https://api.themoviedb.org/3';
 const _img = 'https://image.tmdb.org/t/p/w342';
-const _backdrop = 'https://image.tmdb.org/t/p/w1280';
+const _backdrop = 'https://image.tmdb.org/t/p/w780';
 const _red = Color(0xFFF00012);
 const _bg = Color(0xFF050505);
 
@@ -101,7 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _sliderTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _sliderTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!_pageController.hasClients) return;
       final current = _pageController.page?.round() ?? _sliderIndex;
       _sliderIndex = (current + 1) % 5;
@@ -122,8 +122,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _fetch('/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc', true),
       _fetch('/tv/top_rated', true),
       _fetch('/discover/tv?with_genres=16&sort_by=vote_average.desc&vote_count.gte=200', true),
+      _fetch('/discover/tv?with_original_language=ko&with_genres=18&sort_by=vote_average.desc&vote_count.gte=100', true),
     ]);
-    const names = ['Trending Now', 'Trending Series', 'Recently Added', 'Popular Movies', 'Top Rated Movies', 'Action & Thriller', 'Pakistani Dramas', 'Cartoon', 'Top Rated Series', 'Top Cartoon'];
+    const names = ['Trending Now', 'Trending Series', 'Recently Added', 'Popular Movies', 'Top Rated Movies', 'Action & Thriller', 'Pakistani Dramas', 'Cartoon', 'Top Rated Series', 'Top Cartoon', 'Korean Drama'];
     return [for (var i = 0; i < names.length; i++) if (data[i].isNotEmpty) (names[i], data[i])];
   }
   void _open(String label) {
@@ -139,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final time = '${now.hourOfPeriod == 0 ? 12 : now.hourOfPeriod}:${now.minute.toString().padLeft(2, '0')} ${now.period == DayPeriod.am ? 'AM' : 'PM'}';
     final nav = <(IconData, String)>[
       (Icons.home, 'Home'), (Icons.movie, 'Movies'),
-      (Icons.tv, 'Series'), (Icons.child_care, 'Cartoon'),
+      (Icons.tv, 'Series'), (Icons.child_care, 'Cartoon'), (Icons.favorite_border, 'Korean Drama'),
       (Icons.favorite, 'Favorites'), (Icons.history, 'Watch History'),
       (Icons.settings, 'Settings'), (Icons.info, 'About'),
     ];
@@ -227,7 +228,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Container(
                           decoration: BoxDecoration(borderRadius: BorderRadius.circular(22),
                             border: Border.all(color: const Color(0x66F00012)),
-                            boxShadow: const [BoxShadow(color: Color(0x33F00012), blurRadius: 28)]),
+                            boxShadow: const [BoxShadow(color: Color(0x33F00012), blurRadius: 10)]),
                           clipBehavior: Clip.antiAlias,
                           child: Stack(fit: StackFit.expand, children: [
                             if (hero.backdrop != null) CachedNetworkImage(imageUrl: hero.backdrop!, fit: BoxFit.cover),
@@ -276,7 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       _selected == 'Home' ||
                       (_selected == 'Movies' && (r.$1.contains('Movies') || r.$1 == 'Action & Thriller' || r.$1 == 'Trending Now')) ||
                       (_selected == 'Series' && (r.$1.contains('Series') || r.$1 == 'Pakistani Dramas')) ||
-                      (_selected == 'Cartoon' && r.$1.contains('Cartoon'))))
+                      (_selected == 'Cartoon' && r.$1.contains('Cartoon')) || (_selected == 'Korean Drama' && r.$1 == 'Korean Drama')))
                       _Row(title: r.$1, items: r.$2),
                   ]);
                 },
@@ -453,11 +454,11 @@ class _CardState extends State<_Card> {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: _focused ? Colors.white : Colors.transparent, width: 5),
-                    boxShadow: _focused ? const [BoxShadow(color: _red, blurRadius: 24, spreadRadius: 2)] : null,
+                    boxShadow: _focused ? const [BoxShadow(color: _red, blurRadius: 8, spreadRadius: 1)] : null,
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(9),
-                    child: CachedNetworkImage(imageUrl: t.backdrop ?? t.poster ?? '', fit: BoxFit.cover, width: MediaQuery.sizeOf(context).width < 1100 ? 150 : 260, height: MediaQuery.sizeOf(context).width < 1100 ? 95 : 160),
+                    child: CachedNetworkImage(imageUrl: t.backdrop ?? t.poster ?? '', fit: BoxFit.cover, memCacheWidth: 520, width: MediaQuery.sizeOf(context).width < 1100 ? 150 : 260, height: MediaQuery.sizeOf(context).width < 1100 ? 95 : 160),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -899,7 +900,7 @@ class _FocusButtonState extends State<_FocusButton> {
                 color: widget.filled ? _red : Colors.white10,
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: _focused ? Colors.white : Colors.white24, width: _focused ? 4 : 1),
-                boxShadow: _focused ? const [BoxShadow(color: _red, blurRadius: 22, spreadRadius: 2)] : null,
+                boxShadow: _focused ? const [BoxShadow(color: _red, blurRadius: 8, spreadRadius: 1)] : null,
               ),
               child: Text(widget.label,
                   style: TextStyle(fontSize: 20, fontWeight: _focused ? FontWeight.w800 : FontWeight.w600, color: Colors.white)),
@@ -1264,7 +1265,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const Text('Movies and series in HD, with Hindi dubbed audio. Watch on Android TV and Google TV with your remote.',
                 style: TextStyle(fontSize: 20, color: Colors.white70, height: 1.5)),
             const SizedBox(height: 24),
-            const Text('Version  v1.0.7', style: TextStyle(fontSize: 22)),
+            const Text('Version  v1.0.0', style: TextStyle(fontSize: 22)),
             const SizedBox(height: 36),
           ]),
         )),
@@ -1291,7 +1292,7 @@ class AboutScreen extends StatelessWidget {
         const SizedBox(width: 18),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('StreamMax TV', style: TextStyle(fontSize: 42, fontWeight: FontWeight.w900)),
-          Text('Version 1.0.7', style: TextStyle(fontSize: 20, color: Colors.white60)),
+          Text('Version 1.0.0', style: TextStyle(fontSize: 20, color: Colors.white60)),
         ]),
       ]),
       const SizedBox(height: 36),
