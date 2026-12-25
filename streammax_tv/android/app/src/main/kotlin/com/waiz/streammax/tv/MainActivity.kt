@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
         if (playerActive && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_0) {
                 menuMode = !menuMode
+                channel?.invokeMethod("menuPos", listOf(menuX, menuY, if (menuMode) 1.0f else 0.0f))
                 return true
             }
             if (menuMode) {
@@ -46,6 +47,7 @@ class MainActivity : FlutterActivity() {
                     KeyEvent.KEYCODE_BACK -> menuMode = false
                     else -> return super.dispatchKeyEvent(event)
                 }
+                channel?.invokeMethod("menuPos", listOf(menuX, menuY, if (menuMode) 1.0f else 0.0f))
                 return true
             }
             val cmd = when (event.keyCode) {
@@ -68,6 +70,7 @@ class MainActivity : FlutterActivity() {
                 val decor = window.decorView
                 val fx = when (cmd) { "caption" -> 0.56f; "language" -> 0.47f; else -> 0.78f }
                 menuX = fx; menuY = 0.92f; menuMode = true
+                channel?.invokeMethod("menuPos", listOf(menuX, menuY, 1.0f))
                 val x = decor.width * fx
                 val y = decor.height * 0.92f
                 val t = SystemClock.uptimeMillis()

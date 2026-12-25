@@ -651,6 +651,9 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
+  double _menuX = 0.56;
+  double _menuY = 0.92;
+  bool _menuMode = false;
   static const _trusted = [
     'vidlink.pro', 'vidsrc.to', 'vidsrc.buzz', 'vidsrc.net', 'play4u.org', 'hdplay4u.tv',
     'cloudnestra.com', 'prorcp.com', 'jwplayer.com', 'jwplatform.com', 'cdn.jsdelivr.net',
@@ -750,6 +753,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _remote.invokeMethod('playerActive', true);
     _remote.setMethodCallHandler((call) async {
       final cmd = call.method;
+      if (cmd == 'menuPos') {
+        final a = (call.arguments as List).cast<num>();
+        if (mounted) setState(() { _menuX = a[0].toDouble(); _menuY = a[1].toDouble(); _menuMode = a[2] > 0; });
+        return;
+      }
       if (cmd == 'caption' || cmd == 'language' || cmd == 'quality') {
         _controller.runJavaScript(r'''
           (function(){
@@ -807,6 +815,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         backgroundColor: Colors.black,
         body: Stack(children: [
             WebViewWidget(controller: _controller),
+            if (_menuMode)
+              Positioned(
+                left: MediaQuery.sizeOf(context).width * _menuX - 18,
+                top: MediaQuery.sizeOf(context).height * _menuY - 18,
+                child: Container(width: 36, height: 36,
+                  decoration: BoxDecoration(shape: BoxShape.circle,
+                    color: _red.withValues(alpha: 0.55),
+                    border: Border.all(color: Colors.white, width: 3))),
+              ),
         ]),
       );
 }
