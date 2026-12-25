@@ -134,6 +134,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final count = (prefs.getInt('tv_launch_count') ?? 0) + 1;
     await prefs.setInt('tv_launch_count', count);
     if (count < 4 || !mounted) return;
+    if (prefs.getBool('tv_name_prompt_shown') == true) return;
+    await prefs.setBool('tv_name_prompt_shown', true);
     final ctrl = TextEditingController();
     await showDialog(
       context: context,
@@ -152,6 +154,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 borderSide: const BorderSide(color: Colors.white, width: 3)))),
         ]),
         actions: [
+          _FocusButton(label: 'Later', filled: false, onPressed: () => Navigator.pop(ctx)),
           _FocusButton(label: 'Save', onPressed: () async {
             final entered = ctrl.text.trim();
             if (entered.isEmpty) return;
