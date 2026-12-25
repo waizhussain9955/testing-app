@@ -985,6 +985,39 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
 
 
+
+class _PosterRow extends StatelessWidget {
+  final TitleItem item; final VoidCallback? onPlay; final VoidCallback? onDelete;
+  const _PosterRow({required this.item, this.onPlay, this.onDelete});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Row(children: [
+      ClipRRect(borderRadius: BorderRadius.circular(12),
+        child: (item.backdrop ?? item.poster) != null
+            ? CachedNetworkImage(imageUrl: item.backdrop ?? item.poster!, width: 220, height: 124, fit: BoxFit.cover)
+            : Container(width: 220, height: 124, color: Colors.white10,
+                child: const Icon(Icons.movie, size: 48, color: Colors.white54))),
+      const SizedBox(width: 20),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        Text('${item.year}  ★ ${item.rating.toStringAsFixed(1)}  ${item.isTv ? 'Series' : 'Movie'}',
+          style: const TextStyle(fontSize: 18, color: Colors.white60)),
+      ])),
+      if (onPlay != null) _FocusButton(label: '▶ Play', onPressed: onPlay!),
+      if (onPlay == null)
+        _FocusButton(label: 'Open', onPressed: () =>
+          Navigator.push(context, MaterialPageRoute(builder: (_) => DetailsScreen(item: item)))),
+      if (onDelete != null) ...[
+        const SizedBox(width: 12),
+        _FocusButton(label: 'Delete', filled: false, onPressed: onDelete!),
+      ],
+    ]),
+  );
+}
+
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
   @override State<HistoryScreen> createState() => _HistoryScreenState();
@@ -1007,38 +1040,30 @@ class _HistoryScreenState extends State<HistoryScreen> {
         const Text('Watch History', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900)),
         const SizedBox(height: 24),
         if (_list.isEmpty) const Text('Abhi koi movie nahi dekhi bhai', style: TextStyle(fontSize: 22, color: Colors.white70)),
-        Expanded(child: GridView.builder(
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 4, childAspectRatio: 1.25, crossAxisSpacing: 16, mainAxisSpacing: 16),
-          itemCount: _list.length,
-          itemBuilder: (context, i) {
-            final item = TitleItem.decode(_list[i]) ??
-                TitleItem.manual(id: 0, name: _list[i], isTv: false);
-            return Column(children: [
-              Expanded(child: _Card(item: item, autofocus: i == 0)),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                _FocusButton(label: '▶ Play', onPressed: () async {
-                  final prefs = await SharedPreferences.getInstance();
-                  final v = prefs.getString('resume_${item.id}')?.split(':') ?? [];
-                  final season = v.isNotEmpty ? int.tryParse(v[0]) ?? 1 : 1;
-                  final episode = v.length > 1 ? int.tryParse(v[1]) ?? 1 : 1;
-                  final startAt = v.length > 2 ? int.tryParse(v[2]) ?? 0 : 0;
-                  final url = item.isTv
-                      ? 'https://vidlink.pro/tv/${item.id}/$season/$episode?primaryColor=e50914&autoplay=true'
-                      : 'https://vidlink.pro/movie/${item.id}?primaryColor=e50914&autoplay=true';
-                  if (context.mounted) {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
-                      url: url, title: item.name, resumeKey: 'resume_${item.id}',
-                      season: season, episode: episode, startAt: startAt)));
-                  }
-                }),
-                const SizedBox(width: 10),
-                _FocusButton(label: 'Delete', filled: false,
-                  onPressed: () { setState(() => _list.removeAt(i)); _save(); }),
-              ]),
-            ]);
-          },
-        )),
+        Expanded(child: ListView(children: [
+          for (var i = 0; i < _list.length; i++)
+            _PosterRow(
+              item: TitleItem.decode(_list[i]) ?? TitleItem.manual(id: 0, name: _list[i], isTv: false),
+              onPlay: () async {
+                final item = TitleItem.decode(_list[i]);
+                if (item == null || item.id == 0) return;
+                final prefs = await SharedPreferences.getInstance();
+                final v = prefs.getString('resume_${item.id}')?.split(':') ?? [];
+                final season = v.isNotEmpty ? int.tryParse(v[0]) ?? 1 : 1;
+                final episode = v.length > 1 ? int.tryParse(v[1]) ?? 1 : 1;
+                final startAt = v.length > 2 ? int.tryParse(v[2]) ?? 0 : 0;
+                final url = item.isTv
+                    ? 'https://vidlink.pro/tv/${item.id}/$season/$episode?primaryColor=e50914&autoplay=true'
+                    : 'https://vidlink.pro/movie/${item.id}?primaryColor=e50914&autoplay=true';
+                if (context.mounted) {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
+                    url: url, title: item.name, resumeKey: 'resume_${item.id}',
+                    season: season, episode: episode, startAt: startAt)));
+                }
+              },
+              onDelete: () { setState(() => _list.removeAt(i)); _save(); },
+            ),
+        ])),
         if (_list.isNotEmpty) _FocusButton(label: 'Clear All', onPressed: () { setState(() => _list = []); _save(); }),
       ]))),
   );
