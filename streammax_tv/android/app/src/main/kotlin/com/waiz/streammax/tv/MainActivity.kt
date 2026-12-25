@@ -1,6 +1,13 @@
 package com.waiz.streammax.tv
 
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Environment
+import androidx.core.content.FileProvider
+import java.io.File
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -30,7 +37,37 @@ class MainActivity : FlutterActivity() {
             } else if (call.method == "openUpdate") {
                 val url = call.arguments as? String ?: ""
                 var ok = false
-                try { if (url.isNotEmpty()) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); ok = true } } catch (e: Exception) { ok = false }
+                try {
+                    if (url.startsWith("https://")) {
+                        val file = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "StreamMaxTV.apk")
+                        if (file.exists()) file.delete()
+                        val req = DownloadManager.Request(Uri.parse(url))
+                            .setTitle("StreamMax TV update")
+                            .setDescription("Downloading update")
+                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            .setDestinationUri(Uri.fromFile(file))
+                            .setMimeType("application/vnd.android.package-archive")
+                        val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                        val id = dm.enqueue(req)
+                        val receiver = object : BroadcastReceiver() {
+                            override fun onReceive(c: Context, i: Intent) {
+                                if (i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return
+                                try { unregisterReceiver(this) } catch (e: Exception) {}
+                                try {
+                                    val uri = FileProvider.getUriForFile(this@MainActivity, packageName + ".fileprovider", file)
+                                    val install = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, "application/vnd.android.package-archive")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    startActivity(install)
+                                } catch (e: Exception) {}
+                            }
+                        }
+                        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED)
+                        else registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+                        ok = true
+                    }
+                } catch (e: Exception) { ok = false }
                 result.success(ok)
             } else result.notImplemented()
         }

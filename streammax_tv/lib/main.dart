@@ -198,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
           actions: [
             _FocusButton(label: 'Later', filled: false, autofocus: true,
               onPressed: () => Navigator.pop(ctx)),
-            _FocusButton(label: 'Update', onPressed: () async { Navigator.pop(ctx); final url = (j['apk_url'] ?? '').toString(); if (url.isNotEmpty) { try { final ok = await const MethodChannel('streammax_tv/remote').invokeMethod<bool>('openUpdate', url); if (ok != true && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } } }),
+            _FocusButton(label: 'Update', onPressed: () async { Navigator.pop(ctx); final url = (j['apk_url'] ?? '').toString(); if (url.isNotEmpty) { try { final ok = await const MethodChannel('streammax_tv/remote').invokeMethod<bool>('openUpdate', url); if (ok == true && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Downloading update. Install will open when done.'))); else if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } } }),
           ],
         ),
       );
