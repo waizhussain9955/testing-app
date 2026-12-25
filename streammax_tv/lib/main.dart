@@ -1016,8 +1016,26 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 TitleItem.manual(id: 0, name: _list[i], isTv: false);
             return Column(children: [
               Expanded(child: _Card(item: item, autofocus: i == 0)),
-              _FocusButton(label: 'Delete', filled: false,
-                onPressed: () { setState(() => _list.removeAt(i)); _save(); }),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                _FocusButton(label: '▶ Play', onPressed: () async {
+                  final prefs = await SharedPreferences.getInstance();
+                  final v = prefs.getString('resume_${item.id}')?.split(':') ?? [];
+                  final season = v.isNotEmpty ? int.tryParse(v[0]) ?? 1 : 1;
+                  final episode = v.length > 1 ? int.tryParse(v[1]) ?? 1 : 1;
+                  final startAt = v.length > 2 ? int.tryParse(v[2]) ?? 0 : 0;
+                  final url = item.isTv
+                      ? 'https://vidlink.pro/tv/${item.id}/$season/$episode?primaryColor=e50914&autoplay=true'
+                      : 'https://vidlink.pro/movie/${item.id}?primaryColor=e50914&autoplay=true';
+                  if (context.mounted) {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
+                      url: url, title: item.name, resumeKey: 'resume_${item.id}',
+                      season: season, episode: episode, startAt: startAt)));
+                  }
+                }),
+                const SizedBox(width: 10),
+                _FocusButton(label: 'Delete', filled: false,
+                  onPressed: () { setState(() => _list.removeAt(i)); _save(); }),
+              ]),
             ]);
           },
         )),
