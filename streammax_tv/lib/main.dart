@@ -1034,7 +1034,7 @@ class _MyListScreenState extends State<MyListScreen> {
             const SizedBox(height: 24),
             Expanded(child: _items.isEmpty
                 ? const Text('Abhi list khali hai. Movie khol kar My List mein add karo.', style: TextStyle(fontSize: 20, color: Colors.white60))
-                : ListView(children: [for (final t in _items) ListTile(title: Text(t.name, style: const TextStyle(fontSize: 22)))])),
+                : ListView(children: [for (final t in _items) _PosterRow(item: t)])),
           ]),
         )),
       );
