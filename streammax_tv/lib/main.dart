@@ -123,8 +123,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _checkUpdate();
-    _namePrompt();
+    _startupDialogs();
     _sliderTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!_pageController.hasClients) return;
       final current = _pageController.page?.round() ?? _sliderIndex;
@@ -134,6 +133,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
   @override
   void dispose() { _sliderTimer?.cancel(); _pageController.dispose(); super.dispose(); }
+  Future<void> _startupDialogs() async { await _namePrompt(); if (mounted) await _checkUpdate(); }
   Future<void> _namePrompt() async {
     final prefs = await SharedPreferences.getInstance();
     final name = prefs.getString('tv_user_name') ?? '';
@@ -177,13 +177,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _checkUpdate() async {
     try {
       final r = await http.get(Uri.parse(
-        'https://raw.githubusercontent.com/waizhussain9955/testing-app/main/tv_version.json'))
+        'https://raw.githubusercontent.com/waizhussain9955/movie-app/main/tv_version.json'))
         .timeout(const Duration(seconds: 10));
       if (r.statusCode != 200 || !mounted) return;
       final j = json.decode(r.body) as Map<String, dynamic>;
       final code = (j['version_code'] as num?)?.toInt() ?? 1;
-      if (code <= 1) return;
-      showDialog(
+      const currentCode = 1;
+      if (code <= currentCode) return;
+      await showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: const Color(0xFF14161C),
@@ -192,7 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
           actions: [
             _FocusButton(label: 'Later', filled: false, autofocus: true,
               onPressed: () => Navigator.pop(ctx)),
-            _FocusButton(label: 'Update', onPressed: () => Navigator.pop(ctx)),
+            _FocusButton(label: 'Update', onPressed: () async { Navigator.pop(ctx); final url = (j['apk_url'] ?? '').toString(); if (url.isNotEmpty) { try { await const MethodChannel('streammax_tv/remote').invokeMethod('openUpdate', url); } catch (_) {} } }),
           ],
         ),
       );
@@ -308,6 +309,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               return KeyEventResult.handled;
                             }
                             if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                              if (_sliderIndex == 0) { node.focusInDirection(TraversalDirection.left); return KeyEventResult.handled; }
                               final n = (_sliderIndex - 1 + heroes.length) % heroes.length;
                               _pageController.animateToPage(n, duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
                               return KeyEventResult.handled;
@@ -595,7 +597,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     try {
       final path = t.isTv ? '/tv/${t.id}?append_to_response=external_ids,credits,similar' : '/movie/${t.id}?append_to_response=credits,similar';
       final r = await http.get(Uri.parse('$_base$path&api_key=$_apiKey')).timeout(const Duration(seconds: 12));
-      if (r.statusCode != 200) return;
+      if (r.statusCode != 200 || !mounted || token != _searchToken) return;
       final d = json.decode(r.body) as Map<String, dynamic>;
       if (!mounted) return;
       _loadEpisodes();
@@ -1033,6 +1035,8 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   List<TitleItem> _results = [];
   List<String> _history = [];
+  Timer? _debounce;
+  int _searchToken = 0;
   @override void initState() { super.initState(); _loadHistory(); }
   Future<void> _loadHistory() async {
     final prefs = await SharedPreferences.getInstance();
@@ -1050,11 +1054,11 @@ class _SearchScreenState extends State<SearchScreen> {
     await prefs.remove('tv_search_history');
     _loadHistory();
   }
-  Future<void> _search(String q) async {
+  @override void dispose() { _debounce?.cancel(); super.dispose(); }
+  Future<void> _search(String q, {bool record = true}) async {
     if (q.trim().isEmpty) return;
-    saveHistory('tv_search_history', q.trim());
-    logTv('search', {'query': q.trim()});
-    _loadHistory();
+    final token = ++_searchToken;
+    if (record) { saveHistory('tv_search_history', q.trim()); logTv('search', {'query': q.trim()}); _loadHistory(); }
     try {
       final r = await http.get(Uri.parse('$_base/search/multi?api_key=$_apiKey&query=${Uri.encodeComponent(q)}&include_adult=false'))
           .timeout(const Duration(seconds: 12));
@@ -1086,7 +1090,7 @@ class _SearchScreenState extends State<SearchScreen> {
               style: const TextStyle(fontSize: 24),
               decoration: InputDecoration(hintText: 'Search movies and series…', filled: true, fillColor: Colors.white10, prefixIcon: const Icon(Icons.search, color: Colors.white70), border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Colors.white, width: 3))),
               onSubmitted: _search,
-              onChanged: (v) { if (v.trim().length >= 2) _search(v); },
+              onChanged: (v) { _debounce?.cancel(); if (v.trim().length >= 2) _debounce = Timer(const Duration(milliseconds: 600), () => _search(v, record: false)); },
               ),
             ),
             if (_history.isNotEmpty) ...[
@@ -1398,8 +1402,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
 }
 
-class AboutScreen extends StatelessWidget {
+class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
+  @override State<AboutScreen> createState() => _AboutScreenState();
+}
+class _AboutScreenState extends State<AboutScreen> {
+  final _scroll = ScrollController();
+  @override void dispose() { _scroll.dispose(); super.dispose(); }
   Widget _section(String title, String body) => Padding(
     padding: const EdgeInsets.only(bottom: 28),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1410,7 +1419,7 @@ class AboutScreen extends StatelessWidget {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(child: Padding(padding: const EdgeInsets.all(56), child: ListView(children: [
+    body: SafeArea(child: Padding(padding: const EdgeInsets.all(56), child: Focus(autofocus: true, onKeyEvent: (node, event) { if (event is KeyDownEvent && (event.logicalKey == LogicalKeyboardKey.arrowDown || event.logicalKey == LogicalKeyboardKey.arrowUp)) { final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 260.0 : -260.0; _scroll.animateTo((_scroll.offset + d).clamp(0.0, _scroll.position.maxScrollExtent), duration: const Duration(milliseconds: 300), curve: Curves.easeOut); return KeyEventResult.handled; } return KeyEventResult.ignored; }, child: ListView(controller: _scroll, children: [
       Row(children: [
         Container(width: 72, height: 72, padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
@@ -1427,6 +1436,6 @@ class AboutScreen extends StatelessWidget {
       _section('Terms & Conditions', 'StreamMax TV is for personal entertainment only. Content shown in the app comes from third-party servers, and StreamMax does not own that content. An internet connection is required, and quality depends on your internet and TV. Misuse of the app is not allowed. Features may change or be removed at any time.'),
       _section('Privacy Policy', 'Your Favorites, Watch History and resume position are saved only on your TV. We do not collect or sell your personal data. Third-party services are used for search and movie data.'),
       _section('Contact', 'If something does not work, reopen the app and check your internet connection. The StreamMax team keeps improving the app for you.'),
-    ]))),
+    ])))),
   );
 }

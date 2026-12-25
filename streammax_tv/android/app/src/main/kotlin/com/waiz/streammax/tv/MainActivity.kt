@@ -1,5 +1,7 @@
 package com.waiz.streammax.tv
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -23,6 +25,11 @@ class MainActivity : FlutterActivity() {
                 result.success("${Build.MANUFACTURER} ${Build.MODEL}")
             } else if (call.method == "playerActive") {
                 playerActive = call.arguments as? Boolean ?: false
+                menuMode = false
+                result.success(true)
+            } else if (call.method == "openUpdate") {
+                val url = call.arguments as? String ?: ""
+                if (url.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 result.success(true)
             } else result.notImplemented()
         }
