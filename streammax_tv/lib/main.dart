@@ -1030,6 +1030,7 @@ class _SearchScreenState extends State<SearchScreen> {
               style: const TextStyle(fontSize: 24),
               decoration: InputDecoration(hintText: 'Search movies and series…', filled: true, fillColor: Colors.white10, prefixIcon: const Icon(Icons.search, color: Colors.white70), border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Colors.white, width: 3))),
               onSubmitted: _search,
+              onChanged: (v) { if (v.trim().length >= 2) _search(v); },
             ),
             if (_history.isNotEmpty) ...[
               const SizedBox(height: 20),
@@ -1050,12 +1051,7 @@ class _SearchScreenState extends State<SearchScreen> {
             const SizedBox(height: 24),
             Expanded(child: _results.isEmpty
                 ? const Text('Type a name and press Enter. Results will appear here.', style: TextStyle(fontSize: 20, color: Colors.white60))
-                : GridView.builder(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 6, childAspectRatio: 0.58, crossAxisSpacing: 16, mainAxisSpacing: 16),
-                    itemCount: _results.length,
-                    itemBuilder: (context, i) => _Card(item: _results[i], autofocus: i == 0),
-                  )),
+                : ListView(children: [for (final t in _results) _PosterRow(item: t)])),
           ]),
         )),
       );
