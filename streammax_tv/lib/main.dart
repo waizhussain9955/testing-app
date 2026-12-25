@@ -1173,7 +1173,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ...items.take(10).map((e) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Row(children: [
-                  Expanded(child: Text(e, style: const TextStyle(fontSize: 20, color: Colors.white70))),
+                  Expanded(child: Text(TitleItem.decode(e)?.name ?? e, style: const TextStyle(fontSize: 20, color: Colors.white70))),
                   _FocusButton(label: '✕ Delete', filled: false, onPressed: () => _deleteOne(key, e)),
                 ]),
               )),
@@ -1198,8 +1198,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 style: TextStyle(fontSize: 20, color: Colors.white70, height: 1.5)),
             const SizedBox(height: 24),
             const Text('Version  v1.0.7', style: TextStyle(fontSize: 22)),
-            const SizedBox(height: 36),
-            _historySection('Watch History', _watch, 'tv_watch_history'),
             const SizedBox(height: 36),
             _historySection('Search History', _search, 'tv_search_history'),
           ]),
