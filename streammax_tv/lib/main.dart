@@ -101,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _checkUpdate();
     _sliderTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!_pageController.hasClients) return;
       final current = _pageController.page?.round() ?? _sliderIndex;
@@ -110,6 +111,30 @@ class _HomeScreenState extends State<HomeScreen> {
   }
   @override
   void dispose() { _sliderTimer?.cancel(); _pageController.dispose(); super.dispose(); }
+  Future<void> _checkUpdate() async {
+    try {
+      final r = await http.get(Uri.parse(
+        'https://raw.githubusercontent.com/waizhussain9955/testing-app/main/tv_version.json'))
+        .timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200 || !mounted) return;
+      final j = json.decode(r.body) as Map<String, dynamic>;
+      final code = (j['version_code'] as num?)?.toInt() ?? 1;
+      if (code <= 1) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF14161C),
+          title: Text(j['update_title'] ?? 'New update available'),
+          content: Text('Version ${j['version_name']}\n${j['changelog'] ?? ''}'),
+          actions: [
+            _FocusButton(label: 'Later', filled: false, autofocus: true,
+              onPressed: () => Navigator.pop(ctx)),
+            _FocusButton(label: 'Update', onPressed: () => Navigator.pop(ctx)),
+          ],
+        ),
+      );
+    } catch (_) {}
+  }
   Future<List<(String, List<TitleItem>)>> _load() async {
     final data = await Future.wait([
       _fetch('/trending/movie/week', false),
