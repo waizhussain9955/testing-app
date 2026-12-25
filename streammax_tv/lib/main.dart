@@ -31,7 +31,6 @@ Future<void> main() async {
       await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: savedName);
     }
   } catch (_) {}
-  WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(const StreamMaxTvApp());
@@ -957,12 +956,6 @@ class _FocusButtonState extends State<_FocusButton> {
       );
 }
 
-class _HeaderButton extends StatelessWidget {
-  final String label; final VoidCallback onPressed;
-  const _HeaderButton({required this.label, required this.onPressed});
-  @override
-  Widget build(BuildContext context) => _FocusButton(label: label, onPressed: onPressed, filled: false);
-}
 
 Future<bool> toggleMyList(TitleItem t) async {
   final prefs = await SharedPreferences.getInstance();
@@ -1252,16 +1245,12 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  List<String> _watch = [];
-  List<String> _search = [];
   final _nameCtrl = TextEditingController();
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _watch = prefs.getStringList('tv_watch_history') ?? [];
-      _search = prefs.getStringList('tv_search_history') ?? [];
       _nameCtrl.text = prefs.getString('tv_user_name') ?? '';
     });
   }
