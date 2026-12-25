@@ -969,6 +969,25 @@ class _MyListScreenState extends State<MyListScreen> {
           return TitleItem.manual(id: parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
             name: parts.length > 2 ? parts[2] : e, isTv: parts[0] == 'tv');
         }).toList());
+    // Purani entries jin ka poster save nahi tha, un ka poster la kar lagao
+    var changed = false;
+    for (var i = 0; i < _items.length; i++) {
+      final t = _items[i];
+      if (t.poster != null || t.id == 0) continue;
+      try {
+        final r = await http.get(Uri.parse('$_base/${t.isTv ? 'tv' : 'movie'}/${t.id}?api_key=$_apiKey'))
+            .timeout(const Duration(seconds: 10));
+        if (r.statusCode != 200) continue;
+        final j = json.decode(r.body) as Map<String, dynamic>;
+        _items[i] = TitleItem.fromJson(j, t.isTv);
+        changed = true;
+      } catch (_) {}
+    }
+    if (changed && mounted) {
+      setState(() {});
+      final prefs2 = await SharedPreferences.getInstance();
+      await prefs2.setStringList('tv_my_list', _items.map((e) => e.encode()).toList());
+    }
   }
   @override
   Widget build(BuildContext context) => Scaffold(
