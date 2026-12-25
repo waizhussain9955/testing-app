@@ -129,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _startupDialogs();
     _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
     _sliderTimer = Timer.periodic(const Duration(seconds: 6), (_) {
-      if (!_pageController.hasClients) return;
+      if (!_pageController.hasClients || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
       final current = _pageController.page?.round() ?? _sliderIndex;
       if (_heroCount <= 1) return;
       _sliderIndex = (current + 1) % _heroCount;
@@ -152,7 +152,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => PopScope(canPop: false, child: AlertDialog(
         backgroundColor: const Color(0xFF14161C),
         title: const Text('Welcome to StreamMax TV'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -176,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen> {
             if (ctx.mounted) Navigator.pop(ctx);
           }),
         ],
-      ),
+      )),
     );
   }
   Future<void> _checkUpdate() async {
@@ -198,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
           actions: [
             _FocusButton(label: 'Later', filled: false, autofocus: true,
               onPressed: () => Navigator.pop(ctx)),
-            _FocusButton(label: 'Update', onPressed: () async { Navigator.pop(ctx); final url = (j['apk_url'] ?? '').toString(); if (url.isNotEmpty) { try { final ok = await const MethodChannel('streammax_tv/remote').invokeMethod<bool>('openUpdate', url); if (ok == true && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Downloading update. Install will open when done.'))); else if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } } }),
+            _FocusButton(label: 'Update', onPressed: () async { Navigator.pop(ctx); final url = (j['apk_url'] ?? '').toString(); if (url.isEmpty) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update link is missing'))); } else { try { final ok = await const MethodChannel('streammax_tv/remote').invokeMethod<bool>('openUpdate', url); if (ok == true && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Downloading update. Install will open when done.'))); else if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } } }),
           ],
         ),
       );
@@ -1069,7 +1069,8 @@ class _SearchScreenState extends State<SearchScreen> {
     try {
       final r = await http.get(Uri.parse('$_base/search/multi?api_key=$_apiKey&query=${Uri.encodeComponent(q)}&include_adult=false'))
           .timeout(const Duration(seconds: 12));
-      if (r.statusCode != 200 || !mounted || token != _searchToken) return;
+      if (!mounted || token != _searchToken) return;
+      if (r.statusCode != 200) { setState(() => _results = []); return; }
       final results = (json.decode(r.body)['results'] as List?) ?? [];
       if (!mounted || token != _searchToken) return;
       setState(() => _results = results
@@ -1312,6 +1313,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _nameCtrl = TextEditingController();
+  @override void dispose() { _nameCtrl.dispose(); super.dispose(); }
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {

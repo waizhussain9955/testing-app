@@ -23,6 +23,7 @@ class MainActivity : FlutterActivity() {
     private var menuMode = false
     private var menuX = 0.56f
     private var menuY = 0.92f
+    private var updateDownloading = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -38,7 +39,8 @@ class MainActivity : FlutterActivity() {
                 val url = call.arguments as? String ?: ""
                 var ok = false
                 try {
-                    if (url.startsWith("https://")) {
+                    if (url.startsWith("https://") && !updateDownloading) {
+                        updateDownloading = true
                         val file = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "StreamMaxTV.apk")
                         if (file.exists()) file.delete()
                         val req = DownloadManager.Request(Uri.parse(url))
@@ -56,7 +58,8 @@ class MainActivity : FlutterActivity() {
                                 val q = dm.query(DownloadManager.Query().setFilterById(id))
                                 val success = q != null && q.moveToFirst() && q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
                                 q?.close()
-                                if (!success || !file.exists()) return
+                                updateDownloading = false
+                                if (!success || !file.exists()) { android.widget.Toast.makeText(this@MainActivity, "Update download failed", android.widget.Toast.LENGTH_LONG).show(); return }
                                 try {
                                     val uri = FileProvider.getUriForFile(this@MainActivity, packageName + ".fileprovider", file)
                                     val install = Intent(Intent.ACTION_VIEW).apply {
@@ -75,7 +78,7 @@ class MainActivity : FlutterActivity() {
                         }
                         ok = true
                     }
-                } catch (e: Exception) { ok = false }
+                } catch (e: Exception) { ok = false; updateDownloading = false }
                 result.success(ok)
             } else result.notImplemented()
         }
