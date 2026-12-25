@@ -40,6 +40,16 @@ class MainActivity : FlutterActivity() {
                 KeyEvent.KEYCODE_3 -> "quality"
                 else -> null
             }
+            if (cmd == "caption" || cmd == "language" || cmd == "quality") {
+                val decor = window.decorView
+                val fx = when (cmd) { "caption" -> 0.56f; "language" -> 0.47f; else -> 0.78f }
+                val x = decor.width * fx
+                val y = decor.height * 0.92f
+                val t = SystemClock.uptimeMillis()
+                decor.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0))
+                decor.dispatchTouchEvent(MotionEvent.obtain(t, t + 80, MotionEvent.ACTION_UP, x, y, 0))
+                return true
+            }
             if (cmd != null && cmd != "toggle" && cmd != "pause" && cmd != "play") {
                 channel?.invokeMethod(cmd, null)
                 return true
