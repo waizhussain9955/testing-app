@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -14,7 +16,12 @@ const _backdrop = 'https://image.tmdb.org/t/p/w780';
 const _red = Color(0xFFF00012);
 const _bg = Color(0xFF050505);
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+    await FirebaseAnalytics.instance.logAppOpen();
+  } catch (_) {}
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -587,6 +594,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
   void _play(int i, {bool resume = false}) {
     final t = widget.item;
+    FirebaseAnalytics.instance.logEvent(name: 'play_title', parameters: {
+      'title': t.name, 'type': t.isTv ? 'series' : 'movie',
+      'season': _season, 'episode': _episode,
+    }).catchError((_) {});
     saveHistory('tv_watch_history', t.encode());
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
       url: _servers[i].$2, title: t.name,
