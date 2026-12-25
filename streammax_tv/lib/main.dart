@@ -138,7 +138,26 @@ class _HomeScreenState extends State<HomeScreen> {
       (Icons.favorite, 'Favorites', const Color(0xFFB45309)),
       (Icons.history, 'Watch History', const Color(0xFF15803D)),
     ];
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final exit = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: const Color(0xFF14161C),
+            title: const Text('Exit StreamMax TV?'),
+            content: const Text('Do you want to close the app?'),
+            actions: [
+              _FocusButton(label: 'Cancel', filled: false, autofocus: true,
+                onPressed: () => Navigator.pop(ctx, false)),
+              _FocusButton(label: 'Exit', onPressed: () => Navigator.pop(ctx, true)),
+            ],
+          ),
+        );
+        if (exit == true) SystemNavigator.pop();
+      },
+      child: Scaffold(
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(28, 14, 28, 14),
@@ -253,6 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ])),
           ]),
         ),
+      ),
       ),
     );
   }
