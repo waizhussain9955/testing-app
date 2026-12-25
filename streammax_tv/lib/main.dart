@@ -51,6 +51,19 @@ class TitleItem {
         overview = (j['overview'] ?? '') as String,
         year = ((j['release_date'] ?? j['first_air_date'] ?? '') as String).split('-').first,
         rating = (j['vote_average'] as num?)?.toDouble() ?? 0;
+  TitleItem.manual({required this.id, required this.name, this.poster, this.backdrop,
+    this.overview = '', this.year = '', this.rating = 0, required this.isTv});
+  String encode() => json.encode({'id': id, 'name': name, 'poster': poster,
+    'backdrop': backdrop, 'overview': overview, 'year': year, 'rating': rating, 'isTv': isTv});
+  static TitleItem? decode(String e) {
+    try {
+      final j = json.decode(e) as Map<String, dynamic>;
+      return TitleItem.manual(id: j['id'] ?? 0, name: j['name'] ?? '',
+        poster: j['poster'], backdrop: j['backdrop'], overview: j['overview'] ?? '',
+        year: j['year'] ?? '', rating: (j['rating'] as num?)?.toDouble() ?? 0,
+        isTv: j['isTv'] == true);
+    } catch (_) { return null; }
+  }
 }
 
 Future<List<TitleItem>> _fetch(String path, bool isTv) async {
@@ -515,7 +528,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
   void _play(int i, {bool resume = false}) {
     final t = widget.item;
-    saveHistory('tv_watch_history', t.isTv ? '${t.name} S$_season E$_episode' : t.name);
+    saveHistory('tv_watch_history', t.encode());
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
       url: _servers[i].$2, title: t.name,
       resumeKey: 'resume_${t.id}', season: _season, episode: _episode,
@@ -834,9 +847,9 @@ Future<bool> toggleMyList(TitleItem t) async {
   final prefs = await SharedPreferences.getInstance();
   final list = prefs.getStringList('tv_my_list') ?? [];
   final key = '${t.isTv ? 'tv' : 'movie'}:${t.id}:';
-  final exists = list.any((e) => e.startsWith(key));
-  list.removeWhere((e) => e.startsWith(key));
-  if (!exists) list.add('$key${t.name}');
+  final exists = list.any((e) => e.startsWith(key) || (TitleItem.decode(e)?.id == t.id));
+  list.removeWhere((e) => e.startsWith(key) || (TitleItem.decode(e)?.id == t.id));
+  if (!exists) list.add(t.encode());
   await prefs.setStringList('tv_my_list', list);
   return !exists;
 }
@@ -910,12 +923,11 @@ class _MyListScreenState extends State<MyListScreen> {
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList('tv_my_list') ?? [];
     setState(() => _items = list.map((e) {
+          final decoded = TitleItem.decode(e);
+          if (decoded != null) return decoded;
           final parts = e.split(':');
-          return TitleItem.fromJson({
-            'id': int.tryParse(parts[1]) ?? 0,
-            'title': parts.length > 2 ? parts[2] : '',
-            'poster_path': null,
-          }, parts[0] == 'tv');
+          return TitleItem.manual(id: parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+            name: parts.length > 2 ? parts[2] : e, isTv: parts[0] == 'tv');
         }).toList());
   }
   @override
@@ -923,7 +935,7 @@ class _MyListScreenState extends State<MyListScreen> {
         body: SafeArea(child: Padding(
           padding: const EdgeInsets.all(48),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('My List', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w800)),
+            const Text('Favorites', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w800)),
             const SizedBox(height: 24),
             Expanded(child: _items.isEmpty
                 ? const Text('Abhi list khali hai. Movie khol kar My List mein add karo.', style: TextStyle(fontSize: 20, color: Colors.white60))
@@ -995,12 +1007,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
         const Text('Watch History', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900)),
         const SizedBox(height: 24),
         if (_list.isEmpty) const Text('Abhi koi movie nahi dekhi bhai', style: TextStyle(fontSize: 22, color: Colors.white70)),
-        Expanded(child: ListView(children: [
-          for (final item in _list) Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [
-            Expanded(child: Text(item, style: const TextStyle(fontSize: 22))),
-            _FocusButton(label: 'Delete', filled: false, onPressed: () { setState(() => _list.remove(item)); _save(); }),
-          ])),
-        ])),
+        Expanded(child: GridView.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 4, childAspectRatio: 1.25, crossAxisSpacing: 16, mainAxisSpacing: 16),
+          itemCount: _list.length,
+          itemBuilder: (context, i) {
+            final item = TitleItem.decode(_list[i]) ??
+                TitleItem.manual(id: 0, name: _list[i], isTv: false);
+            return Column(children: [
+              Expanded(child: _Card(item: item, autofocus: i == 0)),
+              _FocusButton(label: 'Delete', filled: false,
+                onPressed: () { setState(() => _list.removeAt(i)); _save(); }),
+            ]);
+          },
+        )),
         if (_list.isNotEmpty) _FocusButton(label: 'Clear All', onPressed: () { setState(() => _list = []); _save(); }),
       ]))),
   );
