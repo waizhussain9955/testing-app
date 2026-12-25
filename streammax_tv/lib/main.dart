@@ -152,7 +152,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const Spacer(),
               _IconBtn(icon: Icons.search, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()))),
               const SizedBox(width: 10),
-              _IconBtn(icon: Icons.notifications, onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koi nayi notification nahi hai bhai')))),
+              _IconBtn(icon: Icons.notifications, onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No new notifications')))),
               Container(width: 1, height: 34, margin: const EdgeInsets.symmetric(horizontal: 16), color: Colors.white24),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 Text(time, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
@@ -171,7 +171,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 builder: (context, snap) {
                   if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator(color: _red));
                   final rows = snap.data ?? [];
-                  if (rows.isEmpty) return const Center(child: Text('Internet nahi hai bhai. Wi-Fi check karke app dobara kholo.', style: TextStyle(fontSize: 24)));
+                  if (rows.isEmpty) return const Center(child: Text('No internet connection. Check your Wi-Fi and reopen the app.', style: TextStyle(fontSize: 24)));
                   final heroes = rows.first.$2.take(5).toList();
                   return ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 36), children: [
                     SizedBox(height: 340, child: PageView.builder(
@@ -626,7 +626,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   final added = await toggleMyList(t);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(added ? 'My List mein add ho gaya ❤' : 'My List se hata diya'),
+                      content: Text(added ? 'Added to Favorites' : 'Removed from Favorites'),
                       duration: const Duration(seconds: 2)));
                   }
                 }),
@@ -953,7 +953,7 @@ class _SearchScreenState extends State<SearchScreen> {
             TextField(
               autofocus: true,
               style: const TextStyle(fontSize: 24),
-              decoration: InputDecoration(hintText: 'Movie ya series ka naam likho…', filled: true, fillColor: Colors.white10, prefixIcon: const Icon(Icons.search, color: Colors.white70), border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Colors.white, width: 3))),
+              decoration: InputDecoration(hintText: 'Search movies and series…', filled: true, fillColor: Colors.white10, prefixIcon: const Icon(Icons.search, color: Colors.white70), border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Colors.white, width: 3))),
               onSubmitted: _search,
             ),
             if (_history.isNotEmpty) ...[
@@ -974,7 +974,7 @@ class _SearchScreenState extends State<SearchScreen> {
             ],
             const SizedBox(height: 24),
             Expanded(child: _results.isEmpty
-                ? const Text('Naam likh kar Enter dabao, results yahan ayenge', style: TextStyle(fontSize: 20, color: Colors.white60))
+                ? const Text('Type a name and press Enter. Results will appear here.', style: TextStyle(fontSize: 20, color: Colors.white60))
                 : GridView.builder(
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 6, childAspectRatio: 0.58, crossAxisSpacing: 16, mainAxisSpacing: 16),
@@ -1033,7 +1033,7 @@ class _MyListScreenState extends State<MyListScreen> {
             const Text('Favorites', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w800)),
             const SizedBox(height: 24),
             Expanded(child: _items.isEmpty
-                ? const Text('Abhi list khali hai. Movie khol kar My List mein add karo.', style: TextStyle(fontSize: 20, color: Colors.white60))
+                ? const Text('Your list is empty. Open a movie and add it to Favorites.', style: TextStyle(fontSize: 20, color: Colors.white60))
                 : ListView(children: [for (final t in _items) _PosterRow(item: t)])),
           ]),
         )),
@@ -1134,7 +1134,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Watch History', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900)),
         const SizedBox(height: 24),
-        if (_list.isEmpty) const Text('Abhi koi movie nahi dekhi bhai', style: TextStyle(fontSize: 22, color: Colors.white70)),
+        if (_list.isEmpty) const Text('You have not watched anything yet.', style: TextStyle(fontSize: 22, color: Colors.white70)),
         Expanded(child: ListView(children: [
           for (var i = 0; i < _list.length; i++)
             _PosterRow(
@@ -1204,7 +1204,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           const SizedBox(height: 12),
           if (items.isEmpty)
-            const Text('Abhi kuch nahi hai.', style: TextStyle(fontSize: 20, color: Colors.white60)),
+            const Text('Nothing here yet.', style: TextStyle(fontSize: 20, color: Colors.white60)),
           ...items.take(10).map((e) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Row(children: [
@@ -1263,11 +1263,11 @@ class AboutScreen extends StatelessWidget {
         ]),
       ]),
       const SizedBox(height: 36),
-      _section('About', 'StreamMax TV par movies, series aur cartoon HD mein dekho, Hindi dubbed audio ke sath. Remote se chalao, favorites save karo, aur jahan chora tha wahin se resume karo.'),
-      _section('Features', 'Movies, Series aur Cartoon sections. Top rated aur trending rows. Search, Favorites aur Watch History poster ke sath. Season aur episode select karke play. Caption, language aur quality player menu se.'),
-      _section('Terms & Conditions', 'StreamMax TV sirf personal entertainment ke liye hai. App mein dikhne wala content third-party servers se ata hai, StreamMax us content ka owner nahi hai. Internet connection zaroori hai aur quality aap ke internet aur TV par depend karti hai. App ko ghalat tareeqe se istemal karna mana hai. Hum kabhi bhi features badal ya band kar sakte hain.'),
-      _section('Privacy Policy', 'Aap ki Favorites, Watch History aur resume position sirf aap ke TV par save hoti hai. Hum aap ka personal data nahi lete aur na bechte hain. Search aur movie data ke liye third-party services istemal hoti hain.'),
-      _section('Contact', 'Koi masla ho to app ko dobara kholo aur internet check karo. StreamMax team aap ke liye app ko behtar banati rahegi.'),
+      _section('About', 'Watch movies, series and cartoons in HD on StreamMax TV, with Hindi dubbed audio. Use your remote, save favorites, and resume from where you left off.'),
+      _section('Features', 'Movies, Series and Cartoon sections. Top rated and trending rows. Search, Favorites and Watch History with posters. Pick a season and episode, then play. Captions, language and quality from the player menu.'),
+      _section('Terms & Conditions', 'StreamMax TV is for personal entertainment only. Content shown in the app comes from third-party servers, and StreamMax does not own that content. An internet connection is required, and quality depends on your internet and TV. Misuse of the app is not allowed. Features may change or be removed at any time.'),
+      _section('Privacy Policy', 'Your Favorites, Watch History and resume position are saved only on your TV. We do not collect or sell your personal data. Third-party services are used for search and movie data.'),
+      _section('Contact', 'If something does not work, reopen the app and check your internet connection. The StreamMax team keeps improving the app for you.'),
     ]))),
   );
 }
