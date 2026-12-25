@@ -268,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Row(children: [
               Container(width: 46, height: 46, padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png', errorBuilder: (_, __, ___) => const Center(child: Text('S', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _red))))),
               const SizedBox(width: 12),
               const Text('STREAMMAX', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 2, color: _red)),
               const Spacer(),
@@ -331,7 +331,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               Row(children: [
                                 Container(width: 38, height: 38, padding: const EdgeInsets.all(4),
                                   decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
-                                  child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+                                  child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png', errorBuilder: (_, __, ___) => const Center(child: Text('S', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _red))))),
                                 const SizedBox(width: 10),
                                 const Text('StreamMax', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
                               ]),
@@ -577,7 +577,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
   String? _imdbId;
   int _season = 1;
   int _episode = 1;
-  int _seasonCount = 1;
+  bool _detailsFailed = false;
+  int _detailsTries = 0;
   int _episodeCount = 1;
   String _genres = '';
   String _runtime = '';
@@ -597,13 +598,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
     try {
       final path = t.isTv ? '/tv/${t.id}?append_to_response=external_ids,credits,similar' : '/movie/${t.id}?append_to_response=credits,similar';
       final r = await http.get(Uri.parse('$_base$path&api_key=$_apiKey')).timeout(const Duration(seconds: 12));
-      if (r.statusCode != 200 || !mounted || token != _searchToken) return;
+      if (r.statusCode != 200 || !mounted) { if(mounted) setState(()=>_detailsFailed=true); return; }
       final d = json.decode(r.body) as Map<String, dynamic>;
       if (!mounted) return;
       _loadEpisodes();
       setState(() {
         _imdbId = t.isTv ? ((d['external_ids'] as Map?)?['imdb_id'] as String?) : (d['imdb_id'] as String?);
-        _seasonCount = (d['number_of_seasons'] as int?) ?? 1;
         _genres = ((d['genres'] as List?) ?? []).map((g) => g['name']).join('  •  ');
         final rt = d['runtime'] as int?;
         _runtime = rt != null && rt > 0 ? '${rt ~/ 60}h ${rt % 60}m' : '';
@@ -615,13 +615,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
         _seasons = [for (final x in seasons) if (((x['season_number'] as int?) ?? 0) > 0)
           ((x['season_number'] as int), (x['episode_count'] as int?) ?? 1)];
         if (_seasons.isNotEmpty) {
-          _seasonCount = _seasons.length;
           _episodeCount = _seasons.firstWhere((x) => x.$1 == _season, orElse: () => _seasons.first).$2;
         }
       });
     } catch (_) {
-      await Future.delayed(const Duration(seconds: 2));
-      if (mounted && _imdbId == null) _loadDetails();
+      if (_detailsTries++ < 2) { await Future.delayed(const Duration(seconds: 2)); if (mounted) _loadDetails(); }
+      else if (mounted) setState(() => _detailsFailed = true);
     }
   }
 
@@ -677,7 +676,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     if (_imdbId != null) {
       list.add(('🇮🇳 HD Hindi', t.isTv ? 'https://play4u.org/series/$_imdbId/s-$s/ep-$e' : 'https://play4u.org/$_imdbId'));
     } else {
-      list.add(('🇮🇳 HD Hindi (loading…)', ''));
+      list.add((_detailsFailed ? '🇮🇳 HD Hindi (not available)' : '🇮🇳 HD Hindi (loading…)', ''));
     }
     return list;
   }
@@ -760,7 +759,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   }
                 }),
                 for (var i = 0; i < _servers.length; i++)
-                  _tvButton('▶ ${_servers[i].$1}', _servers[i].$2.isEmpty ? () {} : () => _play(i),
+                  _tvButton('▶ ${_servers[i].$1}', _servers[i].$2.isEmpty ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('HD Hindi is not available for this title yet'))) : () => _play(i),
                       autofocus: i == 0 && _resumeAt <= 30),
               ]),
               if (_similar.isNotEmpty) _Row(title: 'Similar', items: _similar),
@@ -1166,7 +1165,7 @@ class _MyListScreenState extends State<MyListScreen> {
             const SizedBox(height: 24),
             Expanded(child: _items.isEmpty
                 ? const Text('Your list is empty. Open a movie and add it to Favorites.', style: TextStyle(fontSize: 20, color: Colors.white60))
-                : ListView(children: [for (final t in _items) _PosterRow(item: t)])),
+                : ListView(children: [for (final t in _items) _PosterRow(item: t, onDelete: () async { await toggleMyList(t); if (mounted) setState(() => _items.remove(t)); })])),
           ]),
         )),
       );
@@ -1199,7 +1198,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Container(width: 180, height: 180, padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(32)),
-                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png', errorBuilder: (_, __, ___) => const Center(child: Text('S', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _red))))),
               const SizedBox(height: 24),
               const Text('STREAMMAX', style: TextStyle(fontSize: 52, fontWeight: FontWeight.w900, letterSpacing: 4, color: _red)),
               const SizedBox(height: 8),
@@ -1311,39 +1310,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _nameCtrl.text = prefs.getString('tv_user_name') ?? '';
     });
   }
-  Future<void> _deleteOne(String key, String value) async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList(key) ?? [];
-    list.remove(value);
-    await prefs.setStringList(key, list);
-    _load();
-  }
-  Future<void> _clearAll(String key) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(key);
-    _load();
-  }
-  Widget _historySection(String title, List<String> items, String key) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 20),
-            if (items.isNotEmpty)
-              _FocusButton(label: '🗑 Clear all', filled: false, onPressed: () => _clearAll(key)),
-          ]),
-          const SizedBox(height: 12),
-          if (items.isEmpty)
-            const Text('Nothing here yet.', style: TextStyle(fontSize: 20, color: Colors.white60)),
-          ...items.take(10).map((e) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(children: [
-                  Expanded(child: Text(TitleItem.decode(e)?.name ?? e, style: const TextStyle(fontSize: 20, color: Colors.white70))),
-                  _FocusButton(label: '✕ Delete', filled: false, onPressed: () => _deleteOne(key, e)),
-                ]),
-              )),
-        ],
-      );
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(child: Padding(
@@ -1352,7 +1318,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Row(children: [
               Container(width: 64, height: 64, padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+                child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png', errorBuilder: (_, __, ___) => const Center(child: Text('S', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _red))))),
               const SizedBox(width: 18),
               const Text('Settings', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800)),
             ]),
@@ -1423,7 +1389,7 @@ class _AboutScreenState extends State<AboutScreen> {
       Row(children: [
         Container(width: 72, height: 72, padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-          child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
+          child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png', errorBuilder: (_, __, ___) => const Center(child: Text('S', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _red))))),
         const SizedBox(width: 18),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('StreamMax TV', style: TextStyle(fontSize: 42, fontWeight: FontWeight.w900)),
@@ -1434,7 +1400,7 @@ class _AboutScreenState extends State<AboutScreen> {
       _section('About', 'Watch movies, series and cartoons in HD on StreamMax TV, with Hindi dubbed audio. Use your remote, save favorites, and resume from where you left off.'),
       _section('Features', 'Movies, Series and Cartoon sections. Top rated and trending rows. Search, Favorites and Watch History with posters. Pick a season and episode, then play. Captions, language and quality from the player menu.'),
       _section('Terms & Conditions', 'StreamMax TV is for personal entertainment only. Content shown in the app comes from third-party servers, and StreamMax does not own that content. An internet connection is required, and quality depends on your internet and TV. Misuse of the app is not allowed. Features may change or be removed at any time.'),
-      _section('Privacy Policy', 'Your Favorites, Watch History and resume position are saved only on your TV. We do not collect or sell your personal data. Third-party services are used for search and movie data.'),
+      _section('Privacy Policy', 'Your Favorites, Watch History and resume position are saved only on your TV. We do not sell your personal data. Analytics may collect app usage, device name and the name you enter, to improve the app. Third-party services are used for search and movie data.'),
       _section('Contact', 'If something does not work, reopen the app and check your internet connection. The StreamMax team keeps improving the app for you.'),
     ])))),
   );
