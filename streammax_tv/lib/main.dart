@@ -17,7 +17,7 @@ const _red = Color(0xFFF00012);
 const _bg = Color(0xFF050505);
 
 void logTv(String name, [Map<String, Object>? params]) {
-  FirebaseAnalytics.instance.logEvent(name: name, parameters: params).catchError((_) {});
+  try { FirebaseAnalytics.instance.logEvent(name: name, parameters: params).catchError((_) {}); } catch (_) {}
 }
 
 Future<void> main() async {
@@ -118,6 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Future<List<(String, List<TitleItem>)>> _rows = _load();
   final _pageController = PageController();
   Timer? _sliderTimer;
+  Timer? _clockTimer;
   int _sliderIndex = 0;
   int _heroCount = 5;
   final _sidebarFocus = FocusNode();
@@ -126,6 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _startupDialogs();
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
     _sliderTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!_pageController.hasClients) return;
       final current = _pageController.page?.round() ?? _sliderIndex;
@@ -135,7 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
   @override
-  void dispose() { _sliderTimer?.cancel(); _pageController.dispose(); _sidebarFocus.dispose(); super.dispose(); }
+  void dispose() { _clockTimer?.cancel(); _sliderTimer?.cancel(); _pageController.dispose(); _sidebarFocus.dispose(); super.dispose(); }
   Future<void> _startupDialogs() async { await _namePrompt(); if (mounted) await _checkUpdate(); }
   Future<void> _namePrompt() async {
     final prefs = await SharedPreferences.getInstance();
@@ -196,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
           actions: [
             _FocusButton(label: 'Later', filled: false, autofocus: true,
               onPressed: () => Navigator.pop(ctx)),
-            _FocusButton(label: 'Update', onPressed: () async { Navigator.pop(ctx); final url = (j['apk_url'] ?? '').toString(); if (url.isNotEmpty) { try { await const MethodChannel('streammax_tv/remote').invokeMethod('openUpdate', url); } catch (_) {} } }),
+            _FocusButton(label: 'Update', onPressed: () async { Navigator.pop(ctx); final url = (j['apk_url'] ?? '').toString(); if (url.isNotEmpty) { try { final ok = await const MethodChannel('streammax_tv/remote').invokeMethod<bool>('openUpdate', url); if (ok != true && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Update could not be opened on this TV'))); } } }),
           ],
         ),
       );
@@ -221,7 +223,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
   void _open(String label) {
     logTv('select_section', {'section': label});
-    setState(() => _selected = label);
+    if (['Home','Movies','Series','Cartoon','Korean Drama'].contains(label)) setState(() => _selected = label);
     if (label == 'Favorites') Navigator.push(context, MaterialPageRoute(builder: (_) => const MyListScreen()));
     if (label == 'Settings') Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
     if (label == 'About') Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutScreen()));
@@ -496,7 +498,7 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 24, 4, 12),
-          child: Row(children: [Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)), const Spacer(), const Text('See All  ›', style: TextStyle(fontSize: 17, color: Colors.white70))]),
+          child: Row(children: [Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800))]),
         ),
         SizedBox(
           height: MediaQuery.sizeOf(context).width < 1100 ? 150 : 230,
@@ -633,7 +635,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
   Future<void> _loadResume() async {
     final prefs = await SharedPreferences.getInstance();
-    final v = prefs.getString('resume_${widget.item.id}');
+    final v = prefs.getString('resume_${widget.item.isTv ? 'tv' : 'movie'}_${widget.item.id}');
     if (v == null || !mounted) return;
     final parts = v.split(':');
     if (parts.length < 3) return;
@@ -647,9 +649,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
   Future<void> _loadEpisodes() async {
     if (!widget.item.isTv) return;
+    final seasonAtStart = _season;
     try {
       final r = await http.get(Uri.parse('$_base/tv/${widget.item.id}/season/$_season?api_key=$_apiKey')).timeout(const Duration(seconds: 12));
-      if (r.statusCode != 200 || !mounted) return;
+      if (r.statusCode != 200 || !mounted || seasonAtStart != _season) return;
       final d = json.decode(r.body) as Map<String, dynamic>;
       final eps = (d['episodes'] as List?) ?? [];
       setState(() {
@@ -667,7 +670,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     saveHistory('tv_watch_history', t.encode());
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
       url: _servers[i].$2, title: t.name,
-      resumeKey: 'resume_${t.id}', season: _season, episode: _episode,
+      resumeKey: 'resume_${t.isTv ? 'tv' : 'movie'}_${t.id}', season: resume ? _resumeSeason : _season, episode: resume ? _resumeEpisode : _episode,
       startAt: resume ? _resumeAt : 0)));
   }
 
@@ -756,7 +759,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
               ],
               Wrap(children: [
                 if (_resumeAt > 30)
-                  _tvButton('▶ Resume S$_resumeSeason E$_resumeEpisode (${_resumeAt ~/ 60}m)', () => _play(0, resume: true), autofocus: true),
+                  _tvButton('▶ Resume S$_resumeSeason E$_resumeEpisode (${_resumeAt ~/ 60}m)', () { setState(() { _season = _resumeSeason; _episode = _resumeEpisode; }); _play(0, resume: true); }, autofocus: true),
                 _tvButton('My List', () async {
                   final added = await toggleMyList(t);
                   if (context.mounted) {
@@ -836,7 +839,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           };
           var boost = function(){
             document.querySelectorAll('video').forEach(function(v){
-              v.preload = 'auto'; v.muted = false;
+              v.preload = 'auto'; if (!v.__smUnmuted) { v.__smUnmuted = true; v.muted = false; }
               if (!window.__smSeek && STARTAT > 30 && v.duration && v.duration > STARTAT + 60) {
                 window.__smSeek = true; try { v.currentTime = STARTAT; } catch(e) {}
               }
@@ -844,7 +847,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               try { if (window.hls && window.hls.levels && !window.__smQ) { var lv = window.hls.levels; var pick = 0; for (var i=0;i<lv.length;i++) { if ((lv[i].height||0) <= 720) pick = i; } window.hls.currentLevel = pick; } } catch(e) {}
             });
           };
-          kill(); boost(); setInterval(function(){ kill(); boost(); }, 1000);
+          kill(); boost(); if (!window.__smTimer) { window.__smTimer = true; setInterval(function(){ kill(); boost(); }, 1000); }
           if (!window.__smLowQ) {
             window.__smLowQ = true;
             setTimeout(function(){
@@ -1065,7 +1068,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _search(String q, {bool record = true}) async {
     if (q.trim().isEmpty) return;
     final token = ++_searchToken;
-    if (record) { saveHistory('tv_search_history', q.trim()); logTv('search', {'query': q.trim()}); _loadHistory(); }
+    if (record) { await saveHistory('tv_search_history', q.trim()); logTv('search', {'query': q.trim()}); _loadHistory(); }
     try {
       final r = await http.get(Uri.parse('$_base/search/multi?api_key=$_apiKey&query=${Uri.encodeComponent(q)}&include_adult=false'))
           .timeout(const Duration(seconds: 12));
@@ -1097,8 +1100,8 @@ class _SearchScreenState extends State<SearchScreen> {
               autofocus: true,
               style: const TextStyle(fontSize: 24),
               decoration: InputDecoration(hintText: 'Search movies and series…', filled: true, fillColor: Colors.white10, prefixIcon: const Icon(Icons.search, color: Colors.white70), border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: const BorderSide(color: Colors.white, width: 3))),
-              onSubmitted: _search,
-              onChanged: (v) { _debounce?.cancel(); if (v.trim().length >= 2) _debounce = Timer(const Duration(milliseconds: 600), () => _search(v, record: false)); },
+              onSubmitted: (v) { _debounce?.cancel(); _search(v); },
+              onChanged: (v) { _debounce?.cancel(); if (v.trim().length < 2) { _searchToken++; setState(() => _results = []); } else _debounce = Timer(const Duration(milliseconds: 600), () => _search(v, record: false)); },
               ),
             ),
             if (_history.isNotEmpty) ...[
@@ -1138,6 +1141,7 @@ class _MyListScreenState extends State<MyListScreen> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList('tv_my_list') ?? [];
+    if (!mounted) return;
     setState(() => _items = list.map((e) {
           final decoded = TitleItem.decode(e);
           if (decoded != null) return decoded;
@@ -1174,7 +1178,7 @@ class _MyListScreenState extends State<MyListScreen> {
             const SizedBox(height: 24),
             Expanded(child: _items.isEmpty
                 ? const Text('Your list is empty. Open a movie and add it to Favorites.', style: TextStyle(fontSize: 20, color: Colors.white60))
-                : ListView(children: [for (final t in _items) _PosterRow(item: t, onDelete: () async { final prefs = await SharedPreferences.getInstance(); final list = prefs.getStringList('tv_my_list') ?? []; list.removeWhere((e) { final d = TitleItem.decode(e); return d != null && d.id == t.id && d.isTv == t.isTv; }); await prefs.setStringList('tv_my_list', list); if (mounted) setState(() => _items.remove(t)); })])),
+                : ListView(children: [for (final t in _items) _PosterRow(item: t, onDelete: () async { final prefs = await SharedPreferences.getInstance(); final list = prefs.getStringList('tv_my_list') ?? []; list.removeWhere((e) { final d = TitleItem.decode(e); if (d != null) return d.id == t.id && d.isTv == t.isTv; final parts = e.split(':'); return parts.length > 1 && parts[0] == (t.isTv ? 'tv' : 'movie') && int.tryParse(parts[1]) == t.id; }); await prefs.setStringList('tv_my_list', list); if (mounted) setState(() => _items.remove(t)); })])),
           ]),
         )),
       );
@@ -1283,7 +1287,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 final item = TitleItem.decode(_list[i]);
                 if (item == null || item.id == 0) return;
                 final prefs = await SharedPreferences.getInstance();
-                final v = prefs.getString('resume_${item.id}')?.split(':') ?? [];
+                final v = prefs.getString('resume_${item.isTv ? 'tv' : 'movie'}_${item.id}')?.split(':') ?? [];
                 final season = v.isNotEmpty ? int.tryParse(v[0]) ?? 1 : 1;
                 final episode = v.length > 1 ? int.tryParse(v[1]) ?? 1 : 1;
                 final startAt = v.length > 2 ? int.tryParse(v[2]) ?? 0 : 0;
@@ -1292,7 +1296,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     : 'https://vidlink.pro/movie/${item.id}?primaryColor=e50914&autoplay=true';
                 if (context.mounted) {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
-                    url: url, title: item.name, resumeKey: 'resume_${item.id}',
+                    url: url, title: item.name, resumeKey: 'resume_${item.isTv ? 'tv' : 'movie'}_${item.id}',
                     season: season, episode: episode, startAt: startAt)));
                 }
               },
@@ -1342,6 +1346,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   return KeyEventResult.ignored;
                 },
                 child: TextField(
+                autofocus: true,
                 controller: _nameCtrl,
                 style: const TextStyle(fontSize: 22),
                 decoration: InputDecoration(hintText: 'Enter your name', filled: true, fillColor: Colors.white10,

@@ -29,8 +29,9 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
             } else if (call.method == "openUpdate") {
                 val url = call.arguments as? String ?: ""
-                try { if (url.isNotEmpty()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) { }
-                result.success(true)
+                var ok = false
+                try { if (url.isNotEmpty()) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); ok = true } } catch (e: Exception) { ok = false }
+                result.success(ok)
             } else result.notImplemented()
         }
     }
@@ -88,7 +89,7 @@ class MainActivity : FlutterActivity() {
                 decor.dispatchTouchEvent(MotionEvent.obtain(t, t + 80, MotionEvent.ACTION_UP, x, y, 0))
                 return true
             }
-            if (cmd != null && cmd != "toggle" && cmd != "pause" && cmd != "play") {
+            if (cmd != null && cmd != "toggle") {
                 channel?.invokeMethod(cmd, null)
                 return true
             }
