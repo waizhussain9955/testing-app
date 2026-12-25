@@ -25,6 +25,13 @@ Future<void> main() async {
   try {
     await Firebase.initializeApp();
     await FirebaseAnalytics.instance.logAppOpen();
+    try {
+      const remote = MethodChannel('streammax_tv/remote');
+      final device = await remote.invokeMethod<String>('deviceName');
+      if (device != null && device.isNotEmpty) {
+        await FirebaseAnalytics.instance.setUserProperty(name: 'device_name', value: device);
+      }
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     final savedName = prefs.getString('tv_user_name');
     if (savedName != null && savedName.isNotEmpty) {

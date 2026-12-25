@@ -1,5 +1,6 @@
 package com.waiz.streammax.tv
 
+import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -18,7 +19,9 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streammax_tv/remote")
         channel?.setMethodCallHandler { call, result ->
-            if (call.method == "playerActive") {
+            if (call.method == "deviceName") {
+                result.success("${Build.MANUFACTURER} ${Build.MODEL}")
+            } else if (call.method == "playerActive") {
                 playerActive = call.arguments as? Boolean ?: false
                 result.success(true)
             } else result.notImplemented()
