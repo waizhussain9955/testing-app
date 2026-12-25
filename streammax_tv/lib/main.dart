@@ -25,6 +25,11 @@ Future<void> main() async {
   try {
     await Firebase.initializeApp();
     await FirebaseAnalytics.instance.logAppOpen();
+    final prefs = await SharedPreferences.getInstance();
+    final savedName = prefs.getString('tv_user_name');
+    if (savedName != null && savedName.isNotEmpty) {
+      await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: savedName);
+    }
   } catch (_) {}
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
@@ -1249,6 +1254,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   List<String> _watch = [];
   List<String> _search = [];
+  final _nameCtrl = TextEditingController();
   @override
   void initState() { super.initState(); _load(); }
   Future<void> _load() async {
@@ -1256,6 +1262,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() {
       _watch = prefs.getStringList('tv_watch_history') ?? [];
       _search = prefs.getStringList('tv_search_history') ?? [];
+      _nameCtrl.text = prefs.getString('tv_user_name') ?? '';
     });
   }
   Future<void> _deleteOne(String key, String value) async {
@@ -1302,6 +1309,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Image.network('https://raw.githubusercontent.com/waizhussain9955/testing-app/main/streammax_icon_512.png')),
               const SizedBox(width: 18),
               const Text('Settings', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800)),
+            ]),
+            const SizedBox(height: 36),
+            const Text('Your Name', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            Row(children: [
+              SizedBox(width: 520, child: TextField(
+                controller: _nameCtrl,
+                style: const TextStyle(fontSize: 22),
+                decoration: InputDecoration(hintText: 'Enter your name', filled: true, fillColor: Colors.white10,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Colors.white, width: 3))),
+              )),
+              const SizedBox(width: 16),
+              _FocusButton(label: 'Save Name', onPressed: () async {
+                final name = _nameCtrl.text.trim();
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.setString('tv_user_name', name);
+                await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: name);
+                logTv('set_name', {'user_name': name});
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Name saved')));
+                }
+              }),
             ]),
             const SizedBox(height: 36),
             const Text('About StreamMax TV', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
