@@ -27,7 +27,19 @@ class StreamMaxTvApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'StreamMax TV',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData.dark(useMaterial3: true).copyWith(scaffoldBackgroundColor: _bg),
+        theme: ThemeData.dark(useMaterial3: true).copyWith(
+          scaffoldBackgroundColor: _bg,
+          snackBarTheme: SnackBarThemeData(
+            backgroundColor: const Color(0xFF1A1C22),
+            contentTextStyle: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: _red, width: 2)),
+            insetPadding: const EdgeInsets.only(bottom: 48, left: 420, right: 420),
+            elevation: 12,
+          ),
+        ),
         builder: (context, child) {
           final w = MediaQuery.sizeOf(context).width;
           final scale = (w / 1600).clamp(0.42, 1.0);
