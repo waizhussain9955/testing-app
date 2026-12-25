@@ -45,14 +45,18 @@ class MainActivity : FlutterActivity() {
                             .setTitle("StreamMax TV update")
                             .setDescription("Downloading update")
                             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                            .setDestinationUri(Uri.fromFile(file))
+                            .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "StreamMaxTV.apk")
                             .setMimeType("application/vnd.android.package-archive")
                         val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                        val id = dm.enqueue(req)
+                        var id = -1L
                         val receiver = object : BroadcastReceiver() {
                             override fun onReceive(c: Context, i: Intent) {
                                 if (i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return
                                 try { unregisterReceiver(this) } catch (e: Exception) {}
+                                val q = dm.query(DownloadManager.Query().setFilterById(id))
+                                val success = q != null && q.moveToFirst() && q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+                                q?.close()
+                                if (!success || !file.exists()) return
                                 try {
                                     val uri = FileProvider.getUriForFile(this@MainActivity, packageName + ".fileprovider", file)
                                     val install = Intent(Intent.ACTION_VIEW).apply {
@@ -63,8 +67,12 @@ class MainActivity : FlutterActivity() {
                                 } catch (e: Exception) {}
                             }
                         }
-                        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED)
+                        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_NOT_EXPORTED)
                         else registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+                        id = dm.enqueue(req)
+                        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                            try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName))) } catch (e: Exception) {}
+                        }
                         ok = true
                     }
                 } catch (e: Exception) { ok = false }
