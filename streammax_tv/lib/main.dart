@@ -1308,14 +1308,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const Text('Your Name', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
             Row(children: [
-              SizedBox(width: 520, child: TextField(
+              SizedBox(width: 520, child: Focus(
+                onKeyEvent: (node, event) {
+                  if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                    FocusScope.of(context).nextFocus();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: TextField(
                 controller: _nameCtrl,
                 style: const TextStyle(fontSize: 22),
                 decoration: InputDecoration(hintText: 'Enter your name', filled: true, fillColor: Colors.white10,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                   focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
                     borderSide: const BorderSide(color: Colors.white, width: 3))),
-              )),
+              ))),
               const SizedBox(width: 16),
               _FocusButton(label: 'Save Name', onPressed: () async {
                 final name = _nameCtrl.text.trim();
