@@ -171,7 +171,7 @@ class _HomeScreenState extends State<HomeScreen> {
             final entered = ctrl.text.trim();
             if (entered.isEmpty) return;
             await prefs.setString('tv_user_name', entered);
-            await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: entered);
+            try { await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: entered); } catch (_) {}
             logTv('set_name', {'user_name': entered});
             if (ctx.mounted) Navigator.pop(ctx);
           }),
@@ -611,7 +611,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
       _loadEpisodes();
       setState(() {
         final rawImdb = t.isTv ? ((d['external_ids'] as Map?)?['imdb_id'] as String?) : (d['imdb_id'] as String?);
-        _imdbId = (rawImdb == null || rawImdb.isEmpty) ? null : rawImdb;
+        _imdbId = (rawImdb == null || rawImdb.trim().isEmpty) ? null : rawImdb.trim();
         _detailsFailed = _imdbId == null;
         _genres = ((d['genres'] as List?) ?? []).map((g) => g['name']).join('  •  ');
         final rt = d['runtime'] as int?;
@@ -663,10 +663,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
   void _play(int i, {bool resume = false}) {
     final t = widget.item;
-    FirebaseAnalytics.instance.logEvent(name: 'play_title', parameters: {
-      'title': t.name, 'type': t.isTv ? 'series' : 'movie',
-      'season': _season, 'episode': _episode, 'server': _servers[i].$1,
-    }).catchError((_) {});
+    logTv('play_title', {'title': t.name, 'type': t.isTv ? 'series' : 'movie', 'season': resume ? _resumeSeason : _season, 'episode': resume ? _resumeEpisode : _episode, 'server': _servers[i].$1});
     saveHistory('tv_watch_history', t.encode());
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
       url: _servers[i].$2, title: t.name,
@@ -1114,7 +1111,7 @@ class _SearchScreenState extends State<SearchScreen> {
               const SizedBox(height: 12),
               Wrap(spacing: 12, runSpacing: 12, children: [
                 for (final h in _history.take(10)) Row(mainAxisSize: MainAxisSize.min, children: [
-                  _FocusButton(label: h, filled: false, onPressed: () => _search(h)),
+                  _FocusButton(label: h, filled: false, onPressed: () { _debounce?.cancel(); _search(h); }),
                   const SizedBox(width: 6),
                   _FocusButton(label: '✕', filled: false, onPressed: () => _deleteHistory(h)),
                 ]),
@@ -1359,7 +1356,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 final name = _nameCtrl.text.trim();
                 final prefs = await SharedPreferences.getInstance();
                 await prefs.setString('tv_user_name', name);
-                await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: name);
+                try { await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: name); } catch (_) {}
                 logTv('set_name', {'user_name': name});
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
