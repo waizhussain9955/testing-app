@@ -107,8 +107,9 @@
   .step h3{font-size:15.5px;font-weight:700;margin-bottom:6px}
   .step p{color:var(--muted);font-size:14px}
   /* FAQ */
-  .faq{max-width:760px}
-  details{border-bottom:1px solid var(--border);padding:18px 0}
+  .faq{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:760px){.faq{grid-template-columns:1fr}}
+  details{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px 22px}
   summary{cursor:pointer;font-weight:600;font-size:16px;list-style:none;display:flex;justify-content:space-between;align-items:center}
   summary::-webkit-details-marker{display:none}
   summary::after{content:"+";color:var(--muted);font-size:20px;font-weight:400}
@@ -361,6 +362,7 @@
       <details><summary>How do I update to the latest version?</summary><p>When a new version is released, the app shows an update popup. You can also download the latest APK from this page and install it over your current version — your downloads and history stay intact.</p></details>
       <details><summary>Can I watch downloaded movies without internet?</summary><p>Yes. Anything you download inside the app plays fully offline from the Downloads screen.</p></details>
       <details><summary>Why does Android warn me during installation?</summary><p>Because StreamMax is installed from outside the Play Store, Android shows a standard warning for all such apps. Tap "Install anyway" to continue. The step-by-step guide explains this with screenshots.</p></details>
+      <details><summary>Is there a StreamMax app for Android TV?</summary><p>Yes. StreamMax TV is available for Android TV and Google TV, with remote control navigation, Hindi dubbed audio, Favorites, Watch History and resume. Download it from the TV App section above and follow the TV install steps in the Help Guide.</p></details>
       <details><summary>Which Android versions are supported?</summary><p>StreamMax works on modern Android phones. If the app does not install on your device, check the troubleshooting guide.</p></details>
     </div>
   </div>
