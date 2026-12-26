@@ -75,6 +75,10 @@
   .hero-meta svg{width:15px;height:15px;stroke:#3ddc84}
   .phone{width:min(300px,80vw);margin:0 auto;background:#000;border:1px solid var(--border);border-radius:36px;padding:10px}
   .phone img{width:100%;display:block;border-radius:28px}
+  .slider{overflow:hidden;border-radius:28px}
+  .slider-track{display:flex;transition:transform .65s cubic-bezier(.22,.61,.36,1)}
+  .slider-track img{flex:0 0 100%;width:100%}
+  .shots button{transition:all .3s ease}
   .shots{display:flex;gap:8px;justify-content:center;margin-top:18px;flex-wrap:wrap}
   .shots button{background:var(--surface);border:1px solid var(--border);color:var(--muted);font:inherit;font-size:13.5px;font-weight:500;padding:7px 16px;border-radius:999px;cursor:pointer}
   .shots button.active{background:var(--text);color:#0b0d12;border-color:var(--text)}
@@ -212,13 +216,19 @@
       </div>
     </div>
     <div>
-      <div class="phone"><img id="shot" src="screenshots/home.jpg" alt="StreamMax app home screen"></div>
+      <div class="phone"><div class="slider" id="shotSlider"><div class="slider-track" id="shotTrack">
+        <img src="screenshots/home.jpg" alt="StreamMax app home screen">
+        <img src="screenshots/details.jpg" alt="StreamMax movie details screen" loading="lazy">
+        <img src="screenshots/explore.jpg" alt="StreamMax explore screen" loading="lazy">
+        <img src="screenshots/downloads.jpg" alt="StreamMax downloads screen" loading="lazy">
+        <img src="screenshots/search.jpg" alt="StreamMax search screen" loading="lazy">
+      </div></div></div>
       <div class="shots">
-        <button class="active" onclick="showShot(this,'screenshots/home.jpg')">Home</button>
-        <button onclick="showShot(this,'screenshots/details.jpg')">Details</button>
-        <button onclick="showShot(this,'screenshots/explore.jpg')">Explore</button>
-        <button onclick="showShot(this,'screenshots/downloads.jpg')">Downloads</button>
-        <button onclick="showShot(this,'screenshots/search.jpg')">Search</button>
+        <button class="active" onclick="goShot(0)">Home</button>
+        <button onclick="goShot(1)">Details</button>
+        <button onclick="goShot(2)">Explore</button>
+        <button onclick="goShot(3)">Downloads</button>
+        <button onclick="goShot(4)">Search</button>
       </div>
     </div>
   </div>
@@ -390,11 +400,28 @@
       if (j.version_name) document.getElementById('tvVersion').textContent = 'v' + j.version_name;
       if (j.apk_url) document.getElementById('tvDownload').href = j.apk_url;
     }).catch(function(){});
-  function showShot(btn, src){
-    document.getElementById('shot').src = src;
-    document.querySelectorAll('.shots button').forEach(function(b){ b.classList.remove('active'); });
-    btn.classList.add('active');
+  var shotIndex = 0, shotTimer = null;
+  function goShot(i){
+    shotIndex = i;
+    document.getElementById('shotTrack').style.transform = 'translateX(-' + (i * 100) + '%)';
+    document.querySelectorAll('.shots button').forEach(function(b, j){ b.classList.toggle('active', j === i); });
+    restartShots();
   }
+  function restartShots(){
+    clearInterval(shotTimer);
+    shotTimer = setInterval(function(){ goShot((shotIndex + 1) % 5); }, 3500);
+  }
+  restartShots();
+  var touchX = null;
+  var sliderEl = document.getElementById('shotSlider');
+  sliderEl.addEventListener('touchstart', function(e){ touchX = e.touches[0].clientX; }, {passive:true});
+  sliderEl.addEventListener('touchend', function(e){
+    if (touchX === null) return;
+    var dx = e.changedTouches[0].clientX - touchX;
+    if (dx < -40) goShot((shotIndex + 1) % 5);
+    else if (dx > 40) goShot((shotIndex + 4) % 5);
+    touchX = null;
+  }, {passive:true});
 </script>
 </body>
 </html>
