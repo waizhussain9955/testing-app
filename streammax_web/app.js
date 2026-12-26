@@ -1,0 +1,549 @@
+"use strict";
+
+/* StreamMax Web — same catalogue and servers as the mobile / TV app. */
+const TMDB = "https://api.themoviedb.org/3";
+const API_KEY = "15d2ea6d0dc1d476efbca3eba2b9bbfb";
+const IMG = "https://image.tmdb.org/t/p/w780";
+const IMG_BIG = "https://image.tmdb.org/t/p/original";
+
+const $ = (s, el) => (el || document).querySelector(s);
+const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+
+const ICONS = {
+  flame: '<svg viewBox="0 0 24 24"><path d="M13.5 1.5s.8 3.2-.9 5.6C11 9.4 9 10.6 9 13a4.5 4.5 0 0 0 9 0c0-1.2-.5-2.3-1.2-3.3-.3 1-1 1.8-2 2.2.6-2.8-.3-6.9-1.3-10.4ZM12 22.5A7.5 7.5 0 0 1 4.5 15c0-3.4 2-5.4 3.7-7.2C9.8 6.2 11 4.6 11.3 2c2.9 2.3 4.2 5.4 4 8.4.8-.6 1.4-1.4 1.8-2.4 1.6 1.8 2.4 4.1 2.4 7A7.5 7.5 0 0 1 12 22.5Z"/></svg>',
+  tv: '<svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm5 13.5h6V20H9v-1.5Z"/></svg>',
+  movie: '<svg viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 2v3h2V6H7Zm0 5v3h2v-3H7Zm0 5v2h2v-2H7Zm10-10v3h2V6h-2Zm0 5v3h2v-3h-2Zm0 5v2h2v-2h-2Z"/></svg>',
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.7-9A5.4 5.4 0 0 1 12 6.2 5.4 5.4 0 0 1 21.7 12C19.5 16.4 12 21 12 21Z"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5-13-7.5Z"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path d="M5 11h11.2l-4.6-4.6L13 5l7 7-7 7-1.4-1.4L16.2 13H5v-2Z"/></svg>',
+  chevL: '<svg viewBox="0 0 24 24"><path d="M15.5 4.5 8 12l7.5 7.5 1.8-1.8L11.6 12l5.7-5.7-1.8-1.8Z"/></svg>',
+  chevR: '<svg viewBox="0 0 24 24"><path d="m8.5 4.5 7.5 7.5-7.5 7.5-1.8-1.8L12.4 12 6.7 6.3l1.8-1.8Z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" width="17" height="17"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" width="17" height="17"><path d="m9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 12-12-1.4-1.4z"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M19 11H7.8l4.6-4.6L11 5l-7 7 7 7 1.4-1.4L7.8 13H19v-2Z"/></svg>'
+};
+
+/* Sections — same endpoints the app uses */
+const SECTIONS = {
+  trending: { title: "Trending Now", sub: "Is week sab se zyada dekhi janay wali movies", type: "movie", path: "/trending/movie/week" },
+  series:   { title: "TV Shows", sub: "Trending series aur shows", type: "tv", path: "/trending/tv/week" },
+  movies:   { title: "Movies", sub: "Trending aur popular movies", type: "movie", path: "/movie/popular" },
+  hindi:    { title: "Hindi Movies", sub: "Bollywood aur Hindi original movies", type: "movie", path: "/discover/movie?with_original_language=hi&sort_by=popularity.desc" },
+  korean:   { title: "Korean Drama", sub: "Top rated Korean drama series", type: "tv", path: "/discover/tv?with_original_language=ko&with_genres=18&sort_by=vote_average.desc&vote_count.gte=100" },
+  cartoon:  { title: "Cartoon", sub: "Cartoon aur anime series", type: "tv", path: "/discover/tv?with_genres=16&sort_by=vote_average.desc&vote_count.gte=200" },
+  recent:   { title: "Recently Added", sub: "Cinema mein chal rahi nayi movies", type: "movie", path: "/movie/now_playing" },
+  topRated: { title: "Top Rated Movies", sub: "Sab se zyada rating wali movies", type: "movie", path: "/movie/top_rated" },
+  action:   { title: "Action & Thriller", sub: "Action aur thriller movies", type: "movie", path: "/discover/movie?with_genres=28,53&sort_by=popularity.desc" },
+  pakistani:{ title: "Pakistani Dramas", sub: "Urdu drama serials", type: "tv", path: "/discover/tv?with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc" }
+};
+
+const HOME_ROWS = [
+  ["trending", ICONS.flame],
+  ["series", ICONS.tv],
+  ["hindi", ICONS.movie],
+  ["recent", ICONS.movie],
+  ["korean", ICONS.heart],
+  ["cartoon", ICONS.tv],
+  ["topRated", ICONS.movie],
+  ["action", ICONS.flame],
+  ["pakistani", ICONS.tv]
+];
+
+const state = {
+  view: "home",
+  heroItems: [],
+  heroIndex: 0,
+  heroTimer: null,
+  grid: { key: null, page: 1, query: "" },
+  details: null,
+  season: 1,
+  episode: 1,
+  server: 0,
+  imdbId: null
+};
+
+/* ---------- helpers ---------- */
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+async function api(path, page) {
+  const sep = path.includes("?") ? "&" : "?";
+  const url = TMDB + path + sep + "api_key=" + API_KEY + (page ? "&page=" + page : "");
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return res.json();
+}
+function normalize(raw, type) {
+  return {
+    id: raw.id,
+    type: raw.media_type === "tv" || raw.media_type === "movie" ? raw.media_type : type,
+    title: raw.title || raw.name || "Untitled",
+    overview: raw.overview || "",
+    rating: raw.vote_average || 0,
+    year: (raw.release_date || raw.first_air_date || "").slice(0, 4),
+    poster: raw.poster_path ? IMG + raw.poster_path : "",
+    backdrop: raw.backdrop_path ? IMG + raw.backdrop_path : (raw.poster_path ? IMG + raw.poster_path : ""),
+    backdropBig: raw.backdrop_path ? IMG_BIG + raw.backdrop_path : (raw.poster_path ? IMG_BIG + raw.poster_path : "")
+  };
+}
+function store(key) {
+  try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) { return []; }
+}
+function saveStore(key, list) {
+  try { localStorage.setItem(key, JSON.stringify(list.slice(0, 100))); } catch (e) {}
+}
+function inList(item) {
+  return store("sm_mylist").some(x => x.id === item.id && x.type === item.type);
+}
+function toggleList(item) {
+  let list = store("sm_mylist");
+  if (inList(item)) {
+    list = list.filter(x => !(x.id === item.id && x.type === item.type));
+    toast("My List se hata diya");
+  } else {
+    list.unshift(item);
+    toast("My List mein add ho gaya");
+  }
+  saveStore("sm_mylist", list);
+  return inList(item);
+}
+function addHistory(item) {
+  let list = store("sm_history").filter(x => !(x.id === item.id && x.type === item.type));
+  list.unshift(item);
+  saveStore("sm_history", list);
+}
+
+/* ---------- cards ---------- */
+function cardHTML(item) {
+  const img = item.backdrop || item.poster;
+  return '<button class="card" data-open="' + item.type + ":" + item.id + '" aria-label="' + esc(item.title) + '">' +
+    (img ? '<img loading="lazy" src="' + esc(img) + '" alt="">' : "") +
+    '<span class="card-info">' +
+      '<span class="card-title">' + esc(item.title) + "</span>" +
+      '<span class="card-meta"><span class="star">&#9733;</span> ' + (item.rating ? item.rating.toFixed(1) : "-") +
+      (item.year ? "<span>" + esc(item.year) + "</span>" : "") +
+      '<span class="hd-tag">HD</span></span>' +
+    "</span>" +
+    '<span class="card-play">' + ICONS.play + "</span>" +
+  "</button>";
+}
+function bindCards(root) {
+  $$("[data-open]", root).forEach(el => {
+    el.addEventListener("click", () => {
+      const parts = el.dataset.open.split(":");
+      openDetails(parts[0], Number(parts[1]));
+    });
+  });
+}
+
+/* ---------- hero ---------- */
+function renderHero() {
+  const hero = $("#hero");
+  const item = state.heroItems[state.heroIndex];
+  if (!item) return;
+  const listed = inList(item);
+  hero.innerHTML =
+    '<div class="hero-bg"><img src="' + esc(item.backdropBig) + '" alt=""></div>' +
+    '<div class="hero-content">' +
+      '<span class="hero-badge">FEATURED</span>' +
+      '<h1 class="hero-title">' + esc(item.title) + "</h1>" +
+      '<div class="hero-meta"><span class="star">&#9733; ' + item.rating.toFixed(1) + "</span>" +
+      (item.year ? "<span>" + esc(item.year) + "</span>" : "") +
+      '<span class="hd-tag">HD</span><span>' + (item.type === "tv" ? "TV Show" : "Movie") + "</span></div>" +
+      '<p class="hero-overview">' + esc(item.overview) + "</p>" +
+      '<div class="hero-actions">' +
+        '<button class="btn-watch" id="heroWatch">' + ICONS.play + " Watch Now</button>" +
+        '<button class="btn-list' + (listed ? " in-list" : "") + '" id="heroList">' +
+          (listed ? ICONS.check + " In My List" : ICONS.plus + " Add to List") + "</button>" +
+      "</div>" +
+    "</div>" +
+    '<button class="hero-arrow prev" id="heroPrev" aria-label="Previous">' + ICONS.chevL + "</button>" +
+    '<button class="hero-arrow next" id="heroNext" aria-label="Next">' + ICONS.chevR + "</button>" +
+    '<div class="hero-dots">' + state.heroItems.map((_, i) =>
+      '<button class="hero-dot' + (i === state.heroIndex ? " active" : "") + '" data-dot="' + i + '" aria-label="Slide ' + (i + 1) + '"></button>'
+    ).join("") + "</div>";
+
+  $("#heroWatch").addEventListener("click", () => openDetails(item.type, item.id, true));
+  $("#heroList").addEventListener("click", () => { toggleList(item); renderHero(); });
+  $("#heroPrev").addEventListener("click", () => stepHero(-1));
+  $("#heroNext").addEventListener("click", () => stepHero(1));
+  $$("[data-dot]", hero).forEach(d => d.addEventListener("click", () => {
+    state.heroIndex = Number(d.dataset.dot); renderHero(); restartHeroTimer();
+  }));
+}
+function stepHero(dir) {
+  const n = state.heroItems.length;
+  if (!n) return;
+  state.heroIndex = (state.heroIndex + dir + n) % n;
+  renderHero();
+  restartHeroTimer();
+}
+function restartHeroTimer() {
+  clearInterval(state.heroTimer);
+  state.heroTimer = setInterval(() => {
+    if (state.view === "home" && !document.hidden) stepHero(1);
+  }, 6000);
+}
+
+/* ---------- home ---------- */
+async function loadHome() {
+  const rowsEl = $("#rows");
+  rowsEl.innerHTML = HOME_ROWS.map(([key, icon]) =>
+    '<section class="row" id="row-' + key + '">' +
+      '<div class="row-head"><h2 class="row-title"><span class="row-icon">' + icon + "</span>" +
+      esc(SECTIONS[key].title) + "</h2>" +
+      '<button class="see-all" data-seeall="' + key + '">See All ' + ICONS.arrow + "</button></div>" +
+      '<div class="row-scroll">' + '<div class="skeleton"></div>'.repeat(5) + "</div>" +
+    "</section>"
+  ).join("");
+  $$("[data-seeall]", rowsEl).forEach(b =>
+    b.addEventListener("click", () => showGrid(b.dataset.seeall)));
+
+  const results = await Promise.allSettled(HOME_ROWS.map(([key]) => {
+    const s = SECTIONS[key];
+    return api(s.path, 1).then(d =>
+      (d.results || []).filter(r => r.poster_path || r.backdrop_path).map(r => normalize(r, s.type)));
+  }));
+
+  HOME_ROWS.forEach(([key], i) => {
+    const row = $("#row-" + key);
+    if (!row) return;
+    const items = results[i].status === "fulfilled" ? results[i].value : [];
+    if (!items.length) { row.remove(); return; }
+    $(".row-scroll", row).innerHTML = items.slice(0, 15).map(cardHTML).join("");
+    bindCards(row);
+    if (key === "trending" && !state.heroItems.length) {
+      state.heroItems = items.filter(x => x.backdropBig && x.overview).slice(0, 5);
+      state.heroIndex = 0;
+      renderHero();
+      restartHeroTimer();
+    }
+  });
+
+  if (!rowsEl.children.length) {
+    rowsEl.innerHTML = '<div class="grid-empty">Content load nahi ho saka. Internet check karke page refresh karo.</div>';
+    $("#hero").innerHTML = '<div class="hero-loading">StreamMax</div>';
+  }
+}
+
+/* ---------- grid views ---------- */
+function setView(view) {
+  state.view = view;
+  $("#homeView").hidden = view !== "home";
+  $("#gridView").hidden = view !== "grid";
+  $("#detailsView").hidden = view !== "details";
+  $$("[data-nav]").forEach(el => {
+    el.classList.toggle("active", el.dataset.nav === view ||
+      (view === "grid" && el.dataset.nav === state.grid.key));
+  });
+  window.scrollTo({ top: 0 });
+}
+function showHome() { setView("home"); }
+
+async function showGrid(key) {
+  const s = SECTIONS[key];
+  state.grid = { key, page: 1, query: "" };
+  setView("grid");
+  $("#gridTitle").textContent = s.title;
+  $("#gridSub").textContent = s.sub;
+  $("#gridEmpty").hidden = true;
+  $("#grid").innerHTML = '<div class="skeleton"></div>'.repeat(10);
+  $("#loadMore").hidden = true;
+  try {
+    const d = await api(s.path, 1);
+    const items = (d.results || []).filter(r => r.poster_path || r.backdrop_path).map(r => normalize(r, s.type));
+    $("#grid").innerHTML = items.map(cardHTML).join("");
+    bindCards($("#grid"));
+    $("#loadMore").hidden = !(d.total_pages > 1);
+  } catch (e) {
+    $("#grid").innerHTML = "";
+    showGridEmpty("Content load nahi ho saka. Internet check karke dobara try karo.");
+  }
+}
+function showGridEmpty(msg) {
+  const el = $("#gridEmpty");
+  el.innerHTML = msg;
+  el.hidden = false;
+}
+function showStoredList(kind) {
+  state.grid = { key: kind, page: 1, query: "" };
+  setView("grid");
+  const isList = kind === "mylist";
+  $("#gridTitle").textContent = isList ? "My List" : "Watch History";
+  $("#gridSub").textContent = isList
+    ? "Tumhari saved movies aur shows, isi browser mein"
+    : "Jo tum ne yahan dekha, isi browser mein saved hai";
+  $("#loadMore").hidden = true;
+  const items = store(isList ? "sm_mylist" : "sm_history");
+  $("#grid").innerHTML = items.map(cardHTML).join("");
+  bindCards($("#grid"));
+  if (!items.length) {
+    showGridEmpty(isList
+      ? "My List khali hai.<br>Kisi movie par <b>Add to List</b> dabao, wo yahan aa jayegi."
+      : "History khali hai.<br>Jo movie ya show yahan chalao ge, wo yahan dikhega.");
+  } else {
+    $("#gridEmpty").hidden = true;
+  }
+}
+async function showSearch(query) {
+  state.grid = { key: "search", page: 1, query };
+  setView("grid");
+  $("#gridTitle").textContent = "Search";
+  $("#gridSub").textContent = '"' + query + '" ke results';
+  $("#gridEmpty").hidden = true;
+  $("#grid").innerHTML = '<div class="skeleton"></div>'.repeat(10);
+  $("#loadMore").hidden = true;
+  try {
+    const d = await api("/search/multi?query=" + encodeURIComponent(query) + "&include_adult=false", 1);
+    const items = (d.results || [])
+      .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path))
+      .map(r => normalize(r, r.media_type));
+    $("#grid").innerHTML = items.map(cardHTML).join("");
+    bindCards($("#grid"));
+    if (!items.length) showGridEmpty("Kuch nahi mila. Naam dobara check karke search karo.");
+    $("#loadMore").hidden = !(d.total_pages > 1);
+  } catch (e) {
+    $("#grid").innerHTML = "";
+    showGridEmpty("Search nahi ho saki. Internet check karke dobara try karo.");
+  }
+}
+async function loadMore() {
+  const g = state.grid;
+  g.page += 1;
+  const btn = $("#loadMore");
+  btn.disabled = true;
+  btn.textContent = "Loading...";
+  try {
+    let items = [], total = 1;
+    if (g.key === "search") {
+      const d = await api("/search/multi?query=" + encodeURIComponent(g.query) + "&include_adult=false", g.page);
+      total = d.total_pages || 1;
+      items = (d.results || [])
+        .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path))
+        .map(r => normalize(r, r.media_type));
+    } else {
+      const s = SECTIONS[g.key];
+      const d = await api(s.path, g.page);
+      total = d.total_pages || 1;
+      items = (d.results || []).filter(r => r.poster_path || r.backdrop_path).map(r => normalize(r, s.type));
+    }
+    $("#grid").insertAdjacentHTML("beforeend", items.map(cardHTML).join(""));
+    bindCards($("#grid"));
+    btn.hidden = g.page >= total;
+  } catch (e) {
+    toast("Aur content load nahi ho saka");
+  }
+  btn.disabled = false;
+  btn.textContent = "Load More";
+}
+
+/* ---------- details & player ---------- */
+function serverList(item) {
+  const s = state.season, e = state.episode;
+  const list = item.type === "tv" ? [
+    ["Server 1 HD", "https://vidlink.pro/tv/" + item.id + "/" + s + "/" + e + "?primaryColor=e50914&autoplay=true"],
+    ["Server 2 HD", "https://vidsrc.buzz/embed/tv/" + item.id + "/" + s + "/" + e],
+    ["Server 3 HD", "https://vidsrc.net/embed/tv?tmdb=" + item.id + "&season=" + s + "&episode=" + e]
+  ] : [
+    ["Server 1 HD", "https://vidlink.pro/movie/" + item.id + "?primaryColor=e50914&autoplay=true"],
+    ["Server 2 HD", "https://vidsrc.buzz/embed/movie/" + item.id],
+    ["Server 3 HD", "https://vidsrc.net/embed/movie?tmdb=" + item.id]
+  ];
+  if (state.imdbId) {
+    const ss = String(s).padStart(2, "0"), ee = String(e).padStart(2, "0");
+    list.push(["HD Hindi", item.type === "tv"
+      ? "https://play4u.org/series/" + state.imdbId + "/s-" + ss + "/ep-" + ee
+      : "https://play4u.org/" + state.imdbId]);
+  }
+  return list;
+}
+function playServer(index) {
+  const item = state.details;
+  if (!item) return;
+  const servers = serverList(item);
+  state.server = Math.min(index, servers.length - 1);
+  const frame = $("#playerFrame");
+  frame.innerHTML = '<iframe src="' + esc(servers[state.server][1]) +
+    '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="origin"></iframe>';
+  $$(".server-btn").forEach((b, i) => b.classList.toggle("active", i === state.server));
+  addHistory(item);
+  frame.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function renderServerButtons() {
+  const item = state.details;
+  const servers = serverList(item);
+  $("#serverRow").innerHTML = servers.map((s, i) =>
+    '<button class="server-btn' + (i === state.server ? " active" : "") + '" data-server="' + i + '">' + esc(s[0]) + "</button>"
+  ).join("");
+  $$("[data-server]").forEach(b => b.addEventListener("click", () => playServer(Number(b.dataset.server))));
+}
+async function loadEpisodes() {
+  const item = state.details;
+  const sel = $("#episodeSelect");
+  if (!item || item.type !== "tv" || !sel) return;
+  sel.innerHTML = "<option>Loading...</option>";
+  try {
+    const d = await api("/tv/" + item.id + "/season/" + state.season);
+    const eps = d.episodes || [];
+    sel.innerHTML = eps.map(ep =>
+      '<option value="' + ep.episode_number + '"' + (ep.episode_number === state.episode ? " selected" : "") + ">" +
+      "Episode " + ep.episode_number + (ep.name ? " — " + esc(ep.name) : "") + "</option>"
+    ).join("") || '<option value="1">Episode 1</option>';
+    if (!eps.some(ep => ep.episode_number === state.episode)) state.episode = 1;
+  } catch (e) {
+    sel.innerHTML = '<option value="1">Episode 1</option>';
+  }
+}
+async function openDetails(type, id, autoplay) {
+  setView("details");
+  const view = $("#detailsView");
+  view.innerHTML = '<div class="hero-loading" style="min-height:340px">Loading...</div>';
+  state.imdbId = null;
+  state.season = 1;
+  state.episode = 1;
+  state.server = 0;
+  try {
+    const d = await api("/" + type + "/" + id + "?append_to_response=credits,external_ids,similar");
+    const item = normalize(d, type);
+    item.overview = d.overview || item.overview;
+    state.details = item;
+    state.imdbId = (d.external_ids && d.external_ids.imdb_id) || d.imdb_id || null;
+    const genres = (d.genres || []).map(g => g.name).join(", ");
+    const cast = ((d.credits && d.credits.cast) || []).slice(0, 6).map(c => c.name).join(", ");
+    const runtime = type === "movie" && d.runtime
+      ? Math.floor(d.runtime / 60) + "h " + (d.runtime % 60) + "m" : "";
+    const seasons = (d.seasons || []).filter(s => s.season_number > 0);
+    const similar = ((d.similar && d.similar.results) || [])
+      .filter(r => r.poster_path || r.backdrop_path).slice(0, 10).map(r => normalize(r, type));
+    const listed = inList(item);
+
+    view.innerHTML =
+      '<div class="details-hero">' +
+        '<div class="hero-bg"><img src="' + esc(item.backdropBig) + '" alt=""></div>' +
+        '<div class="details-content">' +
+          '<button class="back-btn" id="backBtn">' + ICONS.back + " Back</button>" +
+          '<h1 class="details-title">' + esc(item.title) + "</h1>" +
+          '<div class="details-meta"><span class="star">&#9733; ' + item.rating.toFixed(1) + "</span>" +
+          (item.year ? "<span>" + esc(item.year) + "</span>" : "") +
+          (runtime ? "<span>" + runtime + "</span>" : "") +
+          '<span class="hd-tag">HD</span>' +
+          (genres ? "<span>" + esc(genres) + "</span>" : "") + "</div>" +
+          '<p class="details-overview">' + esc(item.overview || "Is title ki kahani abhi available nahi.") + "</p>" +
+          (cast ? '<p class="details-cast"><b>Cast:</b> ' + esc(cast) + "</p>" : "") +
+          '<div class="hero-actions">' +
+            '<button class="btn-watch" id="detailsWatch">' + ICONS.play + " Watch Now</button>" +
+            '<button class="btn-list' + (listed ? " in-list" : "") + '" id="detailsList">' +
+              (listed ? ICONS.check + " In My List" : ICONS.plus + " Add to List") + "</button>" +
+          "</div>" +
+        "</div>" +
+      "</div>" +
+      (type === "tv" ?
+        '<div class="episode-controls">' +
+          '<label>Season<select id="seasonSelect">' +
+            (seasons.length ? seasons.map(s =>
+              '<option value="' + s.season_number + '">Season ' + s.season_number + "</option>").join("")
+              : '<option value="1">Season 1</option>') +
+          "</select></label>" +
+          '<label>Episode<select id="episodeSelect"><option value="1">Episode 1</option></select></label>' +
+        "</div>" : "") +
+      '<div class="player-wrap">' +
+        '<div class="player-frame" id="playerFrame">' +
+          '<div class="player-placeholder">Neeche se server select karo,<br>video yahin chalegi.</div>' +
+        "</div>" +
+        '<div class="server-row" id="serverRow"></div>' +
+        '<p class="server-note">Ek server na chale to dusra try karo. HD Hindi har title par available nahi hoti, ' +
+        "jis par na ho wahan Server 1, 2 ya 3 chalao.</p>" +
+      "</div>" +
+      (similar.length ?
+        '<section class="row"><div class="row-head"><h2 class="row-title"><span class="row-icon">' +
+        ICONS.movie + "</span>More Like This</h2></div>" +
+        '<div class="row-scroll">' + similar.map(cardHTML).join("") + "</div></section>" : "");
+
+    renderServerButtons();
+    bindCards(view);
+    $("#backBtn").addEventListener("click", () => history.back());
+    $("#detailsWatch").addEventListener("click", () => playServer(0));
+    $("#detailsList").addEventListener("click", ev => {
+      const now = toggleList(item);
+      ev.currentTarget.classList.toggle("in-list", now);
+      ev.currentTarget.innerHTML = now ? ICONS.check + " In My List" : ICONS.plus + " Add to List";
+    });
+    if (type === "tv") {
+      loadEpisodes();
+      $("#seasonSelect").addEventListener("change", ev => {
+        state.season = Number(ev.target.value);
+        state.episode = 1;
+        loadEpisodes();
+        renderServerButtons();
+      });
+      $("#episodeSelect").addEventListener("change", ev => {
+        state.episode = Number(ev.target.value);
+        renderServerButtons();
+      });
+    }
+    history.pushState({ view: "details", type, id }, "", "#" + type + "/" + id);
+    if (autoplay) playServer(0);
+  } catch (e) {
+    view.innerHTML = '<div class="grid-empty" style="margin-top:30px">Ye title load nahi ho saka. ' +
+      '<br><button class="load-more" onclick="history.back()">Wapas jao</button></div>';
+  }
+}
+
+/* ---------- navigation ---------- */
+function navigate(key) {
+  if (key === "home") { history.pushState({ view: "home" }, "", "#"); showHome(); }
+  else if (key === "mylist" || key === "history") {
+    history.pushState({ view: key }, "", "#" + key);
+    showStoredList(key);
+  } else if (SECTIONS[key]) {
+    history.pushState({ view: key }, "", "#" + key);
+    showGrid(key);
+  }
+}
+$$("[data-nav]").forEach(el => el.addEventListener("click", ev => {
+  ev.preventDefault();
+  navigate(el.dataset.nav);
+}));
+$("#loadMore").addEventListener("click", loadMore);
+
+let searchTimer = null;
+$("#searchInput").addEventListener("input", ev => {
+  clearTimeout(searchTimer);
+  const q = ev.target.value.trim();
+  if (q.length < 2) return;
+  searchTimer = setTimeout(() => {
+    history.pushState({ view: "search", q }, "", "#search/" + encodeURIComponent(q));
+    showSearch(q);
+  }, 450);
+});
+$("#hero").addEventListener("mouseenter", () => clearInterval(state.heroTimer));
+$("#hero").addEventListener("mouseleave", restartHeroTimer);
+
+window.addEventListener("popstate", () => route());
+function route() {
+  const hash = location.hash.replace(/^#/, "");
+  if (!hash) { showHome(); return; }
+  const parts = hash.split("/");
+  if ((parts[0] === "movie" || parts[0] === "tv") && parts[1]) {
+    openDetails(parts[0], Number(parts[1]));
+  } else if (parts[0] === "search" && parts[1]) {
+    showSearch(decodeURIComponent(parts.slice(1).join("/")));
+  } else if (parts[0] === "mylist" || parts[0] === "history") {
+    showStoredList(parts[0]);
+  } else if (SECTIONS[parts[0]]) {
+    showGrid(parts[0]);
+  } else {
+    showHome();
+  }
+}
+
+loadHome().then(route);
