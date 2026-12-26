@@ -78,31 +78,62 @@ footer{border-top:1px solid var(--border);margin-top:56px;padding:32px 0 44px;co
 .dialog-mockup{padding:18px}
 .brand-wordmark{height:26px}
 }
+  header{position:sticky;top:0;z-index:50;background:rgba(11,13,18,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+  .nav{display:flex;gap:32px;align-items:center;justify-content:space-between;height:64px}
+  .brand{display:flex;align-items:center;gap:10px;font-family:'Sora',sans-serif;font-weight:800;font-size:19px;letter-spacing:-.02em;white-space:nowrap}
+  .brand img{width:34px;height:34px;border-radius:8px}
+  .nav-links{display:flex;gap:26px;font-size:14.5px;color:var(--muted);font-weight:500;white-space:nowrap}
+  .nav-links a:hover{color:var(--text)}
+  .mobile-menu{display:none}
+  .mobile-menu a{color:var(--muted);font-weight:500;font-size:15px;padding:11px 0;border-bottom:1px solid var(--border)}
+  .mobile-menu a:last-child{border-bottom:none}
+  .btn{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;background:var(--red);color:#fff;font-weight:600;border-radius:10px;padding:11px 20px;font-size:15px;transition:background .15s}
+  .btn:hover{background:var(--red-dark)}
+  .btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text)}
+  .btn-ghost:hover{background:var(--surface-2)}
+  .btn small{display:block;font-size:12px;font-weight:500;opacity:.85}
+  .nav{flex-wrap:wrap;height:auto;padding-top:12px}
+  .nav-links{display:flex;order:3;flex-basis:100%;overflow-x:auto;gap:22px;padding:12px 0 10px;white-space:nowrap;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .nav-links::-webkit-scrollbar{display:none}
+  .brand{font-size:16px;gap:8px}
+  .brand img{width:30px;height:30px}
+  .nav .btn{padding:9px 13px;font-size:13.5px}
+  .wrap{max-width:1280px;margin:0 auto;padding:0 24px}
+  @media(max-width:1100px){.nav{flex-wrap:wrap;height:auto;padding-top:12px}.nav-links{display:flex;order:3;flex-basis:100%;overflow-x:auto;gap:22px;padding:12px 0 10px;white-space:nowrap}}
 </style>
 </head>
 <body>
 
   
-  <!-- Navbar -->
-  <nav class="navbar">
-    <div class="container nav-inner">
-      <a href="index.html" class="brand-link">
-        <img src="streammax_icon_512.png" alt="StreamMax logo" style="width:34px;height:34px;border-radius:8px">
-        <span style="font-family:'Sora',sans-serif;font-weight:800;font-size:19px;color:var(--text)">StreamMax</span>
-        <span class="brand-text" style="font-size: 14px; color: #9EA3AE; border-left: 1px solid #333; padding-left: 10px; margin-left: 4px;">Help Guide</span>
-      </a>
-
-      <div style="display: flex; align-items: center; gap: 16px;">
-        <a href="index.html" class="nav-back-link">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
-          Back to Home
-        </a>
-        <a href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk" class="nav-download-btn">
-          Download APK
-        </a>
-      </div>
+  <header>
+  <div class="wrap nav">
+    <a class="brand" href="index.html"><img src="streammax_icon_512.png" alt="StreamMax logo">StreamMax</a>
+    <nav class="nav-links">
+      <a href="index.html#features">Features</a>
+      <a href="index.html#whats-new">What's New</a>
+      <a href="index.html#tv-app">TV App</a>
+      <a href="index.html#coming-soon">Coming Soon</a>
+      <a href="index.html#install">How to Install</a>
+      <a href="guide.html">Help Guide</a>
+      <a href="index.html#faq">FAQ</a>
+    </nav>
+    <div style="display:flex;align-items:center;gap:10px">
+      <a class="btn" href="https://github.com/waizhussain9955/movie-app/releases/latest/download/StreamMax.apk">Download APK</a>
     </div>
+  </div>
+  <nav class="mobile-menu" id="mobileMenu">
+    <a href="index.html#features">Features</a>
+    <a href="index.html#screenshots">Screenshots</a>
+    <a href="index.html#whats-new">What's New</a>
+    <a href="index.html#tv-app">TV App</a>
+    <a href="index.html#coming-soon">Coming Soon</a>
+    <a href="index.html#install">How to Install</a>
+    <a href="guide.html">Help Guide</a>
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="terms.html">Terms</a>
+    <a href="index.html#faq">FAQ</a>
   </nav>
+</header>
 
   <main class="container">
     <!-- Header -->
@@ -365,7 +396,7 @@ footer{border-top:1px solid var(--border);margin-top:56px;padding:32px 0 44px;co
   </main>
 
   <footer style="border-top:1px solid #232836;padding:44px 0 48px;color:#6b7280;font-size:13.5px;margin-top:64px">
-  <div class="container">
+  <div class="wrap">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:32px;flex-wrap:wrap;margin-bottom:28px">
       <div>
         <a href="index.html" style="display:flex;align-items:center;gap:10px;color:#f2f4f8;text-decoration:none;font-family:'Sora',sans-serif;font-weight:800;font-size:18px"><img src="streammax_icon_512.png" alt="StreamMax logo" style="width:32px;height:32px;border-radius:8px">StreamMax</a>
