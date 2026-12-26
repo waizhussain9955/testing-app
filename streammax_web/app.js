@@ -155,7 +155,7 @@ function renderHero() {
     '<div class="hero-bg"><img src="' + esc(item.backdropBig) + '" alt=""></div>' +
     '<div class="hero-content">' +
       '<span class="hero-badge">FEATURED</span>' +
-      '<h1 class="hero-title">' + esc(item.title) + "</h1>" +
+      '<h1 class="hero-title' + (item.title.length > 26 ? " long" : "") + '">' + esc(item.title) + "</h1>" +
       '<div class="hero-meta"><span class="star">&#9733; ' + item.rating.toFixed(1) + "</span>" +
       (item.year ? "<span>" + esc(item.year) + "</span>" : "") +
       '<span class="hd-tag">HD</span><span>' + (item.type === "tv" ? "TV Show" : "Movie") + "</span></div>" +
@@ -247,7 +247,7 @@ function setView(view) {
   });
   window.scrollTo({ top: 0 });
 }
-function showHome() { setView("home"); }
+function showHome() { $("#searchInput").value = ""; setView("home"); }
 
 async function showGrid(key) {
   const s = SECTIONS[key];
@@ -457,7 +457,8 @@ async function openDetails(type, id, autoplay) {
         "</div>" : "") +
       '<div class="player-wrap">' +
         '<div class="player-frame" id="playerFrame">' +
-          '<div class="player-placeholder">Neeche se server select karo,<br>video yahin chalegi.</div>' +
+          '<div class="player-placeholder"><div><span class="big-play">' + ICONS.play + '</span>' +
+          "<h3>" + esc(item.title) + "</h3>Neeche se server select karo, video yahin chalegi.</div></div>" +
         "</div>" +
         '<div class="server-row" id="serverRow"></div>' +
         '<p class="server-note">Ek server na chale to dusra try karo. HD Hindi har title par available nahi hoti, ' +
