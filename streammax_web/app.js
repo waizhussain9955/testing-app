@@ -352,11 +352,15 @@ function serverList(item) {
   const list = item.type === "tv" ? [
     ["Server 1 HD", "https://vidlink.pro/tv/" + item.id + "/" + s + "/" + e + "?primaryColor=e50914&autoplay=true"],
     ["Server 2 HD", "https://vidsrc.buzz/embed/tv/" + item.id + "/" + s + "/" + e],
-    ["Server 3 HD", "https://vidsrc.net/embed/tv?tmdb=" + item.id + "&season=" + s + "&episode=" + e]
+    ["Server 3 HD", "https://vidsrc.net/embed/tv?tmdb=" + item.id + "&season=" + s + "&episode=" + e],
+    ["Server 4 HD", "https://autoembed.to/tv/tmdb/" + item.id + "-" + s + "-" + e],
+    ["Server 5 HD", "https://vidsrc.to/embed/tv/" + item.id + "/" + s + "/" + e]
   ] : [
     ["Server 1 HD", "https://vidlink.pro/movie/" + item.id + "?primaryColor=e50914&autoplay=true"],
     ["Server 2 HD", "https://vidsrc.buzz/embed/movie/" + item.id],
-    ["Server 3 HD", "https://vidsrc.net/embed/movie?tmdb=" + item.id]
+    ["Server 3 HD", "https://vidsrc.net/embed/movie?tmdb=" + item.id],
+    ["Server 4 HD", "https://autoembed.to/movie/tmdb/" + item.id],
+    ["Server 5 HD", "https://vidsrc.to/embed/movie/" + item.id]
   ];
   if (state.imdbId) {
     const ss = String(s).padStart(2, "0"), ee = String(e).padStart(2, "0");
