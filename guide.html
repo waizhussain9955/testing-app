@@ -25,7 +25,7 @@
 html{scroll-behavior:smooth}
 body{background:var(--bg);color:var(--text);font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;line-height:1.65;font-size:15.5px;-webkit-font-smoothing:antialiased}
 a{color:#ff6b73;text-decoration:none}
-.container{max-width:860px;margin:0 auto;padding:0 24px}
+.container{max-width:1180px;margin:0 auto;padding:0 24px}
 .navbar{position:sticky;top:0;z-index:50;background:rgba(11,13,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
 .nav-inner{display:flex;align-items:center;justify-content:space-between;height:64px}
 .brand-link{display:flex;align-items:center;gap:10px;color:var(--text);font-weight:800;font-size:18px}
@@ -87,8 +87,9 @@ footer{border-top:1px solid var(--border);margin-top:56px;padding:32px 0 44px;co
   <nav class="navbar">
     <div class="container nav-inner">
       <a href="index.html" class="brand-link">
-        <img src="streammax_wordmark_logo.png" alt="StreamMax Logo" class="brand-wordmark">
-        <span class="brand-text" style="font-size: 14px; color: #9EA3AE; border-left: 1px solid #333; padding-left: 10px; margin-left: 4px;">Help Center</span>
+        <img src="streammax_icon_512.png" alt="StreamMax logo" style="width:34px;height:34px;border-radius:8px">
+        <span style="font-family:'Sora',sans-serif;font-weight:800;font-size:19px;color:var(--text)">StreamMax</span>
+        <span class="brand-text" style="font-size: 14px; color: #9EA3AE; border-left: 1px solid #333; padding-left: 10px; margin-left: 4px;">Help Guide</span>
       </a>
 
       <div style="display: flex; align-items: center; gap: 16px;">
@@ -119,6 +120,7 @@ footer{border-top:1px solid var(--border);margin-top:56px;padding:32px 0 44px;co
         <a href="#install-steps" class="jump-chip">4-Step Fresh Install</a>
         <a href="#updates" class="jump-chip">In-App Auto Updates</a>
         <a href="#offline-mode" class="jump-chip">Offline Airplane Mode</a>
+        <a href="#tv-install" class="jump-chip">Install on Android TV</a>
       </div>
     </section>
 
@@ -323,12 +325,49 @@ footer{border-top:1px solid var(--border);margin-top:56px;padding:32px 0 44px;co
         </ul>
       </div>
     </section>
+    <!-- TV INSTALL -->
+    <section class="guide-section" id="tv-install">
+      <div class="guide-card">
+        <div class="card-title-group">
+          <div class="card-icon icon-red">TV</div>
+          <div>
+            <h3>Install StreamMax TV on Android TV / Google TV</h3>
+            <p style="color: var(--text-muted); font-size: 13px;">Big-screen version with remote control, Hindi audio, Favorites and resume</p>
+          </div>
+        </div>
+        <ul class="steps-list">
+          <li class="step-item"><div class="step-item-content">
+            <h4>1. Download StreamMax TV</h4>
+            <p>On your phone or computer, open the StreamMax website and tap <strong>Download StreamMax TV</strong> in the TV App section. You will get <strong>StreamMaxTV.apk</strong>.</p>
+          </div></li>
+          <li class="step-item"><div class="step-item-content">
+            <h4>2. Send the APK to your TV</h4>
+            <p>Use a USB drive, or install a file-transfer app such as <strong>Send files to TV</strong> on both your phone and TV, then send StreamMaxTV.apk to the TV.</p>
+          </div></li>
+          <li class="step-item"><div class="step-item-content">
+            <h4>3. Allow installation on the TV</h4>
+            <p>Open the APK with your TV file manager. If the TV asks, go to <strong>Settings → Apps → Special access → Install unknown apps</strong> and allow your file manager.</p>
+          </div></li>
+          <li class="step-item"><div class="step-item-content">
+            <h4>4. Install and open</h4>
+            <p>Choose <strong>Install</strong>, then open <strong>StreamMax TV</strong> from your TV home screen. Use the remote arrows to move, <strong>OK</strong> to select and play/pause, and <strong>Back</strong> to return.</p>
+          </div></li>
+          <li class="step-item"><div class="step-item-content">
+            <h4>5. Updates come inside the app</h4>
+            <p>When a new TV version is released, StreamMax TV shows an update popup on launch. Choose <strong>Update</strong> and the new version downloads and installs from inside the app — no USB needed again.</p>
+          </div></li>
+        </ul>
+        <div class="callout">
+          <div><strong>Note:</strong> StreamMax TV is for Android TV and Google TV. It is a separate app from the mobile version, with its own version number.</div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
     <div class="container">
       <p>© 2026 StreamMax Media. Developed by Waiz Hussain. All rights reserved.</p>
-      <p style="margin-top: 6px;"><a href="index.html">← Return to StreamMax Home</a></p>
+      <p style="margin-top: 6px;"><a href="index.html">Home</a> · <a href="index.html#tv-app">TV App</a> · <a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms</a></p>
     </div>
   </footer>
 
