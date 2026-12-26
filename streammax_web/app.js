@@ -5,6 +5,9 @@ const TMDB = "https://api.themoviedb.org/3";
 const API_KEY = "15d2ea6d0dc1d476efbca3eba2b9bbfb";
 const IMG = "https://image.tmdb.org/t/p/w780";
 const IMG_BIG = "https://image.tmdb.org/t/p/original";
+/* MovieBox direct server ka darmiyani address (Cloudflare Worker).
+   Worker deploy honay ke baad us ka URL yahan lagega. */
+const MOVIEBOX_PROXY = "";
 
 const $ = (s, el) => (el || document).querySelector(s);
 const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
@@ -59,7 +62,8 @@ const state = {
   season: 1,
   episode: 1,
   server: 0,
-  imdbId: null
+  imdbId: null,
+  movieBox: null
 };
 
 /* ---------- helpers ---------- */
@@ -382,13 +386,46 @@ function playServer(index) {
   addHistory(item);
   frame.scrollIntoView({ behavior: "smooth", block: "center" });
 }
+function playMovieBox() {
+  const item = state.details;
+  const mb = state.movieBox;
+  if (!item || !mb || !mb.streams.length) return;
+  const pick = mb.streams.find(x => x.quality === "720") ||
+    mb.streams.find(x => x.quality === "1080") || mb.streams[0];
+  const frame = $("#playerFrame");
+  frame.innerHTML = '<video controls autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%;background:#000" src="' +
+    esc(pick.url) + '"></video>';
+  $$(".server-btn").forEach(b => b.classList.toggle("active", b.dataset.server === "moviebox"));
+  addHistory(item);
+  frame.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+async function resolveMovieBox(item) {
+  state.movieBox = null;
+  if (!MOVIEBOX_PROXY) return;
+  try {
+    const qs = new URLSearchParams({
+      title: item.title, year: item.year || "", type: item.type,
+      season: state.season, episode: state.episode
+    });
+    const res = await fetch(MOVIEBOX_PROXY + "/resolve?" + qs.toString());
+    const data = await res.json();
+    if (data.ok && data.streams && data.streams.length &&
+        state.details && state.details.id === item.id) {
+      state.movieBox = data;
+      renderServerButtons();
+    }
+  } catch (e) { /* MovieBox na mile to baqi servers hain */ }
+}
 function renderServerButtons() {
   const item = state.details;
   const servers = serverList(item);
-  $("#serverRow").innerHTML = servers.map((s, i) =>
+  const mbBtn = state.movieBox
+    ? '<button class="server-btn" data-server="moviebox">Direct HD (MovieBox)</button>' : "";
+  $("#serverRow").innerHTML = mbBtn + servers.map((s, i) =>
     '<button class="server-btn' + (i === state.server ? " active" : "") + '" data-server="' + i + '">' + esc(s[0]) + "</button>"
   ).join("");
-  $$("[data-server]").forEach(b => b.addEventListener("click", () => playServer(Number(b.dataset.server))));
+  $$("[data-server]").forEach(b => b.addEventListener("click", () =>
+    b.dataset.server === "moviebox" ? playMovieBox() : playServer(Number(b.dataset.server))));
 }
 async function loadEpisodes() {
   const item = state.details;
@@ -474,6 +511,7 @@ async function openDetails(type, id, autoplay) {
         '<div class="row-scroll">' + similar.map(cardHTML).join("") + "</div></section>" : "");
 
     renderServerButtons();
+    resolveMovieBox(item);
     bindCards(view);
     $("#backBtn").addEventListener("click", () => history.back());
     $("#detailsWatch").addEventListener("click", () => playServer(0));
@@ -489,10 +527,12 @@ async function openDetails(type, id, autoplay) {
         state.episode = 1;
         loadEpisodes();
         renderServerButtons();
+        resolveMovieBox(item);
       });
       $("#episodeSelect").addEventListener("change", ev => {
         state.episode = Number(ev.target.value);
         renderServerButtons();
+        resolveMovieBox(item);
       });
     }
     history.pushState({ view: "details", type, id }, "", "#" + type + "/" + id);
