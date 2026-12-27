@@ -385,8 +385,7 @@ function playServer(index) {
   const src = servers[state.server][1];
   // sandbox: ads ke popup block. Sirf un players par jo is ke sath chalte hain;
   // baqi players sandbox dekh kar mana kar dete hain, un ke ads andar se roke jate hain.
-  const sandbox = src.includes("vidlink.pro")
-    ? ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"' : "";
+  const sandbox = ""; // sab players sandbox pakar lete hain, is liye shield hi raasta hai
   frame.innerHTML = '<iframe src="' + esc(src) +
     '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="origin"' +
     sandbox + "></iframe>";
@@ -522,7 +521,7 @@ async function openDetails(type, id, autoplay) {
         "</div>" +
         '<div class="server-row" id="serverRow"></div>' +
         '<p class="server-note">Ek server na chale to dusra try karo. HD Hindi har title par available nahi hoti, ' +
-        "jis par na ho wahan Server 1, 2 ya 3 chalao.</p>" +
+        "jis par na ho wahan Server 1 ya 2 chalao.</p>" +
       "</div>" +
       (similar.length ?
         '<section class="row"><div class="row-head"><h2 class="row-title"><span class="row-icon">' +
