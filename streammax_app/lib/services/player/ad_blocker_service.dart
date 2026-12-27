@@ -6,33 +6,12 @@ class AdBlockerService {
   static const Set<String> trustedDomains = {
     // Primary Stream Mirrors & Player Hosts
     'vidlink.pro',
-    'vidsrc.net',
-    'vidsrc.me',
-    'vidsrc.to',
-    'vidsrc.rip',
-    'vidsrc.sh',
+    'vidfast.vc',
     'vidsrc.buzz',
-    'vidsrc.xyz',
-    'vidsrc.icu',
-    'vidsrc.cc',
-    'vidsrc.in',
-    'vidsrc.pm',
-    'vidsrc.pro',
-    'vidsrc.nl',
-    'vidsrc.stream',
-    'vidsrc.vip',
-    'vidsrc.ws',
-    'vidsrc.dev',
-    'vidsrc.co',
-    'vidsrc2.to',
     'cloudnestra.com',
     'prorcp.com',
     'videasy.net',
     'streamingnow.mov',
-    'autoembed.to',
-    'autoembed.me',
-    'autoembed.co',
-    'autoembed.cc',
     'multiembed.mov',
     '2embed.cc',
     '2embed.org',
@@ -171,7 +150,7 @@ class AdBlockerService {
   }
 
   /// Permits nested player `<iframe>` subframes (whose rotating video CDN domains vary
-  /// across mirrors like VidSrc, AutoEmbed, EmbedSu) as long as they are valid HTTP(S)/blob
+  /// across mirrors like VidLink, VidFast, EmbedSu) as long as they are valid HTTP(S)/blob
   /// URLs and do not match blocked ad/malware hosts or `.apk` drops.
   static bool isSafeSubframeUrl(String rawUrl) {
     return !isExplicitlyBlockedUrl(rawUrl);

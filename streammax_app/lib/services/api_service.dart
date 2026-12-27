@@ -440,7 +440,71 @@ class ApiService {
     );
   }
 
-  /// Generate high-speed active mirror streams for Movie or TV Episode with Hindi / Multi-Audio support
+  /// Definite Play4u availability answers, cached per title/episode for
+  /// the app session so server lists do not re-check on every open.
+  static final Map<String, bool> _hdHindiAvailabilityCache = {};
+
+  static String _hdHindiCacheKey(String imdbId, bool isTv, int season, int episode) =>
+      isTv ? '$imdbId/s$season/e$episode' : imdbId;
+
+  /// Checks whether Play4u actually carries this title/episode before the
+  /// HD Hindi server is offered (Abdul's rule: only servers where the
+  /// movie is actually available should show, Hindi server last).
+  ///
+  /// Definite answers (HTTP 200 player page / HTTP 404 not-found) are
+  /// cached for the session. A timeout or network error returns false
+  /// (server hidden) but is NOT cached, so the next open retries instead
+  /// of hiding HD Hindi for the whole session on one bad network moment.
+  static Future<bool> checkHdHindiAvailable({
+    String? imdbId,
+    int? tmdbId,
+    bool isTv = false,
+    int season = 1,
+    int episode = 1,
+  }) async {
+    final imdb = (imdbId != null && imdbId.isNotEmpty)
+        ? imdbId
+        : (tmdbId == 1399 ? 'tt0944947' : null);
+    if (imdb == null) return false;
+    final key = _hdHindiCacheKey(imdb, isTv, season, episode);
+    final cached = _hdHindiAvailabilityCache[key];
+    if (cached != null) return cached;
+    final s = season.toString().padLeft(2, '0');
+    final e = episode.toString().padLeft(2, '0');
+    final url = isTv
+        ? 'https://play4u.org/series/$imdb/s-$s/ep-$e'
+        : 'https://play4u.org/$imdb';
+    try {
+      final res = await http.get(
+        Uri.parse(url),
+        headers: const {
+          'User-Agent':
+              'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
+        },
+      ).timeout(const Duration(seconds: 3));
+      if (res.statusCode == 404) {
+        _hdHindiAvailabilityCache[key] = false;
+        return false;
+      }
+      if (res.statusCode != 200) return false;
+      final available =
+          !res.body.toLowerCase().contains('video not found');
+      _hdHindiAvailabilityCache[key] = available;
+      return available;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Generate servers for a Movie or TV Episode.
+  ///
+  /// Order (2026-12-28, Abdul approved): VidLink first so the default
+  /// tap plays, VidFast second (vidfast.vc direct, proven on the
+  /// streaming website), then the Hindi direct routes (MovieBox,
+  /// NetMirror) when resolved, and HD Hindi (Play4u) last — only when
+  /// [hdHindiAvailable] is true, i.e. availability was confirmed by
+  /// [checkHdHindiAvailable]. Dead VidSrc.to/.net and AutoEmbed embeds
+  /// were removed in this change.
   static List<StreamServer> generateServers(
     int id, {
     bool isTv = false,
@@ -451,261 +515,100 @@ class ApiService {
     String? netMirrorStreamUrl,
     String? movieBoxStreamUrl,
     String? originalLanguage,
+    bool hdHindiAvailable = false,
   }) {
     final List<StreamServer> list = [];
 
-    // HD Hindi server (Play4u): direct player by IMDb id, Hindi audio
-    // included. Replaces the old EmbedSu / VidSrc RIP / 2Embed servers.
-    void addHdHindiServer() {
-      final imdb = (imdbId != null && imdbId!.isNotEmpty)
-          ? imdbId!
-          : (id == 1399 ? 'tt0944947' : null);
-      if (imdb == null) return;
-      final s = season.toString().padLeft(2, '0');
-      final e = episode.toString().padLeft(2, '0');
+    void addServer(String label, String quality, String url) {
       list.add(
         StreamServer(
           id: list.length + 1,
-          name: 'Server ${list.length + 1} (🇮🇳 HD Hindi)',
-          quality: '1080p HD',
-          url: isTv
+          name: 'Server ${list.length + 1} ($label)',
+          quality: quality,
+          url: url,
+        ),
+      );
+    }
+
+    // Server 1: VidLink (proven full playback on website + app).
+    addServer(
+      'VidLink HD',
+      '1080p HD',
+      isTv
+          ? 'https://vidlink.pro/tv/$id/$season/$episode?primaryColor=e50914'
+          : 'https://vidlink.pro/movie/$id?primaryColor=e50914',
+    );
+
+    // Server 2: VidFast (vidfast.vc direct host; the redirecting
+    // vidfast.pro address stalled in Abdul's browser on the website).
+    addServer(
+      'VidFast HD',
+      '1080p HD',
+      isTv
+          ? 'https://vidfast.vc/tv/$id/$season/$episode'
+          : 'https://vidfast.vc/movie/$id',
+    );
+
+    // Pakistani drama exception: TMDB 233732 ("All the Love Our Hearts
+    // Carry", first aired 2026-12-04) has no direct source anywhere —
+    // NetMirror search returns 0 results and MovieBox has no matching
+    // title (both verified live). The only embed proven to list live
+    // servers for it, including Urdu servers, is VidSrc Buzz, loaded
+    // directly instead of through the 2Embed wrapper (one fewer iframe
+    // hop, and player-capture download can see the video element).
+    // Kept for this one title only; every other VidSrc server is gone.
+    if (isTv && originalLanguage == 'ur' && id == 233732) {
+      addServer(
+        'VidSrc Buzz - Direct Urdu',
+        '1080p HD',
+        'https://vidsrc.buzz/embed/tv/$id/$season/$episode',
+      );
+    }
+
+    // MovieBox direct MP4 (Hindi dub when resolved in Hindi mode).
+    // The dummy-notice guard from f20e5bc still rejects the ~23s
+    // legacy notice stream and auto-falls-back, so this route can
+    // never trap the user on the notice.
+    if (movieBoxStreamUrl != null && movieBoxStreamUrl.isNotEmpty) {
+      addServer(
+        isHindiAudio
+            ? 'MovieBox VIP - 🇮🇳 100% Real Hindi Dub'
+            : 'Direct Fast HD MP4',
+        '720p / 1080p HD',
+        movieBoxStreamUrl,
+      );
+    }
+
+    // NetMirror multi-audio HLS (only when user chose Hindi mode).
+    if (isHindiAudio &&
+        netMirrorStreamUrl != null &&
+        netMirrorStreamUrl.isNotEmpty) {
+      addServer(
+        'NetMirror VIP - 🇮🇳 Dual Audio HLS',
+        '1080p HD',
+        netMirrorStreamUrl,
+      );
+    }
+
+    // HD Hindi (Play4u) last, only when the title is confirmed there.
+    if (hdHindiAvailable) {
+      final imdb = (imdbId != null && imdbId.isNotEmpty)
+          ? imdbId
+          : (id == 1399 ? 'tt0944947' : null);
+      if (imdb != null) {
+        final s = season.toString().padLeft(2, '0');
+        final e = episode.toString().padLeft(2, '0');
+        addServer(
+          '🇮🇳 HD Hindi',
+          '1080p HD',
+          isTv
               ? 'https://play4u.org/series/$imdb/s-$s/ep-$e'
               : 'https://play4u.org/$imdb',
-        ),
-      );
+        );
+      }
     }
 
-    // 1. MovieBox Direct HD MP4 Stream (100% clean direct CDN playback — fastest start)
-    if (movieBoxStreamUrl != null && movieBoxStreamUrl.isNotEmpty) {
-      list.add(
-        StreamServer(
-          id: list.length + 1,
-          name: isHindiAudio
-              ? 'Server ${list.length + 1} (MovieBox VIP - 🇮🇳 100% Real Hindi Dub)'
-              : 'Server ${list.length + 1} (Direct Fast HD MP4)',
-          quality: '720p / 1080p HD',
-          url: movieBoxStreamUrl,
-        ),
-      );
-    }
-
-    // 2. NetMirror Multi-Audio HLS stream (ONLY when user explicitly chose Hindi mode!)
-    if (isHindiAudio && netMirrorStreamUrl != null && netMirrorStreamUrl.isNotEmpty) {
-      list.add(
-        StreamServer(
-          id: list.length + 1,
-          name: 'Server ${list.length + 1} (NetMirror VIP - 🇮🇳 Dual Audio HLS)',
-          quality: '1080p HD',
-          url: netMirrorStreamUrl,
-        ),
-      );
-    }
-
-    if (isTv) {
-      // 1. Pakistani Drama Serials (Urdu Original) - prioritized verified Asian TV mirrors
-      if (originalLanguage == 'ur') {
-        // "All the Love Our Hearts Carry" (TMDB 233732) only: this brand-new
-        // series (first aired 2026-12-04) has NO direct source anywhere —
-        // NetMirror search returns 0 results and MovieBox has no matching
-        // title (both verified live). The only embed path proven to list
-        // live servers for it is VidSrc Buzz (reached via 2Embed): its page
-        // returns ssr status "ok" with servers for S1E1, including Urdu
-        // servers. Load it directly instead of through the 2Embed wrapper
-        // (one fewer iframe hop = faster start, and the player-capture
-        // download can see the video element on the top frame instead of
-        // inside a nested cross-origin iframe). Other titles are untouched.
-        if (id == 233732) {
-          list.add(
-            StreamServer(
-              id: list.length + 1,
-              name: 'Server ${list.length + 1} (VidSrc Buzz - Direct Urdu)',
-              quality: '1080p HD',
-              url: 'https://vidsrc.buzz/embed/tv/$id/$season/$episode',
-            ),
-          );
-        }
-        list.addAll([
-          StreamServer(
-            id: list.length + 1,
-            name: 'Server ${list.length + 1} (AutoEmbed Pro - Fast Urdu)',
-            quality: '1080p HD',
-            url: 'https://autoembed.to/tv/tmdb/$id-$season-$episode',
-          ),
-          StreamServer(
-            id: list.length + 2,
-            name: 'Server ${list.length + 2} (VidLink Pro HLS)',
-            quality: '1080p HD',
-            url: 'https://vidlink.pro/tv/$id/$season/$episode?primaryColor=e50914',
-          ),
-          StreamServer(
-            id: list.length + 3,
-            name: 'Server ${list.length + 3} (VidSrc Net VIP - 🇵🇰 Fast Urdu Mirror)',
-            quality: '1080p HD',
-            url: 'https://vidsrc.net/embed/tv?tmdb=$id&season=$season&episode=$episode',
-          ),
-          StreamServer(
-            id: list.length + 4,
-            name: 'Server ${list.length + 4} (VidSrc To HD)',
-            quality: '1080p HD',
-            url: 'https://vidsrc.to/embed/tv/$id/$season/$episode',
-          ),
-        ]);
-        addHdHindiServer();
-        return list;
-      }
-
-      if (isHindiAudio) {
-        list.addAll([
-          StreamServer(
-            id: list.length + 1,
-            name: 'Server ${list.length + 1} (VidLink Pro - Multi-Audio)',
-            quality: '1080p HD',
-            url: 'https://vidlink.pro/tv/$id/$season/$episode?primaryColor=e50914',
-          ),
-          StreamServer(
-            id: list.length + 2,
-            name: 'Server ${list.length + 2} (AutoEmbed Pro - Fast Audio)',
-            quality: '1080p HD',
-            url: 'https://autoembed.to/tv/tmdb/$id-$season-$episode',
-          ),
-          StreamServer(
-            id: list.length + 3,
-            name: 'Server ${list.length + 3} (VidSrc To - Multi-Audio)',
-            quality: '1080p HD',
-            url: 'https://vidsrc.to/embed/tv/$id/$season/$episode',
-          ),
-          StreamServer(
-            id: list.length + 4,
-            name: 'Server ${list.length + 4} (VidSrc Net VIP - 🇮🇳 Multi-Audio)',
-            quality: '1080p HD',
-            url: 'https://vidsrc.net/embed/tv?tmdb=$id&season=$season&episode=$episode',
-          ),
-        ]);
-        addHdHindiServer();
-        return list;
-      }
-
-      list.addAll([
-        StreamServer(
-          id: list.length + 1,
-          name: 'Server ${list.length + 1} (VidLink Pro HLS)',
-          quality: '1080p HD',
-          url: 'https://vidlink.pro/tv/$id/$season/$episode?primaryColor=e50914',
-        ),
-        StreamServer(
-          id: list.length + 2,
-          name: 'Server ${list.length + 2} (AutoEmbed Pro - Fast CDN)',
-          quality: '1080p HD',
-          url: 'https://autoembed.to/tv/tmdb/$id-$season-$episode',
-        ),
-        StreamServer(
-          id: list.length + 3,
-          name: 'Server ${list.length + 3} (VidSrc To HD)',
-          quality: '1080p HD',
-          url: 'https://vidsrc.to/embed/tv/$id/$season/$episode',
-        ),
-        StreamServer(
-          id: list.length + 4,
-          name: 'Server ${list.length + 4} (VidSrc Net VIP - Instant 1080p)',
-          quality: '1080p HD',
-          url: 'https://vidsrc.net/embed/tv?tmdb=$id&season=$season&episode=$episode',
-        ),
-      ]);
-      addHdHindiServer();
-      return list;
-    } else {
-      // Pakistani Cinema / Urdu Movies
-      if (originalLanguage == 'ur') {
-        list.addAll([
-          StreamServer(
-            id: list.length + 1,
-            name: 'Server ${list.length + 1} (AutoEmbed Pro - Fast Urdu)',
-            quality: '1080p HD',
-            url: 'https://autoembed.to/movie/tmdb/$id',
-          ),
-          StreamServer(
-            id: list.length + 2,
-            name: 'Server ${list.length + 2} (VidLink Pro HLS)',
-            quality: '1080p HD',
-            url: 'https://vidlink.pro/movie/$id?primaryColor=e50914',
-          ),
-          StreamServer(
-            id: list.length + 3,
-            name: 'Server ${list.length + 3} (VidSrc To HD)',
-            quality: '1080p HD',
-            url: 'https://vidsrc.to/embed/movie/$id',
-          ),
-          StreamServer(
-            id: list.length + 4,
-            name: 'Server ${list.length + 4} (VidSrc Net VIP - 🇵🇰 Fast Urdu Mirror)',
-            quality: '1080p HD',
-            url: 'https://vidsrc.net/embed/movie?tmdb=$id',
-          ),
-        ]);
-        addHdHindiServer();
-        return list;
-      }
-
-      if (isHindiAudio) {
-        list.addAll([
-          StreamServer(
-            id: list.length + 1,
-            name: 'Server ${list.length + 1} (VidLink Pro - Multi-Audio)',
-            quality: '1080p HD',
-            url: 'https://vidlink.pro/movie/$id?primaryColor=e50914',
-          ),
-          StreamServer(
-            id: list.length + 2,
-            name: 'Server ${list.length + 2} (AutoEmbed Pro - Fast Audio)',
-            quality: '1080p HD',
-            url: 'https://autoembed.to/movie/tmdb/$id',
-          ),
-          StreamServer(
-            id: list.length + 3,
-            name: 'Server ${list.length + 3} (VidSrc To - Multi-Audio)',
-            quality: '1080p HD',
-            url: 'https://vidsrc.to/embed/movie/$id',
-          ),
-          StreamServer(
-            id: list.length + 4,
-            name: 'Server ${list.length + 4} (VidSrc Net VIP - 🇮🇳 Multi-Audio)',
-            quality: '1080p HD',
-            url: 'https://vidsrc.net/embed/movie?tmdb=$id',
-          ),
-        ]);
-        addHdHindiServer();
-        return list;
-      }
-
-      list.addAll([
-        StreamServer(
-          id: list.length + 1,
-          name: 'Server ${list.length + 1} (VidLink Pro HLS)',
-          quality: '1080p HD',
-          url: 'https://vidlink.pro/movie/$id?primaryColor=e50914',
-        ),
-        StreamServer(
-          id: list.length + 2,
-          name: 'Server ${list.length + 2} (AutoEmbed Pro - Fast CDN)',
-          quality: '1080p HD',
-          url: 'https://autoembed.to/movie/tmdb/$id',
-        ),
-        StreamServer(
-          id: list.length + 3,
-          name: 'Server ${list.length + 3} (VidSrc To HD)',
-          quality: '1080p HD',
-          url: 'https://vidsrc.to/embed/movie/$id',
-        ),
-        StreamServer(
-          id: list.length + 4,
-          name: 'Server ${list.length + 4} (VidSrc Net VIP - Instant 1080p)',
-          quality: '1080p HD',
-          url: 'https://vidsrc.net/embed/movie?tmdb=$id',
-        ),
-      ]);
-      addHdHindiServer();
-      return list;
-    }
+    return list;
   }
 
   static List<Movie> _getSampleMovies() {

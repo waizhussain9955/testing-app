@@ -338,6 +338,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
               season: season,
               episode: episode,
               imdbId: _currentMovie.imdbId,
+              // Hindi server already pinned first above; do not repeat
+              // HD Hindi at the end of the generated list.
+              hdHindiAvailable: false,
             ),
           ],
           episodeTitle: title,
@@ -383,6 +386,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
               season: season,
               episode: episode,
               imdbId: _currentMovie.imdbId,
+              // HD Hindi already pinned first above; no duplicate.
+              hdHindiAvailable: false,
             ),
           ],
           episodeTitle: title,
@@ -397,6 +402,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Future<void> _downloadEpisode(Episode episode) async {
+    final hdHindiAvailable = await ApiService.checkHdHindiAvailable(
+      imdbId: _currentMovie.imdbId,
+      tmdbId: _currentMovie.id,
+      isTv: _currentMovie.mediaType == 'tv',
+      season: episode.seasonNumber,
+      episode: episode.episodeNumber,
+    );
     final servers = ApiService.generateServers(
       _currentMovie.id,
       isTv: _currentMovie.mediaType == 'tv',
@@ -405,6 +417,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       isHindiAudio: _isHindiAudio,
       originalLanguage: _currentMovie.originalLanguage,
       imdbId: _currentMovie.imdbId,
+      hdHindiAvailable: hdHindiAvailable,
     );
     if (!mounted) return;
     await showDownloadServerSheet(
@@ -501,6 +514,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       return;
     }
     final firstEp = eps.first;
+    final hdHindiAvailable = await ApiService.checkHdHindiAvailable(
+      imdbId: _currentMovie.imdbId,
+      tmdbId: _currentMovie.id,
+      isTv: _currentMovie.mediaType == 'tv',
+      season: _selectedSeasonNumber,
+      episode: firstEp.episodeNumber,
+    );
     final servers = ApiService.generateServers(
       _currentMovie.id,
       isTv: _currentMovie.mediaType == 'tv',
@@ -509,6 +529,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       isHindiAudio: _isHindiAudio,
       originalLanguage: _currentMovie.originalLanguage,
       imdbId: _currentMovie.imdbId,
+      hdHindiAvailable: hdHindiAvailable,
     );
     if (!mounted) return;
     await showDownloadServerSheet(

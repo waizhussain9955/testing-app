@@ -305,9 +305,9 @@ class DownloadService {
   static const String _storageKey = 'streammax_offline_downloads';
   static const List<String> _embedHosts = [
     'vidlink.pro',
+    'vidfast.',
     'videasy.net',
-    'vidsrc.',
-    'autoembed.',
+    'vidsrc.buzz',
     '2embed.',
     'smashystream.',
     'multiembed.mov',
@@ -1929,7 +1929,7 @@ class DownloadService {
   /// 1. the server URL itself is a direct file (.mp4/.mkv) -> download it;
   /// 2. the server URL itself is an HLS playlist (.m3u8) -> download its
   ///    segments ([_downloadHls]);
-  /// 3. the server is an embed page (VidLink / VidSrc / AutoEmbed...) ->
+  /// 3. the server is an embed page (VidLink / VidFast...) ->
   ///    try the existing [resolveDirectMediaUrl] extraction; a direct file
   ///    found that way is downloaded, otherwise the download fails with an
   ///    honest per-server message naming that server and suggesting
@@ -2116,6 +2116,16 @@ class DownloadService {
       final label = 'S$seasonNumber E${ep.episodeNumber}';
       final DownloadResult result;
       if (serverIndex != null) {
+        // HD Hindi is last, so earlier indices never shift; checking
+        // per episode keeps a picked HD Hindi index honest (an episode
+        // Play4u does not carry falls back to Auto below).
+        final hdHindiAvailable = await ApiService.checkHdHindiAvailable(
+          imdbId: movie.imdbId,
+          tmdbId: movie.id,
+          isTv: movie.mediaType == 'tv',
+          season: seasonNumber,
+          episode: ep.episodeNumber,
+        );
         final epServers = ApiService.generateServers(
           movie.id,
           isTv: movie.mediaType == 'tv',
@@ -2124,6 +2134,7 @@ class DownloadService {
           isHindiAudio: isHindiAudio,
           originalLanguage: movie.originalLanguage,
           imdbId: movie.imdbId,
+          hdHindiAvailable: hdHindiAvailable,
         );
         final epServer = (serverIndex >= 0 && serverIndex < epServers.length)
             ? epServers[serverIndex]

@@ -51,6 +51,17 @@ class StreamResolverService {
     String? movieBoxUrl;
     String? netMirrorUrl;
 
+    // HD Hindi (Play4u) availability runs in parallel with the Hindi
+    // providers below (3s bounded, session-cached), so the server list
+    // is not slowed and HD Hindi only shows when the title is there.
+    final hdHindiFuture = ApiService.checkHdHindiAvailable(
+      imdbId: movie.imdbId,
+      tmdbId: movie.id,
+      isTv: isTv,
+      season: season,
+      episode: episode,
+    );
+
     final shouldCheckHindiProviders =
         isHindiAudio || movie.prefersHindiDubByDefault;
 
@@ -91,6 +102,8 @@ class StreamResolverService {
       movieBoxUrl = match?.streamUrl;
     }
 
+    final hdHindiAvailable = await hdHindiFuture;
+
     final rawServers = ApiService.generateServers(
       movie.id,
       isTv: isTv,
@@ -101,6 +114,7 @@ class StreamResolverService {
       movieBoxStreamUrl: movieBoxUrl,
       originalLanguage: movie.originalLanguage,
       imdbId: movie.imdbId,
+      hdHindiAvailable: hdHindiAvailable,
     );
 
     // Filter out any malformed/invalid URLs before handing to PlayerScreen
