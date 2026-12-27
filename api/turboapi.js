@@ -6,6 +6,7 @@ function stripAds(value) {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
       const key = k.toLowerCase();
+      if (key === "yar") { continue; }
       if (key.startsWith("ads") || key === "direct_link" || key === "vast" || key === "ad_url") {
         out[k] = Array.isArray(v) ? [] : (v && typeof v === "object" ? { status: 0 } : v);
         continue;
