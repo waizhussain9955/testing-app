@@ -354,7 +354,7 @@ async function loadMore() {
 // Khaas titles ke manual servers (TMDB id -> [naam, link]).
 // Ye catalog servers nahi hain, sirf in titles par aate hain.
 const MANUAL_SERVERS = {
-  4251: ["HD Hindi (Full)", "https://streammax-moviebox.vercel.app/api/turbo?code=qa3y"] // Veer-Zaara 2004, 1080p Hindi
+  4251: ["HD Hindi (Full)", "https://turboembed.com/qa3y"] // Veer-Zaara 2004, 1080p Hindi
 };
 function serverList(item) {
   const s = state.season, e = state.episode;
@@ -396,6 +396,17 @@ function playServer(index) {
   frame.innerHTML = '<iframe src="' + esc(src) +
     '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="origin"' +
     sandbox + "></iframe>";
+  if (!sandbox) {
+    // Shield: pehla click pardah kha jata hai, ghalti se ad nahi khulta.
+    // User ko pehle bata diya jata hai ke ad khule to band kar de.
+    const shield = document.createElement("button");
+    shield.className = "player-shield";
+    shield.innerHTML = "<span class=\"shield-play\">\u25B6</span>" +
+      "<span>Play karne ke liye click karo</span>" +
+      "<small>Ad khule to use band karke wapas aa jana, movie yahin chalegi</small>";
+    shield.addEventListener("click", () => shield.remove());
+    frame.appendChild(shield);
+  }
   $$(".server-btn").forEach((b, i) => b.classList.toggle("active", i === state.server));
   addHistory(item);
   frame.scrollIntoView({ behavior: "smooth", block: "center" });

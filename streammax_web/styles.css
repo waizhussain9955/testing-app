@@ -385,3 +385,16 @@ svg{fill:currentColor;flex:none}
 }
 .player-placeholder .big-play svg{width:30px;height:30px;margin-left:4px}
 .player-placeholder h3{font-family:Sora,sans-serif;color:#fff;font-size:21px;margin-bottom:7px}
+
+/* Player shield (ads wale servers ke liye) */
+#playerFrame { position: relative; }
+.player-shield {
+  position: absolute; inset: 0; z-index: 5; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(5,5,5,.55); color: #fff; border: 0; font: inherit; font-size: 18px; font-weight: 700;
+}
+.player-shield small { font-size: 13px; font-weight: 400; color: #ccc; padding: 0 16px; text-align: center; }
+.shield-play {
+  width: 72px; height: 72px; border-radius: 50%; background: #F00012; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 28px; padding-left: 5px;
+}
