@@ -47,6 +47,7 @@ async function authHeaders() {
     try {
       const res = await fetch(API + "/subject/everyone-search", { headers: BASE_HEADERS });
       const xUser = res.headers.get("x-user");
+      lastDebug.token = { status: res.status, hasXUser: !!xUser };
       if (xUser) {
         const parsed = JSON.parse(xUser);
         if (parsed.token) {
@@ -106,6 +107,7 @@ function rankItems(items, title, year, isTv) {
   return scored.sort((a, b) => b.score - a.score).map(x => x.item);
 }
 
+let lastDebug = {};
 async function searchKeyword(keyword, headers) {
   try {
     const res = await fetch(API + "/subject/search", {
@@ -113,10 +115,16 @@ async function searchKeyword(keyword, headers) {
       headers,
       body: JSON.stringify({ keyword, page: 1, perPage: 10, subjectType: 0 })
     });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.data && data.data.items) || [];
-  } catch (e) { return []; }
+    const text = await res.text();
+    let data = {};
+    try { data = JSON.parse(text); } catch (e) {}
+    const items = (data.data && data.data.items) || [];
+    lastDebug.search = { keyword, status: res.status, code: data.code, message: data.message, count: items.length, sample: text.slice(0, 200) };
+    return items;
+  } catch (e) {
+    lastDebug.search = { keyword, error: String(e && e.message || e) };
+    return [];
+  }
 }
 
 async function fetchStreams(subjectId, detailPath, headers, isTv, season, episode) {
@@ -161,6 +169,9 @@ async function resolve(params) {
     if (sid && !seen.has(sid)) { seen.add(sid); combined.push(item); }
   }
   const ranked = rankItems(combined, title, year, isTv);
+  lastDebug.combined = combined.length;
+  lastDebug.ranked = ranked.length;
+  lastDebug.titles = combined.slice(0, 5).map(i => i.title);
   for (const item of ranked.slice(0, 3)) {
     let subjectId = String(item.subjectId || "");
     let detailPath = String(item.detailPath || "");
@@ -183,11 +194,12 @@ async function resolve(params) {
       }
     } catch (e) { /* original subject se try karo */ }
     const streams = await fetchStreams(subjectId, detailPath, headers, isTv, season, episode);
+    lastDebug.streams = streams.length;
     if (streams.length) {
       return { ok: true, matchedTitle: item.title || title, streams };
     }
   }
-  return { ok: false, error: "not found" };
+  return { ok: false, error: "not found", debug: lastDebug };
 }
 
 export default {
