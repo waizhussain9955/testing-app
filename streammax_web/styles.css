@@ -401,3 +401,14 @@ svg{fill:currentColor;flex:none}
 
 .brand-logo{height:36px;width:auto;display:block}
 @media (max-width:640px){.brand-logo{height:28px}}
+
+/* Audit fixes 2026-12-27 */
+.topbar{background:#050505}
+.hero-content{padding-left:84px}
+.hero-dots{left:84px}
+.sidebar{overflow-y:auto}
+.app-card{padding:12px 12px}
+.app-card-icon{margin-bottom:6px}
+.app-card-icon svg{width:26px;height:26px}
+.app-card p{margin-bottom:8px}
+@media (max-width:640px){.hero-content{padding-left:22px}.hero-dots{left:22px}.hero-arrow.prev{left:8px}.hero-arrow.next{right:8px}}

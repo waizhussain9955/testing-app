@@ -178,18 +178,23 @@ function renderHero() {
 
   $("#heroWatch").addEventListener("click", () => openDetails(item.type, item.id, true));
   $("#heroList").addEventListener("click", () => { toggleList(item); renderHero(); });
-  $("#heroPrev").addEventListener("click", () => stepHero(-1));
-  $("#heroNext").addEventListener("click", () => stepHero(1));
+  $("#heroPrev").addEventListener("click", () => stepHero(-1, true));
+  $("#heroNext").addEventListener("click", () => stepHero(1, true));
   $$("[data-dot]", hero).forEach(d => d.addEventListener("click", () => {
     state.heroIndex = Number(d.dataset.dot); renderHero(); restartHeroTimer();
   }));
 }
-function stepHero(dir) {
+function stepHero(dir, manual) {
   const n = state.heroItems.length;
   if (!n) return;
   state.heroIndex = (state.heroIndex + dir + n) % n;
   renderHero();
-  restartHeroTimer();
+  clearInterval(state.heroTimer);
+  if (manual) {
+    state.heroTimer = setTimeout(restartHeroTimer, 15000);
+  } else {
+    restartHeroTimer();
+  }
 }
 function restartHeroTimer() {
   clearInterval(state.heroTimer);
@@ -586,6 +591,7 @@ function navigate(key) {
 }
 $$("[data-nav]").forEach(el => el.addEventListener("click", ev => {
   ev.preventDefault();
+  $("#searchInput").value = "";
   navigate(el.dataset.nav);
 }));
 $("#loadMore").addEventListener("click", loadMore);
