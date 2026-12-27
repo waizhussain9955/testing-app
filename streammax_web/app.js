@@ -351,6 +351,11 @@ async function loadMore() {
 }
 
 /* ---------- details & player ---------- */
+// Khaas titles ke manual servers (TMDB id -> [naam, link]).
+// Ye catalog servers nahi hain, sirf in titles par aate hain.
+const MANUAL_SERVERS = {
+  4251: ["HD Hindi (Full)", "https://turboembed.com/qa3y"] // Veer-Zaara 2004, 1080p Hindi
+};
 function serverList(item) {
   const s = state.season, e = state.episode;
   const list = item.type === "tv" ? [
@@ -366,6 +371,9 @@ function serverList(item) {
     ["Server 4 HD", "https://autoembed.to/movie/tmdb/" + item.id],
     ["Server 5 HD", "https://vidsrc.to/embed/movie/" + item.id]
   ];
+  if (item.type !== "tv" && MANUAL_SERVERS[item.id]) {
+    list.unshift(MANUAL_SERVERS[item.id]);
+  }
   if (state.imdbId) {
     const ss = String(s).padStart(2, "0"), ee = String(e).padStart(2, "0");
     list.push(["HD Hindi", item.type === "tv"
@@ -381,7 +389,9 @@ function playServer(index) {
   state.server = Math.min(index, servers.length - 1);
   const frame = $("#playerFrame");
   frame.innerHTML = '<iframe src="' + esc(servers[state.server][1]) +
-    '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="origin"></iframe>';
+    '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="origin"' +
+    // sandbox: ads ke popup tabs aur page redirect block, player chalega
+    ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"></iframe>';
   $$(".server-btn").forEach((b, i) => b.classList.toggle("active", i === state.server));
   addHistory(item);
   frame.scrollIntoView({ behavior: "smooth", block: "center" });
