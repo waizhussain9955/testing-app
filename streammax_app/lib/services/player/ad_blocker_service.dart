@@ -7,6 +7,11 @@ class AdBlockerService {
     // Primary Stream Mirrors & Player Hosts
     'vidlink.pro',
     'vidfast.vc',
+    'nxsha.space',
+    'vidzee.wtf',
+    'vidsrc.sh',
+    'videasy.org',
+    'vidsrc.cc',
     'vidsrc.buzz',
     'cloudnestra.com',
     'prorcp.com',

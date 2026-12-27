@@ -307,6 +307,11 @@ class DownloadService {
   static const List<String> _embedHosts = [
     'vidlink.pro',
     'vidfast.',
+    'nxsha.space',
+    'vidzee.wtf',
+    'vidsrc.sh',
+    'videasy.org',
+    'vidsrc.cc',
     'videasy.net',
     'vidsrc.buzz',
     '2embed.',

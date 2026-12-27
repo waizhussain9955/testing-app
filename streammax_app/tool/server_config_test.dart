@@ -27,13 +27,13 @@ void main() {
   check(parsed != null, 'shipped servers.json parses');
   check(
     ids(parsed!.ordered(hindi: false)) ==
-        'vidlink,vidsrc-buzz,moviebox,netmirror,hdhub4u,vidfast,play4u',
+        'vidlink,vidsrc-buzz,vidzee,vidsrc-sh,videasy,vidsrc-cc,nxsha,smashy,2embed,multiembed,moviebox,netmirror,hdhub4u,vidfast,play4u',
     'english order vidlink first, play4u last',
   );
   check(
     ids(parsed.ordered(hindi: true)) ==
-        'play4u,hdhub4u,moviebox,netmirror,vidlink,vidfast,vidsrc-buzz',
-    'hindi order play4u first, vidfast near last',
+        'play4u,nxsha,hdhub4u,moviebox,netmirror,smashy,vidzee,vidlink,vidsrc-sh,videasy,vidsrc-cc,2embed,multiembed,vidfast,vidsrc-buzz',
+    'hindi order play4u first, nxsha second, vidfast last',
   );
   check(
     ids(ServerConfig.defaults.ordered(hindi: false)) ==
@@ -61,7 +61,7 @@ void main() {
   );
   check(
     parsed.byId('vidfast')!.buildUrl(tmdbId: 657644) ==
-        'https://vidfast.vc/movie/657644',
+        'https://player.vidfast.vc/movie/657644',
     'vidfast movie url',
   );
   check(
@@ -85,6 +85,26 @@ void main() {
   check(
     parsed.byId('play4u')!.buildUrl(tmdbId: 1) == null,
     'play4u without imdb is skipped, not broken url',
+  );
+
+  check(
+    parsed.byId('nxsha')!.buildUrl(tmdbId: 657644) ==
+        'https://nxsha.space/embed/movie/657644?lang=hi',
+    'nxsha hindi movie url',
+  );
+  check(
+    parsed
+            .byId('2embed')!
+            .buildUrl(tmdbId: 1399, isTv: true, season: 1, episode: 2) ==
+        'https://www.2embed.cc/embedtv/1399?s=1&e=2',
+    '2embed tv query url',
+  );
+  check(
+    parsed
+            .byId('multiembed')!
+            .buildUrl(tmdbId: 1399, isTv: true, season: 1, episode: 2) ==
+        'https://multiembed.mov/?video_id=1399&tmdb=1&s=1&e=2',
+    'multiembed tv query url',
   );
 
   // Disabled / dead hide; slow pushes back.

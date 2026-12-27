@@ -15,8 +15,12 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
 - **Server is slow/lagging:** `"status": "slow"` (pushed further back)
 - **Change order:** smaller number = earlier.
   `orderEnglish` is for English mode, `orderHindi` for Hindi mode.
-  Current plan: English = VidLink first, HD Hindi last.
-  Hindi = HD Hindi (Play4u) first, VidFast last.
+  Current plan: English = VidLink, VidZee, VidSrc, Videasy,
+  VidSrc 2, HD Hindi Multi (Nxsha), Smashy, 2Embed, MultiEmbed,
+  MovieBox, NetMirror, HDHub4u, VidFast, HD Hindi last.
+  Hindi = HD Hindi (Play4u) first, HD Hindi Multi (Nxsha),
+  HDHub4u, MovieBox, NetMirror, Smashy, VidZee, VidLink,
+  VidSrc, Videasy, VidSrc 2, 2Embed, MultiEmbed, VidFast last.
 - **Change a label:** edit `"label"` (Hindi label: `"labelHindi"`).
 - **Add a new backup embed server:** copy an embed block, give it a
   new `id`, label, order numbers and URL templates. Placeholders:
