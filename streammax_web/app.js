@@ -354,7 +354,7 @@ async function loadMore() {
 // Khaas titles ke manual servers (TMDB id -> [naam, link]).
 // Ye catalog servers nahi hain, sirf in titles par aate hain.
 const MANUAL_SERVERS = {
-  4251: ["HD Hindi (Full)", "https://turboembed.com/qa3y"] // Veer-Zaara 2004, 1080p Hindi
+  4251: ["HD Hindi (Full)", "https://streammax-moviebox.vercel.app/api/turbo?code=qa3y"] // Veer-Zaara 2004, 1080p Hindi
 };
 function serverList(item) {
   const s = state.season, e = state.episode;
@@ -388,10 +388,14 @@ function playServer(index) {
   const servers = serverList(item);
   state.server = Math.min(index, servers.length - 1);
   const frame = $("#playerFrame");
-  frame.innerHTML = '<iframe src="' + esc(servers[state.server][1]) +
+  const src = servers[state.server][1];
+  // sandbox: ads ke popup block. Sirf un players par jo is ke sath chalte hain;
+  // baqi players sandbox dekh kar mana kar dete hain, un ke ads andar se roke jate hain.
+  const sandbox = src.includes("vidlink.pro")
+    ? ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"' : "";
+  frame.innerHTML = '<iframe src="' + esc(src) +
     '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="origin"' +
-    // sandbox: ads ke popup tabs aur page redirect block, player chalega
-    ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"></iframe>';
+    sandbox + "></iframe>";
   $$(".server-btn").forEach((b, i) => b.classList.toggle("active", i === state.server));
   addHistory(item);
   frame.scrollIntoView({ behavior: "smooth", block: "center" });
