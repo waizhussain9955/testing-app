@@ -400,6 +400,17 @@ function playServer(index) {
     shield.addEventListener("click", () => shield.remove());
     frame.appendChild(shield);
   }
+  const iframe = frame.querySelector("iframe");
+  if (iframe) {
+    let loaded = false, retried = false;
+    iframe.addEventListener("load", () => { loaded = true; });
+    setTimeout(() => {
+      if (!loaded && !retried && frame.contains(iframe)) {
+        retried = true;
+        iframe.src = src; // sust server ko ek aur mauqa
+      }
+    }, 12000);
+  }
   $$(".server-btn").forEach((b, i) => b.classList.toggle("active", i === state.server));
   addHistory(item);
   frame.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -437,6 +448,8 @@ async function resolveMovieBox(item) {
 function renderServerButtons() {
   const item = state.details;
   const servers = serverList(item);
+  // Servers ko pehle se jaga do taake pehla click sust jawab par na mare
+  servers.forEach(sv => { try { fetch(sv[1], { mode: "no-cors" }).catch(() => {}); } catch (e) {} });
   const mbBtn = state.movieBox
     ? '<button class="server-btn" data-server="moviebox">Direct HD (MovieBox)</button>' : "";
   $("#serverRow").innerHTML = mbBtn + servers.map((s, i) =>
