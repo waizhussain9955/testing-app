@@ -370,7 +370,8 @@ async function loadMore() {
 // Khaas titles ke manual servers (TMDB id -> [naam, link]).
 // Ye catalog servers nahi hain, sirf in titles par aate hain.
 const MANUAL_SERVERS = {
-  4251: ["HD Hindi (Full)", "https://turboembed.com/qa3y"] // Veer-Zaara 2004, 1080p Hindi
+  4251: ["HD Hindi (Full)", "https://turboembed.com/qa3y"],
+  657644: ["HD Hindi 1080p", "https://moviebox01.com/movies/minnal-murali-hindi-6p7hqRyZiT7?id=6623782241665698472&type=/movie/detail&detailSe=&detailEp=&lang=en"] // Veer-Zaara 2004, 1080p Hindi
 };
 function serverList(item) {
   const s = state.season, e = state.episode;
@@ -406,7 +407,7 @@ function playServer(index) {
   frame.innerHTML = '<iframe src="' + esc(src) +
     '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="' + refPolicy + '"' +
     sandbox + "></iframe>";
-  if (src.includes("turboembed.com") || src.includes("hdstream4u.com")) {
+  if (src.includes("turboembed.com") || src.includes("hdstream4u.com") || src.includes("moviebox01.com")) {
     // Shield: pehla click pardah kha jata hai, ghalti se ad nahi khulta.
     // User ko pehle bata diya jata hai ke ad khule to band kar de.
     const shield = document.createElement("button");
