@@ -390,7 +390,7 @@ function playServer(index) {
   frame.innerHTML = '<iframe src="' + esc(src) +
     '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="' + refPolicy + '"' +
     sandbox + "></iframe>";
-  if (!sandbox) {
+  if (src.includes("turboembed.com") || src.includes("hdstream4u.com")) {
     // Shield: pehla click pardah kha jata hai, ghalti se ad nahi khulta.
     // User ko pehle bata diya jata hai ke ad khule to band kar de.
     const shield = document.createElement("button");
