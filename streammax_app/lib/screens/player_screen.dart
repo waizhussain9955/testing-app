@@ -8,6 +8,7 @@ import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/download_service.dart';
 import '../services/firebase_service.dart';
+import '../services/moviebox_service.dart';
 import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
 import '../services/player/stream_resolver_service.dart';
@@ -73,6 +74,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isLoading = true;
   bool _hasLoadedSuccessfully = false;
   bool _playbackStarted = false;
+  // Dummy-notice guard: one handled playback-start per load, so the
+  // repeated PLAYBACK_STARTED bridge messages cannot re-enter.
+  String? _playbackStartHandledKey;
   bool _isOfflineMode = false;
   bool _isLandscape = false;
   bool _isHindiAudio = false;
@@ -246,6 +250,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!mounted || !_playbackStarted) return;
     final pos = await _readVideoPosition();
     if (pos == null) return;
+    // Backstop: duration became known only after playback started
+    // and it is the ~23s dummy notice — reject instead of saving
+    // history/resume against it.
+    if (!_isOfflineMode &&
+        MovieBoxService.isDummyDuration(
+          durationSeconds: pos.duration,
+          expectedRuntimeMinutes: _expectedRuntimeMinutes,
+        )) {
+      _rejectDummyStream(pos.duration);
+      return;
+    }
     // Don't overwrite a saved resume point with a fresh stream that is
     // still near the start (initial load, server switch, retry) before
     // the resume seek has applied — or after it failed, until playback
@@ -477,29 +492,95 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// Playback-start gate. Before marking playback successful (which
+  /// stands down auto-fallback, starts history saving and can trigger
+  /// auto-download), verify the stream is not the ~23s MovieBox
+  /// legacy-notice dummy: read the real <video> duration and compare
+  /// with the title's expected runtime. Unknown duration (cross-origin
+  /// embed) is treated as playable — conservative, no false rejects.
+
+  /// Expected runtime for the dummy check: TMDB runtime when known,
+  /// otherwise a conservative catalogue minimum (episode 20 min,
+  /// movie 40 min). Only streams under 5 minutes can ever reject.
+  int get _expectedRuntimeMinutes =>
+      widget.movie.runtime ?? (widget.movie.mediaType == 'tv' ? 20 : 40);
+
+  Future<void> _onPlaybackStarted() async {
+    final serverIndex = _selectedServerIndex;
+    final loadKey =
+        '$_activeLoadToken|$serverIndex|${_progressSeason ?? 0}|${_progressEpisode ?? 0}';
+    if (_playbackStartHandledKey == loadKey) return;
+    _playbackStartHandledKey = loadKey;
+
+    if (!_isOfflineMode) {
+      double? duration;
+      for (var attempt = 0; attempt < 6; attempt++) {
+        if (!mounted || _playbackStartHandledKey != loadKey) return;
+        final pos = await _readVideoPosition();
+        if (pos != null && pos.duration > 0) {
+          duration = pos.duration;
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (!mounted || _playbackStartHandledKey != loadKey) return;
+      if (duration != null &&
+          MovieBoxService.isDummyDuration(
+            durationSeconds: duration,
+            expectedRuntimeMinutes: _expectedRuntimeMinutes,
+          )) {
+        _rejectDummyStream(duration);
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    _loadWatchdogTimer?.cancel();
+    if ((widget.autoDownloadOnPlay && !_autoDownloadDone) ||
+        _pendingAutoDownload) {
+      _autoDownloadDone = true;
+      _pendingAutoDownload = false;
+      Future.delayed(const Duration(seconds: 2), () {
+        if (mounted) _downloadPlayingStream();
+      });
+    }
+    _maybeApplyResumeSeek();
+    setState(() {
+      _playbackStarted = true;
+      _hasLoadedSuccessfully = true;
+      _contentNotFound = false;
+      _allMirrorsExhausted = false;
+      _lastErrorReason = null;
+      _isLoading = false;
+    });
+  }
+
+  /// The current server served the dummy notice instead of the title:
+  /// evict it from the MovieBox cache, do not count playback as
+  /// started, and fall back exactly like any other server failure
+  /// (bounded attempts; a user-pinned server shows the error instead
+  /// of auto-switching, same as other failures).
+  void _rejectDummyStream(double durationSeconds) {
+    if (_selectedServerIndex >= 0 &&
+        _selectedServerIndex < _currentServers.length) {
+      MovieBoxService.evictCachedStreamUrl(
+        _currentServers[_selectedServerIndex].url,
+      );
+    }
+    _playbackStarted = false;
+    _hasLoadedSuccessfully = false;
+    _handleAutoFallback(
+      'Server ne movie ki jagah ${durationSeconds.round()} second ka notice bheja, agla server try kar raha hoon.',
+      allowWhenLoaded: true,
+    );
+  }
+
   void _initPlayer() {
     _webController = WebViewPlayerService.createController(
       onBridgeMessage: (msg) {
         if (!mounted) return;
         if (msg == 'PLAYBACK_STARTED') {
-          _loadWatchdogTimer?.cancel();
-          if ((widget.autoDownloadOnPlay && !_autoDownloadDone) ||
-              _pendingAutoDownload) {
-            _autoDownloadDone = true;
-            _pendingAutoDownload = false;
-            Future.delayed(const Duration(seconds: 2), () {
-              if (mounted) _downloadPlayingStream();
-            });
-          }
-          _maybeApplyResumeSeek();
-          setState(() {
-            _playbackStarted = true;
-            _hasLoadedSuccessfully = true;
-            _contentNotFound = false;
-            _allMirrorsExhausted = false;
-            _lastErrorReason = null;
-            _isLoading = false;
-          });
+          _onPlaybackStarted();
         } else if (msg == 'EMBED_CONTAINER_READY') {
           _loadWatchdogTimer?.cancel();
           setState(() {

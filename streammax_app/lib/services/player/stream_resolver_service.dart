@@ -63,6 +63,7 @@ class StreamResolverService {
           episode: episode,
           title: movie.title,
           year: movie.year,
+          expectedRuntimeMinutes: movie.runtime ?? (isTv ? 20 : 40),
         ).timeout(const Duration(seconds: 4), onTimeout: () => null).catchError((_) => null),
         NetMirrorService.resolveStream(
           movie.title,
@@ -85,6 +86,7 @@ class StreamResolverService {
         season: season,
         episode: episode,
         preferHindi: false,
+        expectedRuntimeMinutes: movie.runtime ?? (isTv ? 20 : 40),
       ).timeout(const Duration(seconds: 4), onTimeout: () => null).catchError((_) => null);
       movieBoxUrl = match?.streamUrl;
     }

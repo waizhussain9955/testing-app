@@ -1173,6 +1173,8 @@ class DownloadService {
             episode: episode ?? 1,
             preferHindi: isHindiAudio || movie.prefersHindiDubByDefault,
             preferredQuality: SettingsService().defaultQuality,
+            expectedRuntimeMinutes:
+                movie.runtime ?? (movie.mediaType == 'tv' ? 20 : 40),
           ).timeout(const Duration(seconds: 12), onTimeout: () => null);
           if (mbMatch != null &&
               isValidHttpUrl(mbMatch.streamUrl.split('#referer=').first)) {

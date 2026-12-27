@@ -139,6 +139,73 @@ class MovieBoxService {
     } catch (_) {}
   }
 
+  /// True when a stream's real duration is implausibly short for the
+  /// title it claims to be — the MovieBox legacy/unofficial-client
+  /// dummy is a ~23 second "version discontinued" notice served in
+  /// place of a feature film or episode (proven on Minnal Murali,
+  /// 2026-12-28). Conservative by design so real short content is
+  /// never rejected:
+  /// - expected runtime unknown or under 20 minutes: never dummy;
+  /// - otherwise dummy only when the stream is under 5 minutes AND
+  ///   under 15% of the expected runtime.
+  static bool isDummyDuration({
+    required double durationSeconds,
+    required int? expectedRuntimeMinutes,
+  }) {
+    if (durationSeconds <= 0) return false;
+    if (expectedRuntimeMinutes == null || expectedRuntimeMinutes < 20) {
+      return false;
+    }
+    final expectedSeconds = expectedRuntimeMinutes * 60.0;
+    return durationSeconds < 300 && durationSeconds < expectedSeconds * 0.15;
+  }
+
+  /// Drops a cached stream URL (e.g. a dummy notice the player
+  /// rejected) so a retry re-resolves instead of replaying it.
+  static void evictCachedStreamUrl(String streamUrl) {
+    _streamCache.removeWhere((_, url) => url == streamUrl);
+  }
+
+  static double? _streamDurationSeconds(Map<String, dynamic> stream) {
+    for (final key in const [
+      'durationSeconds',
+      'duration_seconds',
+      'duration',
+      'length',
+    ]) {
+      final raw = stream[key];
+      final value = raw is num ? raw.toDouble() : double.tryParse('${raw ?? ''}');
+      if (value == null || value <= 0) continue;
+      // Values far beyond any film runtime are milliseconds.
+      return value > 20000 ? value / 1000 : value;
+    }
+    return null;
+  }
+
+  static bool _isDummyStream(
+    Map<String, dynamic> stream,
+    int? expectedRuntimeMinutes,
+  ) {
+    final duration = _streamDurationSeconds(stream);
+    if (duration != null &&
+        isDummyDuration(
+          durationSeconds: duration,
+          expectedRuntimeMinutes: expectedRuntimeMinutes,
+        )) {
+      return true;
+    }
+    // No duration field: a feature-length title (>= 60 min expected)
+    // cannot be a file under 12 MB at any offered resolution; the
+    // ~23s notice is only a few MB. Episodes/short titles are exempt.
+    if (expectedRuntimeMinutes != null && expectedRuntimeMinutes >= 60) {
+      final bytes = int.tryParse((stream['size'] ?? '').toString());
+      if (bytes != null && bytes > 0 && bytes < 12 * 1024 * 1024) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static Future<Map<String, String>> _getAuthHeaders() async {
     final now = DateTime.now();
     if (_cachedToken == null ||
@@ -286,11 +353,20 @@ class MovieBoxService {
   static Map<String, dynamic>? pickBestMp4Stream(
     List<dynamic> streams, {
     String preferredQuality = '720p',
+    int? expectedRuntimeMinutes,
   }) {
     final valid = streams.whereType<Map>().map((s) => Map<String, dynamic>.from(s)).where((s) {
       final url = (s['url'] ?? '').toString().toLowerCase();
       final locked = s['vipLocked'] == true;
-      return url.startsWith('http') && !locked && (url.contains('.mp4') || (s['format'] ?? '').toString().toUpperCase() == 'MP4');
+      if (!url.startsWith('http') ||
+          locked ||
+          !(url.contains('.mp4') ||
+              (s['format'] ?? '').toString().toUpperCase() == 'MP4')) {
+        return false;
+      }
+      // Reject the ~23s legacy-notice dummy at selection time when
+      // the stream object itself carries duration/size evidence.
+      return !_isDummyStream(s, expectedRuntimeMinutes);
     }).toList();
 
     if (valid.isEmpty) return null;
@@ -330,6 +406,7 @@ class MovieBoxService {
     int episode = 1,
     String preferredQuality = '720p',
     bool isHindiDubConfirmed = false,
+    int? expectedRuntimeMinutes,
   }) async {
     final uri = isTv
         ? Uri.parse(
@@ -369,6 +446,7 @@ class MovieBoxService {
     final selected = pickBestMp4Stream(
       rawStreams,
       preferredQuality: preferredQuality,
+      expectedRuntimeMinutes: expectedRuntimeMinutes,
     );
     if (selected == null || selected['url'] == null) return null;
 
@@ -422,6 +500,7 @@ class MovieBoxService {
     bool preferHindi = false,
     bool requireConfirmedHindi = false,
     String preferredQuality = '720p',
+    int? expectedRuntimeMinutes,
   }) async {
     try {
       final authHeaders = await _getAuthHeaders();
@@ -438,6 +517,7 @@ class MovieBoxService {
           episode: episode,
           preferredQuality: preferredQuality,
           isHindiDubConfirmed: true,
+          expectedRuntimeMinutes: expectedRuntimeMinutes,
         );
         if (knownMatch != null) return knownMatch;
       }
@@ -454,6 +534,7 @@ class MovieBoxService {
           episode: episode,
           preferredQuality: preferredQuality,
           isHindiDubConfirmed: false,
+          expectedRuntimeMinutes: expectedRuntimeMinutes,
         );
         if (knownMatch != null) return knownMatch;
       }
@@ -544,6 +625,7 @@ class MovieBoxService {
           episode: episode,
           preferredQuality: preferredQuality,
           isHindiDubConfirmed: hindiConfirmed,
+          expectedRuntimeMinutes: expectedRuntimeMinutes,
         );
         if (match != null) return match;
       }
@@ -561,6 +643,7 @@ class MovieBoxService {
     int episode = 1,
     String? title,
     String? year,
+    int? expectedRuntimeMinutes,
   }) async {
     final cacheKey = '${tmdbId}_${isTv}_${season}_${episode}_${title ?? ''}';
     if (_streamCache.containsKey(cacheKey)) {
@@ -579,6 +662,7 @@ class MovieBoxService {
           season: season,
           episode: episode,
           isHindiDubConfirmed: true,
+          expectedRuntimeMinutes: expectedRuntimeMinutes,
         );
         if (knownMatch != null) {
           _streamCache[cacheKey] = knownMatch.streamUrl;
@@ -599,6 +683,7 @@ class MovieBoxService {
         episode: episode,
         preferHindi: true,
         requireConfirmedHindi: true,
+        expectedRuntimeMinutes: expectedRuntimeMinutes,
       );
       if (dynamicMatch != null) {
         _streamCache[cacheKey] = dynamicMatch.streamUrl;
