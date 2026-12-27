@@ -99,6 +99,7 @@ function normalize(raw, type) {
     rating: raw.vote_average || 0,
     votes: raw.vote_count || 0,
     year: (raw.release_date || raw.first_air_date || "").slice(0, 4),
+    date: raw.release_date || raw.first_air_date || "",
     poster: raw.poster_path ? IMG + raw.poster_path : "",
     backdrop: raw.backdrop_path ? IMG + raw.backdrop_path : (raw.poster_path ? IMG + raw.poster_path : ""),
     backdropBig: raw.backdrop_path ? IMG_BIG + raw.backdrop_path : (raw.poster_path ? IMG_BIG + raw.poster_path : "")
@@ -238,7 +239,8 @@ async function loadHome() {
     $(".row-scroll", row).innerHTML = items.slice(0, 15).map(cardHTML).join("");
     bindCards(row);
     if (key === "trending" && !state.heroItems.length) {
-      state.heroItems = items.filter(x => x.backdropBig && x.overview && x.votes >= 500).slice(0, 5);
+      const cutoff = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+      state.heroItems = items.filter(x => x.backdropBig && x.overview && x.votes >= 500 && x.date && x.date <= cutoff).slice(0, 5);
       state.heroIndex = 0;
       renderHero();
       restartHeroTimer();
@@ -321,7 +323,7 @@ async function showSearch(query) {
   try {
     const d = await api("/search/multi?query=" + encodeURIComponent(query) + "&include_adult=false", 1);
     const items = (d.results || [])
-      .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path) && isReleased(r) && (r.vote_count || 0) >= 100)
+      .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path) && isReleased(r) && (r.vote_count || 0) >= 100 && !(r.genre_ids || []).includes(99))
       .map(r => normalize(r, r.media_type));
     $("#grid").innerHTML = items.map(cardHTML).join("");
     bindCards($("#grid"));
@@ -345,7 +347,7 @@ async function loadMore() {
       const d = await api("/search/multi?query=" + encodeURIComponent(g.query) + "&include_adult=false", g.page);
       total = d.total_pages || 1;
       items = (d.results || [])
-        .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path) && isReleased(r) && (r.vote_count || 0) >= 100)
+        .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path) && isReleased(r) && (r.vote_count || 0) >= 100 && !(r.genre_ids || []).includes(99))
         .map(r => normalize(r, r.media_type));
     } else {
       const s = SECTIONS[g.key];
