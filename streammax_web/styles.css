@@ -412,3 +412,8 @@ svg{fill:currentColor;flex:none}
 .app-card-icon svg{width:26px;height:26px}
 .app-card p{margin-bottom:8px}
 @media (max-width:640px){.hero-content{padding-left:22px}.hero-dots{left:22px}.hero-arrow.prev{left:8px}.hero-arrow.next{right:8px}}
+
+/* Audit fixes round 2 */
+.details-poster{width:120px;aspect-ratio:2/3;object-fit:cover;border-radius:12px;margin:14px 0 4px;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+.card-info{background:linear-gradient(0deg,rgba(5,5,5,.94) 0%,rgba(5,5,5,.75) 55%,transparent 100%)}
+.grid-empty{padding:60px 20px;text-align:center;color:var(--muted);font-size:16px;line-height:1.7}

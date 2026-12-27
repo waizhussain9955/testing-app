@@ -28,15 +28,15 @@ const ICONS = {
 
 /* Sections — same endpoints the app uses */
 const SECTIONS = {
-  trending: { title: "Trending Now", sub: "Is week sab se zyada dekhi janay wali movies", type: "movie", path: "/trending/movie/week" },
-  series:   { title: "TV Shows", sub: "Trending series aur shows", type: "tv", path: "/trending/tv/week" },
-  movies:   { title: "Movies", sub: "Trending aur popular movies", type: "movie", path: "/movie/popular" },
-  hindi:    { title: "Hindi Movies", sub: "Bollywood aur Hindi original movies", type: "movie", path: "/discover/movie?with_original_language=hi&sort_by=popularity.desc" },
+  trending: { title: "Trending Now", sub: "Most watched movies this week", type: "movie", path: "/trending/movie/week" },
+  series:   { title: "TV Shows", sub: "Trending series and shows", type: "tv", path: "/trending/tv/week" },
+  movies:   { title: "Movies", sub: "Trending and popular movies", type: "movie", path: "/movie/popular" },
+  hindi:    { title: "Hindi Movies", sub: "Bollywood and Hindi original movies", type: "movie", path: "/discover/movie?with_original_language=hi&sort_by=popularity.desc" },
   korean:   { title: "Korean Drama", sub: "Top rated Korean drama series", type: "tv", path: "/discover/tv?with_original_language=ko&with_genres=18&sort_by=vote_average.desc&vote_count.gte=100" },
-  cartoon:  { title: "Cartoon", sub: "Cartoon aur anime series", type: "tv", path: "/discover/tv?with_genres=16&sort_by=vote_average.desc&vote_count.gte=200" },
-  recent:   { title: "Recently Added", sub: "Cinema mein chal rahi nayi movies", type: "movie", path: "/movie/now_playing" },
-  topRated: { title: "Top Rated Movies", sub: "Sab se zyada rating wali movies", type: "movie", path: "/movie/top_rated" },
-  action:   { title: "Action & Thriller", sub: "Action aur thriller movies", type: "movie", path: "/discover/movie?with_genres=28,53&sort_by=popularity.desc" },
+  cartoon:  { title: "Cartoon", sub: "Cartoon and anime series", type: "tv", path: "/discover/tv?with_genres=16&sort_by=vote_average.desc&vote_count.gte=200" },
+  recent:   { title: "Recently Added", sub: "New movies in cinemas now", type: "movie", path: "/movie/now_playing" },
+  topRated: { title: "Top Rated Movies", sub: "Highest rated movies", type: "movie", path: "/movie/top_rated" },
+  action:   { title: "Action & Thriller", sub: "Action and thriller movies", type: "movie", path: "/discover/movie?with_genres=28,53&sort_by=popularity.desc" },
   pakistani:{ title: "Pakistani Dramas", sub: "Urdu drama serials", type: "tv", path: "/discover/tv?with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc" }
 };
 
@@ -77,7 +77,7 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.remove("show"), 2600);
+  t._timer = setTimeout(() => t.classList.remove("show"), 1800);
 }
 async function api(path, page) {
   const sep = path.includes("?") ? "&" : "?";
@@ -85,6 +85,10 @@ async function api(path, page) {
   const res = await fetch(url);
   if (!res.ok) throw new Error("HTTP " + res.status);
   return res.json();
+}
+function isReleased(raw) {
+  const d = raw.release_date || raw.first_air_date || "";
+  return !d || d <= new Date().toISOString().slice(0, 10);
 }
 function normalize(raw, type) {
   return {
@@ -112,10 +116,10 @@ function toggleList(item) {
   let list = store("sm_mylist");
   if (inList(item)) {
     list = list.filter(x => !(x.id === item.id && x.type === item.type));
-    toast("My List se hata diya");
+    toast("Removed from My List");
   } else {
     list.unshift(item);
-    toast("My List mein add ho gaya");
+    toast("Added to My List");
   }
   saveStore("sm_mylist", list);
   return inList(item);
@@ -133,7 +137,7 @@ function cardHTML(item) {
     (img ? '<img loading="lazy" src="' + esc(img) + '" alt="">' : "") +
     '<span class="card-info">' +
       '<span class="card-title">' + esc(item.title) + "</span>" +
-      '<span class="card-meta"><span class="star">&#9733;</span> ' + (item.rating ? item.rating.toFixed(1) : "-") +
+      '<span class="card-meta">' + (item.rating ? '<span class="star">&#9733;</span> ' + item.rating.toFixed(1) : "") +
       (item.year ? "<span>" + esc(item.year) + "</span>" : "") +
       '<span class="hd-tag">HD</span></span>' +
     "</span>" +
@@ -176,6 +180,8 @@ function renderHero() {
       '<button class="hero-dot' + (i === state.heroIndex ? " active" : "") + '" data-dot="' + i + '" aria-label="Slide ' + (i + 1) + '"></button>'
     ).join("") + "</div>";
 
+  const nextItem = state.heroItems[(state.heroIndex + 1) % state.heroItems.length];
+  if (nextItem) { const pre = new Image(); pre.src = nextItem.backdropBig; }
   $("#heroWatch").addEventListener("click", () => openDetails(item.type, item.id, true));
   $("#heroList").addEventListener("click", () => { toggleList(item); renderHero(); });
   $("#heroPrev").addEventListener("click", () => stepHero(-1, true));
@@ -220,7 +226,7 @@ async function loadHome() {
   const results = await Promise.allSettled(HOME_ROWS.map(([key]) => {
     const s = SECTIONS[key];
     return api(s.path, 1).then(d =>
-      (d.results || []).filter(r => r.poster_path || r.backdrop_path).map(r => normalize(r, s.type)));
+      (d.results || []).filter(r => (r.poster_path || r.backdrop_path) && isReleased(r)).map(r => normalize(r, s.type)));
   }));
 
   HOME_ROWS.forEach(([key], i) => {
@@ -239,7 +245,7 @@ async function loadHome() {
   });
 
   if (!rowsEl.children.length) {
-    rowsEl.innerHTML = '<div class="grid-empty">Content load nahi ho saka. Internet check karke page refresh karo.</div>';
+    rowsEl.innerHTML = '<div class="grid-empty">Could not load content. Check your internet and refresh the page.</div>';
     $("#hero").innerHTML = '<div class="hero-loading">StreamMax</div>';
   }
 }
@@ -269,13 +275,13 @@ async function showGrid(key) {
   $("#loadMore").hidden = true;
   try {
     const d = await api(s.path, 1);
-    const items = (d.results || []).filter(r => r.poster_path || r.backdrop_path).map(r => normalize(r, s.type));
+    const items = (d.results || []).filter(r => (r.poster_path || r.backdrop_path) && isReleased(r)).map(r => normalize(r, s.type));
     $("#grid").innerHTML = items.map(cardHTML).join("");
     bindCards($("#grid"));
     $("#loadMore").hidden = !(d.total_pages > 1);
   } catch (e) {
     $("#grid").innerHTML = "";
-    showGridEmpty("Content load nahi ho saka. Internet check karke dobara try karo.");
+    showGridEmpty("Could not load content. Check your internet and try again.");
   }
 }
 function showGridEmpty(msg) {
@@ -289,16 +295,16 @@ function showStoredList(kind) {
   const isList = kind === "mylist";
   $("#gridTitle").textContent = isList ? "My List" : "Watch History";
   $("#gridSub").textContent = isList
-    ? "Tumhari saved movies aur shows, isi browser mein"
-    : "Jo tum ne yahan dekha, isi browser mein saved hai";
+    ? "Your saved movies and shows, in this browser"
+    : "What you watched here, saved in this browser";
   $("#loadMore").hidden = true;
   const items = store(isList ? "sm_mylist" : "sm_history");
   $("#grid").innerHTML = items.map(cardHTML).join("");
   bindCards($("#grid"));
   if (!items.length) {
     showGridEmpty(isList
-      ? "My List khali hai.<br>Kisi movie par <b>Add to List</b> dabao, wo yahan aa jayegi."
-      : "History khali hai.<br>Jo movie ya show yahan chalao ge, wo yahan dikhega.");
+      ? "Your list is empty.<br>Tap <b>Add to List</b> on any movie and it will appear here."
+      : "No history yet.<br>Movies and shows you play here will appear here.");
   } else {
     $("#gridEmpty").hidden = true;
   }
@@ -307,25 +313,26 @@ async function showSearch(query) {
   state.grid = { key: "search", page: 1, query };
   setView("grid");
   $("#gridTitle").textContent = "Search";
-  $("#gridSub").textContent = '"' + query + '" ke results';
+  $("#gridSub").textContent = 'Results for "' + query + '"';
   $("#gridEmpty").hidden = true;
   $("#grid").innerHTML = '<div class="skeleton"></div>'.repeat(10);
   $("#loadMore").hidden = true;
   try {
     const d = await api("/search/multi?query=" + encodeURIComponent(query) + "&include_adult=false", 1);
     const items = (d.results || [])
-      .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path))
+      .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path) && isReleased(r) && (r.vote_count || 0) >= 5)
       .map(r => normalize(r, r.media_type));
     $("#grid").innerHTML = items.map(cardHTML).join("");
     bindCards($("#grid"));
-    if (!items.length) showGridEmpty("Kuch nahi mila. Naam dobara check karke search karo.");
+    if (!items.length) showGridEmpty("Nothing found. Check the name and search again.");
     $("#loadMore").hidden = !(d.total_pages > 1);
   } catch (e) {
     $("#grid").innerHTML = "";
-    showGridEmpty("Search nahi ho saki. Internet check karke dobara try karo.");
+    showGridEmpty("Search failed. Check your internet and try again.");
   }
 }
 async function loadMore() {
+  const scrollY = window.scrollY;
   const g = state.grid;
   g.page += 1;
   const btn = $("#loadMore");
@@ -337,22 +344,23 @@ async function loadMore() {
       const d = await api("/search/multi?query=" + encodeURIComponent(g.query) + "&include_adult=false", g.page);
       total = d.total_pages || 1;
       items = (d.results || [])
-        .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path))
+        .filter(r => (r.media_type === "movie" || r.media_type === "tv") && (r.poster_path || r.backdrop_path) && isReleased(r) && (r.vote_count || 0) >= 5)
         .map(r => normalize(r, r.media_type));
     } else {
       const s = SECTIONS[g.key];
       const d = await api(s.path, g.page);
       total = d.total_pages || 1;
-      items = (d.results || []).filter(r => r.poster_path || r.backdrop_path).map(r => normalize(r, s.type));
+      items = (d.results || []).filter(r => (r.poster_path || r.backdrop_path) && isReleased(r)).map(r => normalize(r, s.type));
     }
     $("#grid").insertAdjacentHTML("beforeend", items.map(cardHTML).join(""));
     bindCards($("#grid"));
     btn.hidden = g.page >= total;
   } catch (e) {
-    toast("Aur content load nahi ho saka");
+    toast("Could not load more content");
   }
   btn.disabled = false;
   btn.textContent = "Load More";
+  window.scrollTo({ top: scrollY });
 }
 
 /* ---------- details & player ---------- */
@@ -401,8 +409,8 @@ function playServer(index) {
     const shield = document.createElement("button");
     shield.className = "player-shield";
     shield.innerHTML = "<span class=\"shield-play\">\u25B6</span>" +
-      "<span>Play karne ke liye click karo</span>" +
-      "<small>Ad khule to use band karke wapas aa jana, movie yahin chalegi</small>";
+      "<span>Click to play</span>" +
+      "<small>If an ad opens, close it and come back. The movie will play here.</small>";
     shield.addEventListener("click", () => shield.remove());
     frame.appendChild(shield);
   }
@@ -488,7 +496,7 @@ async function openDetails(type, id, autoplay) {
   state.episode = 1;
   state.server = 0;
   try {
-    const d = await api("/" + type + "/" + id + "?append_to_response=credits,external_ids,similar");
+    const d = await api("/" + type + "/" + id + "?append_to_response=credits,external_ids,recommendations");
     const item = normalize(d, type);
     item.overview = d.overview || item.overview;
     state.details = item;
@@ -498,8 +506,8 @@ async function openDetails(type, id, autoplay) {
     const runtime = type === "movie" && d.runtime
       ? Math.floor(d.runtime / 60) + "h " + (d.runtime % 60) + "m" : "";
     const seasons = (d.seasons || []).filter(s => s.season_number > 0);
-    const similar = ((d.similar && d.similar.results) || [])
-      .filter(r => r.poster_path || r.backdrop_path).slice(0, 10).map(r => normalize(r, type));
+    const similar = ((d.recommendations && d.recommendations.results) || [])
+      .filter(r => (r.poster_path || r.backdrop_path) && isReleased(r)).slice(0, 10).map(r => normalize(r, type));
     const listed = inList(item);
 
     view.innerHTML =
@@ -507,13 +515,14 @@ async function openDetails(type, id, autoplay) {
         '<div class="hero-bg"><img src="' + esc(item.backdropBig) + '" alt=""></div>' +
         '<div class="details-content">' +
           '<button class="back-btn" id="backBtn">' + ICONS.back + " Back</button>" +
+          (item.poster ? '<img class="details-poster" src="' + esc(item.poster) + '" alt="">' : "") +
           '<h1 class="details-title">' + esc(item.title) + "</h1>" +
           '<div class="details-meta"><span class="star">&#9733; ' + item.rating.toFixed(1) + "</span>" +
           (item.year ? "<span>" + esc(item.year) + "</span>" : "") +
           (runtime ? "<span>" + runtime + "</span>" : "") +
           '<span class="hd-tag">HD</span>' +
           (genres ? "<span>" + esc(genres) + "</span>" : "") + "</div>" +
-          '<p class="details-overview">' + esc(item.overview || "Is title ki kahani abhi available nahi.") + "</p>" +
+          '<p class="details-overview">' + esc(item.overview || "No description available for this title yet.") + "</p>" +
           (cast ? '<p class="details-cast"><b>Cast:</b> ' + esc(cast) + "</p>" : "") +
           '<div class="hero-actions">' +
             '<button class="btn-watch" id="detailsWatch">' + ICONS.play + " Watch Now</button>" +
@@ -534,11 +543,11 @@ async function openDetails(type, id, autoplay) {
       '<div class="player-wrap">' +
         '<div class="player-frame" id="playerFrame">' +
           '<div class="player-placeholder"><div><span class="big-play">' + ICONS.play + '</span>' +
-          "<h3>" + esc(item.title) + "</h3>Neeche se server select karo, video yahin chalegi.</div></div>" +
+          "<h3>" + esc(item.title) + "</h3>Pick a server below and the video will play here.</div></div>" +
         "</div>" +
         '<div class="server-row" id="serverRow"></div>' +
-        '<p class="server-note">Ek server na chale to dusra try karo. HD Hindi har title par available nahi hoti, ' +
-        "jis par na ho wahan Server 1 ya 2 chalao.</p>" +
+        '<p class="server-note">If one server does not work, try another. HD Hindi is not available for every title. ' +
+        "Use Server 1 or 2 where it is not.</p>" +
       "</div>" +
       (similar.length ?
         '<section class="row"><div class="row-head"><h2 class="row-title"><span class="row-icon">' +
