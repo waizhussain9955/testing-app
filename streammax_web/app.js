@@ -386,8 +386,9 @@ function playServer(index) {
   // sandbox: ads ke popup block. Sirf un players par jo is ke sath chalte hain;
   // baqi players sandbox dekh kar mana kar dete hain, un ke ads andar se roke jate hain.
   const sandbox = ""; // sab players sandbox pakar lete hain, is liye shield hi raasta hai
+  const refPolicy = src.includes("play4u.org") ? "no-referrer" : "origin";
   frame.innerHTML = '<iframe src="' + esc(src) +
-    '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="origin"' +
+    '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="' + refPolicy + '"' +
     sandbox + "></iframe>";
   if (!sandbox) {
     // Shield: pehla click pardah kha jata hai, ghalti se ad nahi khulta.
@@ -448,8 +449,6 @@ async function resolveMovieBox(item) {
 function renderServerButtons() {
   const item = state.details;
   const servers = serverList(item);
-  // Servers ko pehle se jaga do taake pehla click sust jawab par na mare
-  servers.forEach(sv => { try { fetch(sv[1], { mode: "no-cors" }).catch(() => {}); } catch (e) {} });
   const mbBtn = state.movieBox
     ? '<button class="server-btn" data-server="moviebox">Direct HD (MovieBox)</button>' : "";
   $("#serverRow").innerHTML = mbBtn + servers.map((s, i) =>
