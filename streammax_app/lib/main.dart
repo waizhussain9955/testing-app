@@ -10,6 +10,7 @@ import 'services/download_service.dart';
 import 'services/update_service.dart';
 import 'services/firebase_service.dart';
 import 'services/settings_service.dart';
+import 'services/server_config_service.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'services/ads_service.dart';
 import 'services/crash_log_service.dart';
@@ -18,6 +19,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   CrashLogService.install();
   await SettingsService().init();
+  // Server list config from GitHub (servers.json). Fire-and-forget:
+  // built-in defaults apply until it lands, launch never waits on it.
+  ServerConfigService.ensureLoaded();
   // AdMob (native + banner on home). Never blocks launch.
   MobileAds.instance.initialize().then((_) async {
     await AdsService.instance.loadCapState();

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../models/movie.dart';
 import '../api_service.dart';
+import '../server_config_service.dart';
 import '../moviebox_service.dart';
 import '../netmirror_service.dart';
 import '../../providers/hdhub4u_provider.dart';
@@ -53,10 +54,20 @@ class StreamResolverService {
     String? netMirrorUrl;
     String? hdHubWatchUrl;
 
+    // Server config (servers.json on GitHub) refreshes in parallel;
+    // built-in defaults apply until it lands, so this never blocks
+    // or empties the server list. Short bound only.
+    await ServerConfigService.ensureLoaded()
+        .timeout(const Duration(seconds: 2), onTimeout: () {})
+        .catchError((_) {});
+    final config = ServerConfigService.current;
+
     // HD Hindi (Play4u) availability runs in parallel with the Hindi
     // providers below (3s bounded, session-cached), so the server list
     // is not slowed and HD Hindi only shows when the title is there.
-    final hdHindiFuture = ApiService.checkHdHindiAvailable(
+    final hdHindiFuture = !config.isVisible('play4u')
+        ? Future<bool>.value(false)
+        : ApiService.checkHdHindiAvailable(
       imdbId: movie.imdbId,
       tmdbId: movie.id,
       isTv: isTv,
@@ -68,8 +79,10 @@ class StreamResolverService {
         isHindiAudio || movie.prefersHindiDubByDefault;
 
     if (shouldCheckHindiProviders) {
-      final results = await Future.wait([
-        MovieBoxService.getHindiStream(
+      final results = await Future.wait<String?>([
+        !config.isVisible('moviebox')
+            ? Future<String?>.value(null)
+            : MovieBoxService.getHindiStream(
           tmdbId: movie.id,
           isTv: isTv,
           season: season,
@@ -78,7 +91,9 @@ class StreamResolverService {
           year: movie.year,
           expectedRuntimeMinutes: movie.runtime ?? (isTv ? 20 : 40),
         ).timeout(const Duration(seconds: 4), onTimeout: () => null).catchError((_) => null),
-        NetMirrorService.resolveStream(
+        !config.isVisible('netmirror')
+            ? Future<String?>.value(null)
+            : NetMirrorService.resolveStream(
           movie.title,
           isTv: isTv,
           season: season,
@@ -88,8 +103,10 @@ class StreamResolverService {
         // HDHub4u Watch Online, availability-gated: only a resolved
         // watch player URL adds the server. Sitemap cache is warmed
         // on Home, so this is normally fast; 6s bound on a cold cache.
-        HdHub4uProvider()
-            .resolveWatchUrl(
+        !config.isVisible('hdhub4u')
+            ? Future<String?>.value(null)
+            : HdHub4uProvider()
+                .resolveWatchUrl(
               title: movie.title,
               year: movie.year,
               isTv: isTv,
@@ -105,7 +122,9 @@ class StreamResolverService {
     } else {
       // Even for English movies, try fast MovieBox direct MP4 resolution (~1-1.5s)
       // so playback starts instantly without ad-heavy third-party iframe delays.
-      final match = await MovieBoxService.resolveDownloadStream(
+      final match = !config.isVisible('moviebox')
+          ? null
+          : await MovieBoxService.resolveDownloadStream(
         title: movie.title,
         year: movie.year,
         tmdbId: movie.id > 0 ? movie.id : null,

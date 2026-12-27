@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "updated": "2026-12-28",
+  "note": "StreamMax mobile server list. Edit this file on GitHub to enable/disable servers or change order without an app update. See SERVERS-CONFIG.md. Placeholders: {tmdb} {imdb} {season} {episode} {season2} {episode2} (season2/episode2 are zero-padded, e.g. 01).",
+  "servers": [
+    {
+      "id": "vidlink",
+      "label": "VidLink HD",
+      "kind": "embed",
+      "enabled": true,
+      "status": "alive",
+      "orderEnglish": 10,
+      "orderHindi": 50,
+      "quality": "1080p HD",
+      "movieUrlTemplate": "https://vidlink.pro/movie/{tmdb}?primaryColor=e50914",
+      "tvUrlTemplate": "https://vidlink.pro/tv/{tmdb}/{season}/{episode}?primaryColor=e50914",
+      "notes": "Proven full playback. First in English mode."
+    },
+    {
+      "id": "moviebox",
+      "label": "Direct Fast HD MP4",
+      "labelHindi": "MovieBox VIP - 🇮🇳 100% Real Hindi Dub",
+      "kind": "provider",
+      "enabled": true,
+      "status": "alive",
+      "orderEnglish": 20,
+      "orderHindi": 30,
+      "quality": "720p / 1080p HD",
+      "notes": "Direct MP4 resolved in app. Dummy-notice guard rejects the 23s legacy notice and auto-falls-back."
+    },
+    {
+      "id": "netmirror",
+      "label": "NetMirror VIP - 🇮🇳 Dual Audio HLS",
+      "kind": "provider",
+      "enabled": true,
+      "status": "alive",
+      "orderEnglish": 30,
+      "orderHindi": 40,
+      "quality": "1080p HD",
+      "notes": "Hindi mode only, when a stream resolves. Hindi can be full audio over a 10-minute video preview on some titles."
+    },
+    {
+      "id": "hdhub4u",
+      "label": "HDHub4u Hindi Watch",
+      "kind": "provider",
+      "enabled": true,
+      "status": "alive",
+      "orderEnglish": 40,
+      "orderHindi": 20,
+      "quality": "Hindi Watch Online",
+      "notes": "Only shown when a Watch Online player URL resolves for the title/episode."
+    },
+    {
+      "id": "vidfast",
+      "label": "VidFast HD",
+      "kind": "embed",
+      "enabled": true,
+      "status": "slow",
+      "orderEnglish": 50,
+      "orderHindi": 60,
+      "quality": "1080p HD",
+      "movieUrlTemplate": "https://vidfast.vc/movie/{tmdb}",
+      "tvUrlTemplate": "https://vidfast.vc/tv/{tmdb}/{season}/{episode}",
+      "notes": "Backup only: lags a lot on Abdul's phone (2026-12-28), so it sits near the back. vidfast.vc direct host."
+    },
+    {
+      "id": "play4u",
+      "label": "🇮🇳 HD Hindi",
+      "kind": "embed",
+      "enabled": true,
+      "status": "alive",
+      "orderEnglish": 90,
+      "orderHindi": 10,
+      "quality": "1080p HD",
+      "movieUrlTemplate": "https://play4u.org/{imdb}",
+      "tvUrlTemplate": "https://play4u.org/series/{imdb}/s-{season2}/ep-{episode2}",
+      "notes": "Best Hindi server (Abdul): Hindi movies easily, multiple languages. First in Hindi mode, last in English mode. Only shown when availability check confirms the title is there."
+    },
+    {
+      "id": "vidsrc-buzz",
+      "label": "VidSrc Buzz - Direct Urdu",
+      "kind": "embed",
+      "enabled": true,
+      "status": "alive",
+      "orderEnglish": 15,
+      "orderHindi": 70,
+      "quality": "1080p HD",
+      "movieUrlTemplate": "https://vidsrc.buzz/embed/movie/{tmdb}",
+      "tvUrlTemplate": "https://vidsrc.buzz/embed/tv/{tmdb}/{season}/{episode}",
+      "notes": "One-title exception only (TMDB 233732 Urdu drama, no other source). App only adds it for that title."
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
 import 'api_service.dart';
+import 'server_config_service.dart';
 import '../providers/provider.dart';
 import 'firebase_service.dart';
 import 'moviebox_service.dart';
@@ -2094,9 +2095,13 @@ class DownloadService {
   /// download. Returns an honest per-episode summary — episodes with no
   /// direct MP4 source are listed, never silently skipped or faked.
   /// [serverIndex] downloads the whole season from one server: the server
-  /// URL embeds the episode, so the same list position is regenerated for
-  /// every episode (see [ApiService.generateServers]). [server] only names
-  /// the server in the summary; pass both together, or neither for Auto.
+  /// URL embeds the episode, so the list is regenerated for every episode
+  /// (see [ApiService.generateServers]) and the picked server is matched
+  /// by its stable configId, never by list position — order and
+  /// availability now come from servers.json and can shift indices
+  /// between episodes (e.g. HD Hindi first in Hindi mode only when
+  /// Play4u carries that episode). [server] names the server in the
+  /// summary; pass both together, or neither for Auto.
   Future<SeasonDownloadResult> startSeasonDownload(
     Movie movie, {
     required int seasonNumber,
@@ -2116,9 +2121,11 @@ class DownloadService {
       final label = 'S$seasonNumber E${ep.episodeNumber}';
       final DownloadResult result;
       if (serverIndex != null) {
-        // HD Hindi is last, so earlier indices never shift; checking
-        // per episode keeps a picked HD Hindi index honest (an episode
-        // Play4u does not carry falls back to Auto below).
+        await ServerConfigService.ensureLoaded()
+            .timeout(const Duration(seconds: 2), onTimeout: () {})
+            .catchError((_) {});
+        // Checking per episode keeps a picked HD Hindi server honest
+        // (an episode Play4u does not carry falls back to Auto below).
         final hdHindiAvailable = await ApiService.checkHdHindiAvailable(
           imdbId: movie.imdbId,
           tmdbId: movie.id,
@@ -2136,9 +2143,37 @@ class DownloadService {
           imdbId: movie.imdbId,
           hdHindiAvailable: hdHindiAvailable,
         );
-        final epServer = (serverIndex >= 0 && serverIndex < epServers.length)
-            ? epServers[serverIndex]
-            : null;
+        // Match the picked server by stable configId first (order can
+        // shift between episodes), then by label, and only then by
+        // the original index for ad-hoc servers without a configId.
+        StreamServer? epServer;
+        final pickedConfigId = server?.configId;
+        if (pickedConfigId != null) {
+          for (final candidate in epServers) {
+            if (candidate.configId == pickedConfigId) {
+              epServer = candidate;
+              break;
+            }
+          }
+        }
+        if (epServer == null && server != null) {
+          final pickedLabel = server.name.replaceFirst(
+            RegExp(r'^Server \d+ \('),
+            '',
+          );
+          for (final candidate in epServers) {
+            if (candidate.name.endsWith(pickedLabel)) {
+              epServer = candidate;
+              break;
+            }
+          }
+        }
+        if (epServer == null &&
+            pickedConfigId == null &&
+            serverIndex >= 0 &&
+            serverIndex < epServers.length) {
+          epServer = epServers[serverIndex];
+        }
         result = epServer == null
             ? await startDownload(
                 movie,

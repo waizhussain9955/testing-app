@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
+import '../services/server_config_service.dart';
 import '../services/download_service.dart';
 import '../services/player/stream_resolver_service.dart';
 import 'player_screen.dart';
@@ -318,6 +319,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       name: '🇮🇳 Hindi — HDHub4u Watch (Season $season Full)',
       quality: 'Hindi',
       url: 'https://hdplay4u.tv/series/tt0944947/s-$s',
+      configId: 'hdhub4u',
     );
   }
 
@@ -356,6 +358,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
 
   /// HD Hindi (Play4u) server for one episode, when an IMDb id is known.
   StreamServer? _hdHindiEpisodeServer(int season, int episode) {
+    if (!ServerConfigService.isVisible('play4u')) return null;
     final imdb = _currentMovie.imdbId;
     if (imdb == null || imdb.isEmpty) return null;
     final s = season.toString().padLeft(2, '0');
@@ -365,6 +368,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       name: '🇮🇳 HD Hindi',
       quality: '1080p HD',
       url: 'https://play4u.org/series/$imdb/s-$s/ep-$e',
+      configId: 'play4u',
     );
   }
 
@@ -402,6 +406,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Future<void> _downloadEpisode(Episode episode) async {
+    await ServerConfigService.ensureLoaded()
+        .timeout(const Duration(seconds: 2), onTimeout: () {})
+        .catchError((_) {});
     final hdHindiAvailable = await ApiService.checkHdHindiAvailable(
       imdbId: _currentMovie.imdbId,
       tmdbId: _currentMovie.id,
@@ -513,6 +520,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           'No episodes found for Season $_selectedSeasonNumber.', false);
       return;
     }
+    await ServerConfigService.ensureLoaded()
+        .timeout(const Duration(seconds: 2), onTimeout: () {})
+        .catchError((_) {});
     final firstEp = eps.first;
     final hdHindiAvailable = await ApiService.checkHdHindiAvailable(
       imdbId: _currentMovie.imdbId,

@@ -9,6 +9,7 @@ import '../services/api_service.dart';
 import '../services/download_service.dart';
 import '../services/firebase_service.dart';
 import '../services/moviebox_service.dart';
+import '../services/server_config_service.dart';
 import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
 import '../services/player/stream_resolver_service.dart';
@@ -978,7 +979,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// never the default; skipped when already present (provider entry).
   void _ensureGotHindiServer(int season) {
     if (widget.movie.id != 1399) return;
-    if (_currentServers.any((s) => _isHindiWatchServer(s.url))) return;
+    if (!ServerConfigService.isVisible('hdhub4u')) return;
+    if (_currentServers.any((s) =>
+        _isHindiWatchServer(s.url) || s.configId == 'hdhub4u')) return;
     final s = season.clamp(1, 8).toString().padLeft(2, '0');
     _currentServers = [
       ..._currentServers,
@@ -987,6 +990,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         name: '🇮🇳 Hindi — HDHub4u Watch (Season $season Full)',
         quality: 'Hindi',
         url: 'https://hdplay4u.tv/series/tt0944947/s-$s',
+        configId: 'hdhub4u',
       ),
     ];
   }

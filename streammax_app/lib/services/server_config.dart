@@ -1,0 +1,272 @@
+import 'dart:convert';
+
+/// One server entry from servers.json (repo root, fetched from GitHub).
+///
+/// Pure Dart on purpose (no Flutter/http imports) so the parsing and
+/// ordering rules can be unit-tested with plain `dart` — see
+/// tool/server_config_test.dart.
+class ServerConfigEntry {
+  final String id;
+  final String label;
+  final String? labelHindi;
+
+  /// 'embed' = URL template filled in app; 'provider' = stream resolved
+  /// by in-app provider code (MovieBox / NetMirror / HDHub4u).
+  final String kind;
+  final bool enabled;
+
+  /// 'alive', 'slow' or 'dead'. Dead hides the server; slow pushes it
+  /// a little further back (see [sortKey]).
+  final String status;
+  final int orderEnglish;
+  final int orderHindi;
+  final String quality;
+  final String? movieUrlTemplate;
+  final String? tvUrlTemplate;
+  final String? notes;
+
+  const ServerConfigEntry({
+    required this.id,
+    required this.label,
+    this.labelHindi,
+    required this.kind,
+    this.enabled = true,
+    this.status = 'alive',
+    required this.orderEnglish,
+    required this.orderHindi,
+    this.quality = '1080p HD',
+    this.movieUrlTemplate,
+    this.tvUrlTemplate,
+    this.notes,
+  });
+
+  bool get isVisible => enabled && status != 'dead';
+  bool get isEmbed => kind == 'embed';
+
+  String labelFor({required bool hindi}) =>
+      hindi && labelHindi != null && labelHindi!.isNotEmpty
+      ? labelHindi!
+      : label;
+
+  /// Lower sorts earlier. A 'slow' server is pushed 6 points back so a
+  /// lagging backup never jumps ahead of a healthy one, while the
+  /// spaced order numbers (10, 20, 30...) keep it from crossing a
+  /// pinned position such as HD Hindi last in English mode (90).
+  int sortKey({required bool hindi}) =>
+      (hindi ? orderHindi : orderEnglish) + (status == 'slow' ? 6 : 0);
+
+  /// Fills {tmdb} {imdb} {season} {episode} {season2} {episode2}
+  /// placeholders. Returns null when a needed value is missing or the
+  /// template is absent/invalid, so callers skip the server instead of
+  /// handing the player a broken URL.
+  String? buildUrl({
+    required int tmdbId,
+    String? imdbId,
+    bool isTv = false,
+    int season = 1,
+    int episode = 1,
+  }) {
+    final template = isTv ? tvUrlTemplate : movieUrlTemplate;
+    if (template == null || template.isEmpty) return null;
+    if (template.contains('{imdb}') && (imdbId == null || imdbId.isEmpty)) {
+      return null;
+    }
+    final url = template
+        .replaceAll('{tmdb}', tmdbId.toString())
+        .replaceAll('{imdb}', imdbId ?? '')
+        .replaceAll('{season2}', season.toString().padLeft(2, '0'))
+        .replaceAll('{episode2}', episode.toString().padLeft(2, '0'))
+        .replaceAll('{season}', season.toString())
+        .replaceAll('{episode}', episode.toString());
+    if (url.contains('{') || url.contains('}')) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return null;
+    if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+    return url;
+  }
+}
+
+/// Parsed servers.json with defensive validation.
+///
+/// Rules (config must never break the app):
+/// - Invalid JSON / wrong shape / no usable servers -> null, caller
+///   keeps built-in defaults.
+/// - Duplicate ids: first entry wins.
+/// - Known ids with missing fields fall back to the built-in default
+///   entry for that id, field by field.
+/// - Unknown ids are accepted only as embeds with a URL template
+///   (that is how a future backup server is added by config alone);
+///   unknown providers are ignored because no in-app resolver exists.
+/// - enabled=false or status=dead hides the server.
+class ServerConfig {
+  final int version;
+  final List<ServerConfigEntry> servers;
+
+  const ServerConfig({required this.version, required this.servers});
+
+  ServerConfigEntry? byId(String id) {
+    for (final s in servers) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  bool isVisible(String id) => byId(id)?.isVisible ?? false;
+
+  /// Visible servers in display order for the mode.
+  List<ServerConfigEntry> ordered({required bool hindi}) {
+    final visible = servers.where((s) => s.isVisible).toList();
+    visible.sort((a, b) {
+      final cmp = a.sortKey(hindi: hindi).compareTo(b.sortKey(hindi: hindi));
+      if (cmp != 0) return cmp;
+      return a.id.compareTo(b.id);
+    });
+    return visible;
+  }
+
+  /// Built-in defaults, identical to the shipped servers.json, so the
+  /// app behaves the same offline / before the first fetch lands.
+  static const ServerConfig defaults = ServerConfig(
+    version: 1,
+    servers: [
+      ServerConfigEntry(
+        id: 'vidlink',
+        label: 'VidLink HD',
+        kind: 'embed',
+        orderEnglish: 10,
+        orderHindi: 50,
+        movieUrlTemplate:
+            'https://vidlink.pro/movie/{tmdb}?primaryColor=e50914',
+        tvUrlTemplate: 'https://vidlink.pro/tv/{tmdb}/{season}/{episode}?primaryColor=e50914',
+      ),
+      ServerConfigEntry(
+        id: 'vidsrc-buzz',
+        label: 'VidSrc Buzz - Direct Urdu',
+        kind: 'embed',
+        orderEnglish: 15,
+        orderHindi: 70,
+        movieUrlTemplate: 'https://vidsrc.buzz/embed/movie/{tmdb}',
+        tvUrlTemplate: 'https://vidsrc.buzz/embed/tv/{tmdb}/{season}/{episode}',
+      ),
+      ServerConfigEntry(
+        id: 'moviebox',
+        label: 'Direct Fast HD MP4',
+        labelHindi: 'MovieBox VIP - 🇮🇳 100% Real Hindi Dub',
+        kind: 'provider',
+        orderEnglish: 20,
+        orderHindi: 30,
+        quality: '720p / 1080p HD',
+      ),
+      ServerConfigEntry(
+        id: 'netmirror',
+        label: 'NetMirror VIP - 🇮🇳 Dual Audio HLS',
+        kind: 'provider',
+        orderEnglish: 30,
+        orderHindi: 40,
+      ),
+      ServerConfigEntry(
+        id: 'hdhub4u',
+        label: 'HDHub4u Hindi Watch',
+        kind: 'provider',
+        orderEnglish: 40,
+        orderHindi: 20,
+        quality: 'Hindi Watch Online',
+      ),
+      ServerConfigEntry(
+        id: 'vidfast',
+        label: 'VidFast HD',
+        kind: 'embed',
+        status: 'slow',
+        orderEnglish: 50,
+        orderHindi: 60,
+        movieUrlTemplate: 'https://vidfast.vc/movie/{tmdb}',
+        tvUrlTemplate: 'https://vidfast.vc/tv/{tmdb}/{season}/{episode}',
+      ),
+      ServerConfigEntry(
+        id: 'play4u',
+        label: '🇮🇳 HD Hindi',
+        kind: 'embed',
+        orderEnglish: 90,
+        orderHindi: 10,
+        movieUrlTemplate: 'https://play4u.org/{imdb}',
+        tvUrlTemplate:
+            'https://play4u.org/series/{imdb}/s-{season2}/ep-{episode2}',
+      ),
+    ],
+  );
+
+  static ServerConfig? tryParse(String raw) {
+    try {
+      final decoded = json.decode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final rawServers = decoded['servers'];
+      if (rawServers is! List || rawServers.isEmpty) return null;
+      final version = decoded['version'] is num
+          ? (decoded['version'] as num).toInt()
+          : 1;
+      final seen = <String>{};
+      final entries = <ServerConfigEntry>[];
+      for (final item in rawServers) {
+        if (item is! Map) continue;
+        final map = item.map((k, v) => MapEntry(k.toString(), v));
+        final id = (map['id'] as String?)?.trim() ?? '';
+        if (id.isEmpty || !seen.add(id)) continue;
+        final fallback = defaults.byId(id);
+        final kind =
+            (map['kind'] as String?)?.trim() ?? fallback?.kind ?? 'embed';
+        final movieTemplate =
+            (map['movieUrlTemplate'] as String?) ?? fallback?.movieUrlTemplate;
+        final tvTemplate =
+            (map['tvUrlTemplate'] as String?) ?? fallback?.tvUrlTemplate;
+        // Unknown provider: no resolver in app, cannot ever play.
+        if (fallback == null && kind != 'embed') continue;
+        // Unknown embed without any template: nothing to open.
+        if (fallback == null &&
+            (movieTemplate == null || movieTemplate.isEmpty) &&
+            (tvTemplate == null || tvTemplate.isEmpty)) {
+          continue;
+        }
+        int orderValue(String key, int? fallbackValue) {
+          final v = map[key];
+          if (v is num) return v.toInt();
+          return fallbackValue ?? 50;
+        }
+
+        final statusRaw =
+            ((map['status'] as String?) ?? fallback?.status ?? 'alive')
+                .trim()
+                .toLowerCase();
+        entries.add(
+          ServerConfigEntry(
+            id: id,
+            label: (map['label'] as String?)?.trim().isNotEmpty == true
+                ? (map['label'] as String).trim()
+                : (fallback?.label ?? id),
+            labelHindi: (map['labelHindi'] as String?) ?? fallback?.labelHindi,
+            kind: kind,
+            enabled: map['enabled'] is bool
+                ? map['enabled'] as bool
+                : (fallback?.enabled ?? true),
+            status: const {'alive', 'slow', 'dead'}.contains(statusRaw)
+                ? statusRaw
+                : 'alive',
+            orderEnglish: orderValue('orderEnglish', fallback?.orderEnglish),
+            orderHindi: orderValue('orderHindi', fallback?.orderHindi),
+            quality:
+                (map['quality'] as String?) ?? fallback?.quality ?? '1080p HD',
+            movieUrlTemplate: movieTemplate,
+            tvUrlTemplate: tvTemplate,
+            notes: map['notes'] as String?,
+          ),
+        );
+      }
+      if (entries.isEmpty) return null;
+      // A config that hides every known server would empty the list;
+      // treat it as invalid and keep defaults instead.
+      if (!entries.any((e) => e.isVisible)) return null;
+      return ServerConfig(version: version, servers: entries);
+    } catch (_) {
+      return null;
+    }
+  }
+}

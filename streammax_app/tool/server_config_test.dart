@@ -1,0 +1,159 @@
+// Standalone parser/order test for servers.json config.
+// Run from streammax_app/:  dart tool/server_config_test.dart
+// Exits non-zero on the first failed check.
+import 'dart:convert';
+import 'dart:io';
+
+import '../lib/services/server_config.dart';
+
+int _checks = 0;
+
+void check(bool condition, String name) {
+  _checks++;
+  if (!condition) {
+    stderr.writeln('FAIL: $name');
+    exit(1);
+  }
+  stdout.writeln('ok: $name');
+}
+
+String ids(List<ServerConfigEntry> entries) =>
+    entries.map((e) => e.id).join(',');
+
+void main() {
+  // Shipped servers.json parses and matches built-in defaults order.
+  final shipped = File('../servers.json').readAsStringSync();
+  final parsed = ServerConfig.tryParse(shipped);
+  check(parsed != null, 'shipped servers.json parses');
+  check(
+    ids(parsed!.ordered(hindi: false)) ==
+        'vidlink,vidsrc-buzz,moviebox,netmirror,hdhub4u,vidfast,play4u',
+    'english order vidlink first, play4u last',
+  );
+  check(
+    ids(parsed.ordered(hindi: true)) ==
+        'play4u,hdhub4u,moviebox,netmirror,vidlink,vidfast,vidsrc-buzz',
+    'hindi order play4u first, vidfast near last',
+  );
+  check(
+    ids(ServerConfig.defaults.ordered(hindi: false)) ==
+        ids(parsed.ordered(hindi: false)),
+    'defaults match shipped english order',
+  );
+  check(
+    ids(ServerConfig.defaults.ordered(hindi: true)) ==
+        ids(parsed.ordered(hindi: true)),
+    'defaults match shipped hindi order',
+  );
+
+  // URL templates fill exactly like the proven hardcoded URLs.
+  check(
+    parsed.byId('vidlink')!.buildUrl(tmdbId: 299534) ==
+        'https://vidlink.pro/movie/299534?primaryColor=e50914',
+    'vidlink movie url',
+  );
+  check(
+    parsed
+            .byId('vidlink')!
+            .buildUrl(tmdbId: 1399, isTv: true, season: 1, episode: 1) ==
+        'https://vidlink.pro/tv/1399/1/1?primaryColor=e50914',
+    'vidlink tv url',
+  );
+  check(
+    parsed.byId('vidfast')!.buildUrl(tmdbId: 657644) ==
+        'https://vidfast.vc/movie/657644',
+    'vidfast movie url',
+  );
+  check(
+    parsed.byId('play4u')!.buildUrl(tmdbId: 299534, imdbId: 'tt4154796') ==
+        'https://play4u.org/tt4154796',
+    'play4u movie url',
+  );
+  check(
+    parsed
+            .byId('play4u')!
+            .buildUrl(
+              tmdbId: 1399,
+              imdbId: 'tt0944947',
+              isTv: true,
+              season: 1,
+              episode: 2,
+            ) ==
+        'https://play4u.org/series/tt0944947/s-01/ep-02',
+    'play4u tv url zero-padded',
+  );
+  check(
+    parsed.byId('play4u')!.buildUrl(tmdbId: 1) == null,
+    'play4u without imdb is skipped, not broken url',
+  );
+
+  // Disabled / dead hide; slow pushes back.
+  final edited = json.decode(shipped) as Map<String, dynamic>;
+  for (final s in edited['servers'] as List) {
+    final map = s as Map<String, dynamic>;
+    if (map['id'] == 'vidfast') map['enabled'] = false;
+    if (map['id'] == 'netmirror') map['status'] = 'dead';
+    if (map['id'] == 'vidlink') map['status'] = 'slow';
+  }
+  final editedParsed = ServerConfig.tryParse(json.encode(edited));
+  check(editedParsed != null, 'edited config parses');
+  check(!editedParsed!.isVisible('vidfast'), 'disabled hides server');
+  check(!editedParsed.isVisible('netmirror'), 'dead hides server');
+  check(
+    editedParsed.ordered(hindi: false).first.id == 'vidsrc-buzz',
+    'slow vidlink pushed behind buzz in english order',
+  );
+
+  // Invalid inputs keep defaults (tryParse null).
+  check(ServerConfig.tryParse('not json') == null, 'invalid json rejected');
+  check(ServerConfig.tryParse('{}') == null, 'empty object rejected');
+  check(
+    ServerConfig.tryParse('{"servers": []}') == null,
+    'empty server list rejected',
+  );
+  check(
+    ServerConfig.tryParse(
+          '{"servers": [{"id": "vidlink", "enabled": false}]}',
+        ) ==
+        null,
+    'all-hidden config rejected',
+  );
+
+  // Unknown embed accepted (future backup by config alone),
+  // unknown provider ignored, duplicate id first wins.
+  final future = ServerConfig.tryParse(
+    json.encode({
+      'version': 2,
+      'servers': [
+        {
+          'id': 'newbackup',
+          'label': 'New Backup HD',
+          'kind': 'embed',
+          'orderEnglish': 5,
+          'orderHindi': 5,
+          'movieUrlTemplate': 'https://example.com/movie/{tmdb}',
+          'tvUrlTemplate': 'https://example.com/tv/{tmdb}/{season}/{episode}',
+        },
+        {'id': 'mystery', 'kind': 'provider'},
+        {'id': 'newbackup', 'label': 'Duplicate', 'kind': 'embed'},
+        {'id': 'vidlink'},
+      ],
+    }),
+  );
+  check(future != null, 'future config parses');
+  check(future!.byId('mystery') == null, 'unknown provider ignored');
+  check(
+    future.byId('newbackup')!.label == 'New Backup HD',
+    'duplicate id first wins',
+  );
+  check(
+    future.byId('vidlink')!.label == 'VidLink HD',
+    'known id missing fields fall back to defaults',
+  );
+  check(
+    future.ordered(hindi: false).first.id == 'newbackup',
+    'new backup can be ordered first by config alone',
+  );
+
+  stdout.writeln('ALL $_checks CHECKS PASSED');
+}

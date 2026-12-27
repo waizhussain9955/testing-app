@@ -185,6 +185,11 @@ class StreamServer {
   final String? backupUrl;
   final String status;
 
+  /// Stable id from servers.json (e.g. 'vidlink', 'play4u'), so a
+  /// picked server can be matched across regenerated lists even when
+  /// order/availability shifts indices. Null for ad-hoc servers.
+  final String? configId;
+
   StreamServer({
     required this.id,
     required this.name,
@@ -192,6 +197,7 @@ class StreamServer {
     required this.url,
     this.backupUrl,
     this.status = 'active',
+    this.configId,
   });
 
   factory StreamServer.fromJson(Map<String, dynamic> json) {
@@ -202,6 +208,7 @@ class StreamServer {
       url: json['url'] ?? '',
       backupUrl: json['backupUrl'],
       status: json['status'] ?? 'active',
+      configId: json['configId'] as String?,
     );
   }
 
@@ -212,6 +219,7 @@ class StreamServer {
     'url': url,
     'backupUrl': backupUrl,
     'status': status,
+    'configId': configId,
   };
 }
 

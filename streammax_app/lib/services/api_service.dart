@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
+import 'server_config_service.dart';
 
 class ApiService {
   static const String tmdbFallbackUrl = 'https://api.themoviedb.org/3';
@@ -471,9 +472,20 @@ class ApiService {
     if (cached != null) return cached;
     final s = season.toString().padLeft(2, '0');
     final e = episode.toString().padLeft(2, '0');
-    final url = isTv
-        ? 'https://play4u.org/series/$imdb/s-$s/ep-$e'
-        : 'https://play4u.org/$imdb';
+    // Availability is checked on the exact URL the server would open,
+    // taken from servers.json when present.
+    final url = ServerConfigService.current
+            .byId('play4u')
+            ?.buildUrl(
+              tmdbId: tmdbId ?? 0,
+              imdbId: imdb,
+              isTv: isTv,
+              season: season,
+              episode: episode,
+            ) ??
+        (isTv
+            ? 'https://play4u.org/series/$imdb/s-$s/ep-$e'
+            : 'https://play4u.org/$imdb');
     try {
       final res = await http.get(
         Uri.parse(url),
@@ -498,14 +510,21 @@ class ApiService {
 
   /// Generate servers for a Movie or TV Episode.
   ///
-  /// Order (2026-12-28, Abdul approved): VidLink first so the default
-  /// tap plays, VidFast second (vidfast.vc direct, proven on the
-  /// streaming website), then the Hindi routes (MovieBox,
-  /// NetMirror, HDHub4u Hindi Watch) when resolved, and HD Hindi
-  /// (Play4u) last — only when
-  /// [hdHindiAvailable] is true, i.e. availability was confirmed by
-  /// [checkHdHindiAvailable]. Dead VidSrc.to/.net and AutoEmbed embeds
-  /// were removed in this change.
+  /// Phase 1 GitHub backend (2026-12-28, Abdul approved): order,
+  /// labels, enabled/dead/slow status and embed URL templates come
+  /// from servers.json via [ServerConfigService] (built-in defaults
+  /// identical to the shipped file when offline/not yet fetched).
+  ///
+  /// English order: VidLink first, MovieBox, NetMirror, HDHub4u,
+  /// VidFast further back (lags on Abdul's phone), HD Hindi last.
+  /// Hindi order: HD Hindi (Play4u, Abdul's best Hindi server) first
+  /// when confirmed available, HDHub4u Hindi Watch, MovieBox,
+  /// NetMirror, VidLink, VidFast last.
+  ///
+  /// Availability gates are unchanged: Play4u only when
+  /// [hdHindiAvailable] confirmed it, HDHub4u only when a watch URL
+  /// resolved, MovieBox/NetMirror only when a stream resolved, and
+  /// the dummy-notice guard still rejects the ~23s legacy notice.
   static List<StreamServer> generateServers(
     int id, {
     bool isTv = false,
@@ -519,106 +538,113 @@ class ApiService {
     String? originalLanguage,
     bool hdHindiAvailable = false,
   }) {
+    final config = ServerConfigService.current;
+    final imdb = (imdbId != null && imdbId.isNotEmpty)
+        ? imdbId
+        : (id == 1399 ? 'tt0944947' : null);
     final List<StreamServer> list = [];
 
-    void addServer(String label, String quality, String url) {
+    void addServer(String configId, String label, String quality, String url) {
       list.add(
         StreamServer(
           id: list.length + 1,
           name: 'Server ${list.length + 1} ($label)',
           quality: quality,
           url: url,
+          configId: configId,
         ),
       );
     }
 
-    // Server 1: VidLink (proven full playback on website + app).
-    addServer(
-      'VidLink HD',
-      '1080p HD',
-      isTv
-          ? 'https://vidlink.pro/tv/$id/$season/$episode?primaryColor=e50914'
-          : 'https://vidlink.pro/movie/$id?primaryColor=e50914',
-    );
-
-    // Server 2: VidFast (vidfast.vc direct host; the redirecting
-    // vidfast.pro address stalled in Abdul's browser on the website).
-    addServer(
-      'VidFast HD',
-      '1080p HD',
-      isTv
-          ? 'https://vidfast.vc/tv/$id/$season/$episode'
-          : 'https://vidfast.vc/movie/$id',
-    );
-
-    // Pakistani drama exception: TMDB 233732 ("All the Love Our Hearts
-    // Carry", first aired 2026-12-04) has no direct source anywhere —
-    // NetMirror search returns 0 results and MovieBox has no matching
-    // title (both verified live). The only embed proven to list live
-    // servers for it, including Urdu servers, is VidSrc Buzz, loaded
-    // directly instead of through the 2Embed wrapper (one fewer iframe
-    // hop, and player-capture download can see the video element).
-    // Kept for this one title only; every other VidSrc server is gone.
-    if (isTv && originalLanguage == 'ur' && id == 233732) {
-      addServer(
-        'VidSrc Buzz - Direct Urdu',
-        '1080p HD',
-        'https://vidsrc.buzz/embed/tv/$id/$season/$episode',
-      );
-    }
-
-    // MovieBox direct MP4 (Hindi dub when resolved in Hindi mode).
-    // The dummy-notice guard from f20e5bc still rejects the ~23s
-    // legacy notice stream and auto-falls-back, so this route can
-    // never trap the user on the notice.
-    if (movieBoxStreamUrl != null && movieBoxStreamUrl.isNotEmpty) {
-      addServer(
-        isHindiAudio
-            ? 'MovieBox VIP - 🇮🇳 100% Real Hindi Dub'
-            : 'Direct Fast HD MP4',
-        '720p / 1080p HD',
-        movieBoxStreamUrl,
-      );
-    }
-
-    // NetMirror multi-audio HLS (only when user chose Hindi mode).
-    if (isHindiAudio &&
-        netMirrorStreamUrl != null &&
-        netMirrorStreamUrl.isNotEmpty) {
-      addServer(
-        'NetMirror VIP - 🇮🇳 Dual Audio HLS',
-        '1080p HD',
-        netMirrorStreamUrl,
-      );
-    }
-
-    // HDHub4u Hindi Watch Online, only when a real watch player URL
-    // was resolved for this title/episode (availability-gated like
-    // HD Hindi; verified live 2026-12-28 on Endgame + GOT S1).
-    if (hdHubWatchUrl != null && hdHubWatchUrl.isNotEmpty) {
-      addServer(
-        'HDHub4u Hindi Watch',
-        'Hindi Watch Online',
-        hdHubWatchUrl,
-      );
-    }
-
-    // HD Hindi (Play4u) last, only when the title is confirmed there.
-    if (hdHindiAvailable) {
-      final imdb = (imdbId != null && imdbId.isNotEmpty)
-          ? imdbId
-          : (id == 1399 ? 'tt0944947' : null);
-      if (imdb != null) {
-        final s = season.toString().padLeft(2, '0');
-        final e = episode.toString().padLeft(2, '0');
-        addServer(
-          '🇮🇳 HD Hindi',
-          '1080p HD',
-          isTv
-              ? 'https://play4u.org/series/$imdb/s-$s/ep-$e'
-              : 'https://play4u.org/$imdb',
-        );
+    for (final entry in config.ordered(hindi: isHindiAudio)) {
+      switch (entry.id) {
+        case 'moviebox':
+          // Direct MP4 (Hindi dub when resolved in Hindi mode). The
+          // dummy-notice guard rejects the ~23s legacy notice and
+          // auto-falls-back, so this can never trap the user.
+          if (movieBoxStreamUrl != null && movieBoxStreamUrl.isNotEmpty) {
+            addServer(
+              entry.id,
+              entry.labelFor(hindi: isHindiAudio),
+              entry.quality,
+              movieBoxStreamUrl,
+            );
+          }
+        case 'netmirror':
+          // Multi-audio HLS, only when user chose Hindi mode.
+          if (isHindiAudio &&
+              netMirrorStreamUrl != null &&
+              netMirrorStreamUrl.isNotEmpty) {
+            addServer(entry.id, entry.label, entry.quality, netMirrorStreamUrl);
+          }
+        case 'hdhub4u':
+          // Watch Online only when a real player URL resolved.
+          if (hdHubWatchUrl != null && hdHubWatchUrl.isNotEmpty) {
+            addServer(entry.id, entry.label, entry.quality, hdHubWatchUrl);
+          }
+        case 'play4u':
+          // Only when availability confirmed the title is there.
+          if (hdHindiAvailable) {
+            final url = entry.buildUrl(
+              tmdbId: id,
+              imdbId: imdb,
+              isTv: isTv,
+              season: season,
+              episode: episode,
+            );
+            if (url != null) {
+              addServer(entry.id, entry.label, entry.quality, url);
+            }
+          }
+        case 'vidsrc-buzz':
+          // One-title exception: TMDB 233732 Urdu drama has no other
+          // source (verified live); only embed listing Urdu servers.
+          if (isTv && originalLanguage == 'ur' && id == 233732) {
+            final url = entry.buildUrl(
+              tmdbId: id,
+              imdbId: imdb,
+              isTv: isTv,
+              season: season,
+              episode: episode,
+            );
+            if (url != null) {
+              addServer(entry.id, entry.label, entry.quality, url);
+            }
+          }
+        default:
+          // Embed servers (vidlink, vidfast, and any future backup
+          // added by config alone): template filled from servers.json.
+          if (entry.isEmbed) {
+            final url = entry.buildUrl(
+              tmdbId: id,
+              imdbId: imdb,
+              isTv: isTv,
+              season: season,
+              episode: episode,
+            );
+            if (url != null) {
+              addServer(
+                entry.id,
+                entry.labelFor(hindi: isHindiAudio),
+                entry.quality,
+                url,
+              );
+            }
+          }
       }
+    }
+
+    // Never hand back an empty list because of a bad config edit:
+    // fall back to the proven VidLink embed.
+    if (list.isEmpty) {
+      addServer(
+        'vidlink',
+        'VidLink HD',
+        '1080p HD',
+        isTv
+            ? 'https://vidlink.pro/tv/$id/$season/$episode?primaryColor=e50914'
+            : 'https://vidlink.pro/movie/$id?primaryColor=e50914',
+      );
     }
 
     return list;
