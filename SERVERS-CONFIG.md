@@ -32,3 +32,30 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
   available there, whatever the order says.
 - Keep the JSON valid: commas between blocks, quotes around text.
   If in doubt, change one thing at a time and open the app to check.
+
+## Automatic health check (Phase 2)
+
+GitHub checks every server by itself **every 6 hours**
+(`.github/workflows/server-health-check.yml` runs
+`tool/check_servers.py`). Nobody has to manage it and it is free.
+
+- A server is marked `"dead"` only after **2 failed checks in a
+  row**, so one bad moment cannot hide a good server.
+- When a dead server answers again, it comes back automatically.
+- A server answering very slowly twice becomes `"slow"` and moves
+  back. A slow server returns to normal only after 3 fast checks,
+  so one quick answer cannot promote a lagging server (VidFast).
+- Some servers block GitHub's cloud machines by region while
+  working fine in Pakistan. Those answers are treated as
+  **"cannot tell"** — the status is left exactly as it was, never
+  marked dead from a region block.
+- Each server records `lastChecked`, `lastLatencyMs`,
+  `consecutiveFailures` and a short `healthNote` so you can see
+  what the checker found.
+- To run a check yourself: GitHub repo → **Actions** tab →
+  **Server health check** → **Run workflow**. The result table is
+  in that run's log, and `servers.json` updates itself if anything
+  changed.
+- To pin a status by hand so the checker never changes it, add
+  `"manualStatus": true` to that server and set `"status"`
+  yourself. Remove the line to hand control back.
