@@ -56,10 +56,12 @@ class HdHub4uProvider implements ContentProvider {
     'hubdrive.blog',
     'hblinks.lol',
     '4khdhub.one',
+    '4khdhub.lol', // current 4K link host (verified 2026-12-28)
   ];
 
   static const _watchHosts = <String>[
-    'hdplay4u.tv', // per-season "Watch" link (verified on GOT S1-S8)
+    'hdplay4u.tv',
+    'hdplay4u.net', // current per-episode "Watch" host (verified GOT S1, 2026-12-28)
     'playdrive.vip',
     'hdstream4u.com',
   ];
@@ -92,8 +94,13 @@ class HdHub4uProvider implements ContentProvider {
     _inFlightFetch ??= _fetchPostUrls();
     try {
       final urls = await _inFlightFetch!;
-      _cachedPostUrls = urls;
-      _cacheFetchedAt = DateTime.now();
+      // Only cache a healthy sitemap. Caching an empty/partial result
+      // (audit finding 32) hid every title for the whole 60-minute TTL
+      // after one bad network moment; a small result retries next time.
+      if (urls.length >= 1000) {
+        _cachedPostUrls = urls;
+        _cacheFetchedAt = DateTime.now();
+      }
       return urls;
     } finally {
       _inFlightFetch = null;
@@ -329,6 +336,92 @@ class HdHub4uProvider implements ContentProvider {
       if (host == h || host.endsWith('.$h')) return true;
     }
     return false;
+  }
+
+
+  /// Session cache of confirmed Watch Online URLs, keyed by
+  /// title|year|tv|season|episode. Only positive results are cached.
+  static final Map<String, String> _watchUrlCache = {};
+
+  /// Finds a Watch Online player URL for [title] on HDHub4u, or null
+  /// when the title/episode is not there or carries no watch link.
+  ///
+  /// Used to offer an availability-gated "HDHub4u Hindi Watch" server:
+  /// the server only shows when this returns a real player URL
+  /// (playdrive.vip / hdstream4u.com / hdplay4u.* — verified live
+  /// 2026-12-28 on Avengers Endgame and Game of Thrones S1).
+  Future<String?> resolveWatchUrl({
+    required String title,
+    String year = '',
+    bool isTv = false,
+    int season = 1,
+    int episode = 1,
+  }) async {
+    final key = '${title.toLowerCase()}|$year|$isTv|$season|$episode';
+    final cached = _watchUrlCache[key];
+    if (cached != null) return cached;
+    try {
+      final listings = await search(title);
+      if (listings.isEmpty) return null;
+      final titleWords = title
+          .toLowerCase()
+          .split(RegExp(r'[^a-z0-9]+'))
+          .where((w) => w.isNotEmpty)
+          .toList();
+      int score(ProviderListing l) {
+        var value = 0;
+        final hay = '${l.title} ${l.postUrl}'.toLowerCase();
+        if (titleWords.every((w) => hay.contains(w))) value += 40;
+        if (isTv) {
+          if (l.mediaKind == 'tv') value += 10;
+          final seasonRe = RegExp(
+              '(season\\s*0?$season\\b|s0?$season\\b)');
+          if (seasonRe.hasMatch(hay)) value += 30;
+        } else if (l.mediaKind == 'movie') {
+          value += 10;
+        }
+        if (hay.contains('hindi')) value += 10;
+        final listingYear = int.tryParse(l.year);
+        final wantedYear = int.tryParse(year);
+        if (listingYear != null && wantedYear != null) {
+          final diff = (listingYear - wantedYear).abs();
+          if (diff == 0) {
+            value += 20;
+          } else if (diff == 1) {
+            value += 8;
+          } else {
+            value -= 15;
+          }
+        }
+        return value;
+      }
+
+      final ranked = listings.where((l) {
+        if (isTv && l.mediaKind == 'movie') return false;
+        return true;
+      }).toList()
+        ..sort((a, b) => score(b).compareTo(score(a)));
+      for (final listing in ranked.take(3)) {
+        if (score(listing) < 40) continue;
+        final links = await fetchLinks(listing);
+        final watchLinks = links.where((l) => l.kind == 'watch').toList();
+        if (watchLinks.isEmpty) continue;
+        // Prefer an explicit WATCH Online / PLAYER link; per-episode
+        // rows share one season player page, which is still the
+        // correct Watch route for the episode.
+        watchLinks.sort((a, b) {
+          int rank(ProviderLink l) =>
+              l.label.toLowerCase().contains('watch online') ? 0 : 1;
+          return rank(a).compareTo(rank(b));
+        });
+        final url = watchLinks.first.url;
+        _watchUrlCache[key] = url;
+        return url;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Last resort so the user can always open the post itself in the player.

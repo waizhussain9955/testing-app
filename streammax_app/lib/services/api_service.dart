@@ -500,8 +500,9 @@ class ApiService {
   ///
   /// Order (2026-12-28, Abdul approved): VidLink first so the default
   /// tap plays, VidFast second (vidfast.vc direct, proven on the
-  /// streaming website), then the Hindi direct routes (MovieBox,
-  /// NetMirror) when resolved, and HD Hindi (Play4u) last — only when
+  /// streaming website), then the Hindi routes (MovieBox,
+  /// NetMirror, HDHub4u Hindi Watch) when resolved, and HD Hindi
+  /// (Play4u) last — only when
   /// [hdHindiAvailable] is true, i.e. availability was confirmed by
   /// [checkHdHindiAvailable]. Dead VidSrc.to/.net and AutoEmbed embeds
   /// were removed in this change.
@@ -514,6 +515,7 @@ class ApiService {
     bool isHindiAudio = false,
     String? netMirrorStreamUrl,
     String? movieBoxStreamUrl,
+    String? hdHubWatchUrl,
     String? originalLanguage,
     bool hdHindiAvailable = false,
   }) {
@@ -587,6 +589,17 @@ class ApiService {
         'NetMirror VIP - 🇮🇳 Dual Audio HLS',
         '1080p HD',
         netMirrorStreamUrl,
+      );
+    }
+
+    // HDHub4u Hindi Watch Online, only when a real watch player URL
+    // was resolved for this title/episode (availability-gated like
+    // HD Hindi; verified live 2026-12-28 on Endgame + GOT S1).
+    if (hdHubWatchUrl != null && hdHubWatchUrl.isNotEmpty) {
+      addServer(
+        'HDHub4u Hindi Watch',
+        'Hindi Watch Online',
+        hdHubWatchUrl,
       );
     }
 

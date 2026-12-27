@@ -4,6 +4,7 @@ import '../../models/movie.dart';
 import '../api_service.dart';
 import '../moviebox_service.dart';
 import '../netmirror_service.dart';
+import '../../providers/hdhub4u_provider.dart';
 
 enum StreamMediaKind { hls, mp4, embed, invalid }
 
@@ -50,6 +51,7 @@ class StreamResolverService {
   }) async {
     String? movieBoxUrl;
     String? netMirrorUrl;
+    String? hdHubWatchUrl;
 
     // HD Hindi (Play4u) availability runs in parallel with the Hindi
     // providers below (3s bounded, session-cached), so the server list
@@ -83,9 +85,23 @@ class StreamResolverService {
           episode: episode,
           tmdbId: movie.id,
         ).timeout(const Duration(seconds: 4), onTimeout: () => null).catchError((_) => null),
+        // HDHub4u Watch Online, availability-gated: only a resolved
+        // watch player URL adds the server. Sitemap cache is warmed
+        // on Home, so this is normally fast; 6s bound on a cold cache.
+        HdHub4uProvider()
+            .resolveWatchUrl(
+              title: movie.title,
+              year: movie.year,
+              isTv: isTv,
+              season: season,
+              episode: episode,
+            )
+            .timeout(const Duration(seconds: 6), onTimeout: () => null)
+            .catchError((_) => null),
       ]);
       movieBoxUrl = results[0];
       netMirrorUrl = results[1];
+      hdHubWatchUrl = results[2];
     } else {
       // Even for English movies, try fast MovieBox direct MP4 resolution (~1-1.5s)
       // so playback starts instantly without ad-heavy third-party iframe delays.
@@ -112,6 +128,7 @@ class StreamResolverService {
       isHindiAudio: isHindiAudio,
       netMirrorStreamUrl: netMirrorUrl,
       movieBoxStreamUrl: movieBoxUrl,
+      hdHubWatchUrl: hdHubWatchUrl,
       originalLanguage: movie.originalLanguage,
       imdbId: movie.imdbId,
       hdHindiAvailable: hdHindiAvailable,
