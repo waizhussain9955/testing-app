@@ -63,6 +63,7 @@ const state = {
   episode: 1,
   server: 0,
   imdbId: null,
+  hindiAvailable: null,
   movieBox: null
 };
 
@@ -383,9 +384,9 @@ function serverList(item) {
     ["Server 2 HD", "https://vidfast.vc/movie/" + item.id]
   ];
   if (item.type !== "tv" && MANUAL_SERVERS[item.id]) {
-    list.unshift(MANUAL_SERVERS[item.id]);
+    list.push(MANUAL_SERVERS[item.id]);
   }
-  if (state.imdbId) {
+  if (state.imdbId && state.hindiAvailable === true) {
     const ss = String(s).padStart(2, "0"), ee = String(e).padStart(2, "0");
     list.push(["HD Hindi", item.type === "tv"
       ? "https://play4u.org/series/" + state.imdbId + "/s-" + ss + "/ep-" + ee
@@ -462,6 +463,29 @@ async function resolveMovieBox(item) {
       renderServerButtons();
     }
   } catch (e) { /* MovieBox na mile to baqi servers hain */ }
+}
+async function checkHindiAvailable(item) {
+  state.hindiAvailable = null;
+  if (!state.imdbId) return;
+  const cacheKey = "sm_hindi_" + state.imdbId + "_" + item.type + "_" + state.season + "_" + state.episode;
+  try {
+    const cached = localStorage.getItem(cacheKey);
+    if (cached !== null) {
+      state.hindiAvailable = cached === "1";
+      renderServerButtons();
+      return;
+    }
+  } catch (e) {}
+  try {
+    const qs = new URLSearchParams({ imdb: state.imdbId, type: item.type, season: state.season, episode: state.episode });
+    const res = await fetch("https://streammax-moviebox.vercel.app/api/check?" + qs.toString());
+    const data = await res.json();
+    if (state.details && state.details.id === item.id && data.ok) {
+      state.hindiAvailable = data.available === true;
+      try { localStorage.setItem(cacheKey, state.hindiAvailable ? "1" : "0"); } catch (e) {}
+      renderServerButtons();
+    }
+  } catch (e) { /* check na ho to HD Hindi button nahi dikhega */ }
 }
 function renderServerButtons() {
   const item = state.details;
@@ -559,6 +583,7 @@ async function openDetails(type, id, autoplay) {
         '<div class="row-scroll">' + similar.map(cardHTML).join("") + "</div></section>" : "");
 
     renderServerButtons();
+    checkHindiAvailable(item);
     resolveMovieBox(item);
     bindCards(view);
     $("#backBtn").addEventListener("click", () => history.back());
@@ -575,19 +600,21 @@ async function openDetails(type, id, autoplay) {
         state.episode = 1;
         loadEpisodes();
         renderServerButtons();
+        checkHindiAvailable(item);
         resolveMovieBox(item);
       });
       $("#episodeSelect").addEventListener("change", ev => {
         state.episode = Number(ev.target.value);
         renderServerButtons();
+        checkHindiAvailable(item);
         resolveMovieBox(item);
       });
     }
     history.pushState({ view: "details", type, id }, "", "#" + type + "/" + id);
     if (autoplay) playServer(0);
   } catch (e) {
-    view.innerHTML = '<div class="grid-empty" style="margin-top:30px">Ye title load nahi ho saka. ' +
-      '<br><button class="load-more" onclick="history.back()">Wapas jao</button></div>';
+    view.innerHTML = '<div class="grid-empty" style="margin-top:30px">This title could not be loaded.' +
+      '<br><button class="load-more" onclick="history.back()">Go back</button></div>';
   }
 }
 
