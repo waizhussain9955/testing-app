@@ -420,5 +420,5 @@ svg{fill:currentColor;flex:none}
 
 /* MovieBox page crop: sirf player dikhe, un ki site ka header/sidebar nahi */
 .player-frame{overflow:hidden}
-iframe.crop-moviebox{position:absolute;left:0;top:-148px;width:134%;height:calc(100% + 300px);border:0}
+iframe.crop-moviebox{position:absolute;left:0;top:-148px;width:152%;height:calc(100% + 300px);border:0}
 @media (max-width:640px){iframe.crop-moviebox{top:-120px;width:100%}}
