@@ -405,7 +405,8 @@ function playServer(index) {
   // baqi players sandbox dekh kar mana kar dete hain, un ke ads andar se roke jate hain.
   const sandbox = ""; // sab players sandbox pakar lete hain, is liye shield hi raasta hai
   const refPolicy = src.includes("play4u.org") ? "no-referrer" : "origin";
-  frame.innerHTML = '<iframe src="' + esc(src) +
+  const crop = src.includes("moviebox01.com") ? ' class="crop-moviebox"' : "";
+  frame.innerHTML = '<iframe' + crop + ' src="' + esc(src) +
     '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="' + refPolicy + '"' +
     sandbox + "></iframe>";
   if (src.includes("turboembed.com") || src.includes("hdstream4u.com") || src.includes("moviebox01.com")) {

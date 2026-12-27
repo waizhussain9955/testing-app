@@ -417,3 +417,8 @@ svg{fill:currentColor;flex:none}
 .details-poster{width:120px;aspect-ratio:2/3;object-fit:cover;border-radius:12px;margin:14px 0 4px;box-shadow:0 10px 30px rgba(0,0,0,.55)}
 .card-info{background:linear-gradient(0deg,rgba(5,5,5,.94) 0%,rgba(5,5,5,.75) 55%,transparent 100%)}
 .grid-empty{padding:60px 20px;text-align:center;color:var(--muted);font-size:16px;line-height:1.7}
+
+/* MovieBox page crop: sirf player dikhe, un ki site ka header/sidebar nahi */
+.player-frame{overflow:hidden}
+iframe.crop-moviebox{position:absolute;left:0;top:-148px;width:134%;height:calc(100% + 300px);border:0}
+@media (max-width:640px){iframe.crop-moviebox{top:-120px;width:100%}}
