@@ -360,10 +360,10 @@ function serverList(item) {
   const s = state.season, e = state.episode;
   const list = item.type === "tv" ? [
     ["Server 1 HD", "https://vidlink.pro/tv/" + item.id + "/" + s + "/" + e + "?primaryColor=e50914&autoplay=true"],
-    ["Server 2 HD", "https://vidfast.pro/tv/" + item.id + "/" + s + "/" + e]
+    ["Server 2 HD", "https://vidfast.vc/tv/" + item.id + "/" + s + "/" + e]
   ] : [
     ["Server 1 HD", "https://vidlink.pro/movie/" + item.id + "?primaryColor=e50914&autoplay=true"],
-    ["Server 2 HD", "https://vidfast.pro/movie/" + item.id]
+    ["Server 2 HD", "https://vidfast.vc/movie/" + item.id]
   ];
   if (item.type !== "tv" && MANUAL_SERVERS[item.id]) {
     list.unshift(MANUAL_SERVERS[item.id]);
