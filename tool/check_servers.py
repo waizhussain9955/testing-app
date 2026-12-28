@@ -13,6 +13,14 @@ request, and updates status fields with anti-flap rules:
 - Region / signature / token / bot-check / rate-limit answers are
   INCONCLUSIVE, never a failure: several providers block cloud IPs
   while working fine from Pakistan, so the previous status is kept.
+- Placeholder words ("page not found" etc.) only count in the visible
+  page text, never inside <script>/<style> code: some player pages
+  (Nxsha, a Next.js app) embed a hidden not-found boundary in their
+  page payload even when the player itself is fine.
+- A transient 5xx (e.g. Cloudflare 520 origin error) is retried once
+  after a short pause; only the second answer counts, so a one-off
+  origin blip cannot fail a server, while a persistently broken
+  origin still fails and is sided after 2 runs as before.
 - Set "manualStatus": true on a server to pin its status by hand;
   the checker still reports it but never changes it.
 - Disabled servers ("enabled": false) are skipped entirely.
@@ -26,6 +34,7 @@ Usage:
 
 import argparse
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -75,6 +84,13 @@ INCONCLUSIVE_MARKERS = (
 )
 INCONCLUSIVE_CODES = {401, 403, 407, 429, 441}
 
+# Transient origin/edge errors: worth one retry before failing.
+# 520-524 are Cloudflare origin errors; VidZee answered 520 on the
+# first run and 200 an hour later. A dead origin fails the retry too,
+# and still gets sided after 2 failed runs.
+TRANSIENT_CODES = {502, 503, 504, 520, 521, 522, 523, 524}
+RETRY_PAUSE_S = 5
+
 # A 200 that is really a dead/parked placeholder page.
 PLACEHOLDER_MARKERS = (
     "domain is for sale",
@@ -118,6 +134,22 @@ def http_probe(url, headers=None, data=None, method=None):
     return status, body.decode("utf-8", "replace"), latency
 
 
+_SCRIPT_STYLE_RE = re.compile(
+    r"<(script|style)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL
+)
+
+
+def visible_text(body):
+    """Page text with <script>/<style> payloads removed.
+
+    Player pages built with frameworks like Next.js embed their whole
+    component tree (including a hidden "PAGE NOT FOUND" boundary) in a
+    script payload. That is code, not what a user sees, so placeholder
+    detection must not read it.
+    """
+    return _SCRIPT_STYLE_RE.sub(" ", body)
+
+
 def classify(status, body, latency, ok_markers=()):
     """Shared verdict logic for one HTTP response."""
     text = body.lower()
@@ -125,7 +157,7 @@ def classify(status, body, latency, ok_markers=()):
         return Result("inconclusive", f"HTTP {status} (region/bot/token block?)", latency)
     if status >= 400:
         return Result("fail", f"HTTP {status}", latency)
-    if any(m in text for m in PLACEHOLDER_MARKERS):
+    if any(m in visible_text(body).lower() for m in PLACEHOLDER_MARKERS):
         return Result("fail", f"HTTP {status} placeholder/not-found page", latency)
     if ok_markers and not any(m.lower() in text for m in ok_markers):
         return Result("fail", f"HTTP {status} but expected content missing", latency)
@@ -202,14 +234,36 @@ PROVIDER_PROBES = {
 }
 
 
+def _probe_once(server):
+    if server.get("kind") == "provider":
+        fn = PROVIDER_PROBES.get(server["id"])
+        if fn is None:
+            return Result("inconclusive", "no health probe for this provider")
+        return fn()
+    return probe_embed(server)
+
+
+def _transient_code(result):
+    """HTTP code if this failure is a transient 5xx, else None."""
+    if result.verdict != "fail" or not result.detail.startswith("HTTP "):
+        return None
+    try:
+        code = int(result.detail.split()[1])
+    except (IndexError, ValueError):
+        return None
+    return code if code in TRANSIENT_CODES else None
+
+
 def probe(server):
     try:
-        if server.get("kind") == "provider":
-            fn = PROVIDER_PROBES.get(server["id"])
-            if fn is None:
-                return Result("inconclusive", "no health probe for this provider")
-            return fn()
-        return probe_embed(server)
+        result = _probe_once(server)
+        if _transient_code(result) is not None:
+            # One retry after a short pause: a Cloudflare 520-style
+            # origin blip should not count as a failed run, but an
+            # origin that is really down fails the retry too.
+            time.sleep(RETRY_PAUSE_S)
+            result = _probe_once(server)
+        return result
     except urllib.error.URLError as exc:
         return Result("fail", f"network: {exc.reason}")
     except (TimeoutError, OSError) as exc:

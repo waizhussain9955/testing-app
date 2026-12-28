@@ -53,6 +53,10 @@ GitHub checks every server by itself **every 6 hours**
   working fine in Pakistan. Those answers are treated as
   **"cannot tell"** — the status is left exactly as it was, never
   marked dead from a region block.
+- A momentary server error (like Cloudflare 520) is checked once
+  more after a short pause before it counts as a failure, and
+  "page not found" words hidden inside a player page's code do not
+  count — only what a user would actually see counts.
 - Each server records `lastChecked`, `lastLatencyMs`,
   `consecutiveFailures` and a short `healthNote` so you can see
   what the checker found.
