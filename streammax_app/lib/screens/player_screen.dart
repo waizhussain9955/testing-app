@@ -1216,6 +1216,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     try {
       const channel = MethodChannel('com.waiz.streammax/cast');
+      // Timeout backstop (finding 53): even if a native cast
+      // callback is ever missed, this call cannot hang forever.
       final result = await channel.invokeMethod<String>('cast', {
         'url': url,
         'title': widget.movie.title,
@@ -1223,7 +1225,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         'contentType':
             lower.endsWith('.m3u8') ? 'application/x-mpegURL' : 'video/mp4',
         'positionMs': (_lastKnownPositionSeconds * 1000).round(),
-      });
+      }).timeout(const Duration(seconds: 120));
       if (!mounted) return;
       if (result == 'playing') {
         setState(() => _isCasting = true);
@@ -1232,7 +1234,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         SnackBar(
           content: Text(result == 'playing'
               ? 'TV par play ho raha hai'
-              : 'Cast nahi ho saka. TV aur phone ek hi Wi-Fi par hon, ya doosra server try karo.'),
+              : result == 'error:cancelled'
+                  ? 'Cast cancel kar diya'
+                  : 'Cast nahi ho saka. TV aur phone ek hi Wi-Fi par hon, ya doosra server try karo.'),
           duration: const Duration(seconds: 3),
         ),
       );

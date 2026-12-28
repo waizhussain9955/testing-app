@@ -36,20 +36,33 @@ class AppUpdateInfo {
   });
 
   factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
+    // Soft parses throughout (finding 52): one mistyped value in
+    // the hand-edited version.json (version_code as "9" or 9.0,
+    // force_update as a string, ...) must not throw and silently
+    // kill the whole update check.
     return AppUpdateInfo(
-      versionCode: json['version_code'] as int? ?? 1,
-      versionName: json['version_name'] as String? ?? '1.0.0',
-      apkUrl: json['apk_url'] as String? ?? '',
-      title: json['title'] as String? ?? 'New Update Available',
+      versionCode: parseUpdateInt(json['version_code']) ?? 1,
+      versionName: json['version_name']?.toString() ?? '1.0.0',
+      apkUrl: json['apk_url']?.toString().trim() ?? '',
+      title: json['title']?.toString() ?? 'New Update Available',
       changelog: (json['changelog'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           [],
-      forceUpdate: json['force_update'] as bool? ?? false,
-      fileSizeMb: (json['file_size_mb'] as num?)?.toDouble(),
-      fileSizeBytes: (json['file_size_bytes'] as num?)?.toInt(),
+      forceUpdate: parseUpdateBool(json['force_update']),
+      fileSizeMb: parseUpdateDouble(json['file_size_mb']),
+      fileSizeBytes: parseUpdateInt(json['file_size_bytes']),
     );
   }
+
+  /// Download URL is usable: non-empty https on a trusted host.
+  bool get hasValidApkUrl => isValidUpdateApkUrl(apkUrl);
+
+  /// Force only ever applies with a working download URL. With a
+  /// missing/wrong apk_url the dialog stays dismissible, so a bad
+  /// version.json edit can never lock users inside the app
+  /// (finding 52).
+  bool get effectiveForceUpdate => forceUpdate && hasValidApkUrl;
 }
 
 class UpdateService {
@@ -88,7 +101,26 @@ class UpdateService {
 
     if (!context.mounted) return;
 
-    if (info != null && info.versionCode > currentVersionCode) {
+    if (info != null &&
+        info.versionCode > currentVersionCode &&
+        !info.hasValidApkUrl) {
+      // Newer version published but its download link is missing
+      // or wrong: never show the (possibly forced) dialog, the
+      // user would be trapped with an Update button that can only
+      // fail (finding 52).
+      debugPrint(
+          '[UpdateService] Ignoring update v${info.versionName}: invalid apk_url');
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Update available hai lekin download link ghalat hai. Baad mein dobara try karein.'),
+            backgroundColor: Color(0xFF1B2230),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } else if (info != null && info.versionCode > currentVersionCode) {
       _showUpdateDialog(context, info);
     } else if (info == null && !silent) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -146,7 +178,7 @@ class UpdateService {
   void _showUpdateDialog(BuildContext context, AppUpdateInfo info) {
     showDialog(
       context: context,
-      barrierDismissible: !info.forceUpdate,
+      barrierDismissible: !info.effectiveForceUpdate,
       builder: (ctx) => UpdateDialogWidget(info: info),
     );
   }
@@ -370,7 +402,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
     final info = widget.info;
 
     return PopScope(
-      canPop: !info.forceUpdate && !_isDownloading,
+      canPop: !info.effectiveForceUpdate && !_isDownloading,
       child: Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 20),
@@ -598,7 +630,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                         ),
                       ),
                     ),
-                  if (!info.forceUpdate && !_isDownloading)
+                  if (!info.effectiveForceUpdate && !_isDownloading)
                     Expanded(
                       flex: 1,
                       child: TextButton(
@@ -615,7 +647,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                         ),
                       ),
                     ),
-                  if (_isDownloading || !info.forceUpdate)
+                  if (_isDownloading || !info.effectiveForceUpdate)
                     const SizedBox(width: 10),
                   Expanded(
                     flex: 2,

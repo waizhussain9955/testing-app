@@ -2,6 +2,7 @@ package com.waiz.streammax
 
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
@@ -14,6 +15,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.view.KeyEvent
 import androidx.core.app.ActivityCompat
@@ -256,6 +259,10 @@ class MainActivity : FlutterFragmentActivity() {
                                 result.success(if (ok) "playing" else "error:load_failed")
                             }
                         } else {
+                            // Never overwrite a still-pending cast:
+                            // its Dart future would hang forever
+                            // (finding 53).
+                            completePendingCast("error:cancelled")
                             pendingCast = media
                             pendingCastResult = result
                             ensureCastListener(castContext)
@@ -347,6 +354,19 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    // Completes the pending cast call exactly once (finding 53).
+    // Every exit path -- picker dismissed, session failed/ended,
+    // a newer cast tap, activity destroyed -- goes through here so
+    // the Dart future can never hang.
+    private fun completePendingCast(value: String) {
+        val result = pendingCastResult
+        pendingCast = null
+        pendingCastResult = null
+        try {
+            result?.success(value)
+        } catch (e: Exception) {}
+    }
+
     private fun ensureCastListener(castContext: CastContext) {
         if (castListener != null) return
         val listener = object : SessionManagerListener<CastSession> {
@@ -374,14 +394,22 @@ class MainActivity : FlutterFragmentActivity() {
             }
             override fun onSessionStarting(session: CastSession) {}
             override fun onSessionStartFailed(session: CastSession, error: Int) {
-                pendingCast = null
-                pendingCastResult?.success("error:session_failed")
-                pendingCastResult = null
+                completePendingCast("error:session_failed")
             }
             override fun onSessionEnding(session: CastSession) {}
-            override fun onSessionEnded(session: CastSession, error: Int) {}
+            override fun onSessionEnded(session: CastSession, error: Int) {
+                // Only completes a still-pending cast; after a
+                // normal cast this is a no-op (pending is null).
+                if (pendingCastResult != null) {
+                    completePendingCast("error:cancelled")
+                }
+            }
             override fun onSessionResuming(session: CastSession, sessionId: String) {}
-            override fun onSessionResumeFailed(session: CastSession, error: Int) {}
+            override fun onSessionResumeFailed(session: CastSession, error: Int) {
+                if (pendingCastResult != null) {
+                    completePendingCast("error:session_failed")
+                }
+            }
             override fun onSessionSuspended(session: CastSession, reason: Int) {}
         }
         castListener = listener
@@ -398,8 +426,33 @@ class MainActivity : FlutterFragmentActivity() {
                 )
             )
             .build()
-        val dialog = MediaRouteChooserDialogFragment()
+        val dialog = CastPickerDialogFragment()
         dialog.routeSelector = selector
+        dialog.onDismissed = {
+            // The picker also dismisses when a route IS chosen, so
+            // do not cancel immediately: give the session a moment
+            // to start, then cancel only if this same cast is
+            // still pending with no session at all (user backed
+            // out of the picker, finding 53).
+            val pendingAtDismiss = pendingCastResult
+            if (pendingAtDismiss != null) {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        val session = CastContext.getSharedInstance(this)
+                            .sessionManager.currentCastSession
+                        if (pendingCastResult === pendingAtDismiss &&
+                            session == null
+                        ) {
+                            completePendingCast("error:cancelled")
+                        }
+                    } catch (e: Exception) {
+                        if (pendingCastResult === pendingAtDismiss) {
+                            completePendingCast("error:cancelled")
+                        }
+                    }
+                }, 1500)
+            }
+        }
         dialog.show(supportFragmentManager, "cast_picker")
     }
 
@@ -503,6 +556,17 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        // Do not leave our session listener (holding this activity)
+        // registered in CastContext, and never leave a cast call
+        // pending (finding 53).
+        castListener?.let { listener ->
+            try {
+                CastContext.getSharedInstance(this).sessionManager
+                    .removeSessionManagerListener(listener, CastSession::class.java)
+            } catch (e: Exception) {}
+            castListener = null
+        }
+        completePendingCast("error:cancelled")
         volumeReceiver?.let {
             try {
                 unregisterReceiver(it)
@@ -510,5 +574,17 @@ class MainActivity : FlutterFragmentActivity() {
             volumeReceiver = null
         }
         super.onDestroy()
+    }
+}
+
+// Cast device picker that reports dismissal, so backing out of
+// the picker completes the pending cast call instead of leaving
+// the Dart future hanging (finding 53).
+class CastPickerDialogFragment : MediaRouteChooserDialogFragment() {
+    var onDismissed: (() -> Unit)? = null
+
+    override fun onDismiss(dialog: DialogInterface) {
+        super.onDismiss(dialog)
+        onDismissed?.invoke()
     }
 }

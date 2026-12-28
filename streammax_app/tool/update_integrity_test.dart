@@ -79,6 +79,28 @@ void main() {
       false,
       'html error page rejected');
 
+  // Finding 52: apk_url validation + soft version.json parses.
+  check(
+      isValidUpdateApkUrl(
+          'https://github.com/waizhussain9955/movie-app/releases/download/v1.0.8/StreamMax.apk'),
+      true,
+      'github apk url ok');
+  check(isValidUpdateApkUrl(''), false, 'empty apk url rejected');
+  check(isValidUpdateApkUrl(null), false, 'missing apk url rejected');
+  check(isValidUpdateApkUrl('http://github.com/x.apk'), false,
+      'http apk url rejected');
+  check(isValidUpdateApkUrl('https://evil.example.com/x.apk'), false,
+      'unknown host rejected');
+  check(isValidUpdateApkUrl('not a url'), false, 'garbage rejected');
+  check(parseUpdateInt(9) == 9, true, 'int version_code');
+  check(parseUpdateInt(9.0) == 9, true, 'double version_code');
+  check(parseUpdateInt('9') == 9, true, 'string version_code');
+  check(parseUpdateInt('x') == null, true, 'bad version_code null');
+  check(parseUpdateBool(true), true, 'bool force');
+  check(parseUpdateBool('true'), true, 'string force');
+  check(parseUpdateBool('false'), false, 'string non-force');
+  check(parseUpdateDouble('56.3') == 56.3, true, 'string size');
+
   // ignore: avoid_print
   print('update_integrity_test: all checks passed');
 }

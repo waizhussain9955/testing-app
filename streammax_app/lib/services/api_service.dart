@@ -18,8 +18,15 @@ class ApiService {
   /// of presenting cached/sample data as the live catalogue.
   static String lastFeedSource = 'fresh';
 
-  // In-memory query cache for instant search responses
+  // In-memory query cache for instant search responses.
+  // Bounded LRU (insertion order = least-recently-used first) with a
+  // TTL, so a long session cannot grow it forever and a query that
+  // once came back empty / stale is retried against the network
+  // instead of staying dead until app restart (finding 51).
   static final Map<String, List<Movie>> _searchCache = {};
+  static final Map<String, DateTime> _searchCacheAt = {};
+  static const int _searchCacheMaxEntries = 30;
+  static const Duration _searchCacheTtl = Duration(minutes: 15);
 
   /// Loads cached home feed from disk instantly (0ms) so app opens without internet
   static Future<Map<String, List<Movie>>?> getCachedHomeFeed() async {
@@ -440,9 +447,17 @@ class ApiService {
     final clean = query.trim().toLowerCase();
     if (clean.isEmpty) return [];
 
-    if (_searchCache.containsKey(clean)) {
-      return _searchCache[clean]!;
+    final cachedAt = _searchCacheAt[clean];
+    if (cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _searchCacheTtl) {
+      // Refresh LRU position and hand out a copy so callers can
+      // never mutate the cached list.
+      final cached = _searchCache.remove(clean)!;
+      _searchCache[clean] = cached;
+      return List<Movie>.of(cached);
     }
+    _searchCache.remove(clean);
+    _searchCacheAt.remove(clean);
 
     try {
       final res = await http.get(
@@ -460,7 +475,18 @@ class ApiService {
           return _mapJsonToMovie(item, type);
         }).toList();
 
-        _searchCache[clean] = results;
+        // Never cache an empty result: the title may appear later
+        // and the same query must be allowed to hit the network
+        // again in this session.
+        if (results.isNotEmpty) {
+          _searchCache[clean] = List<Movie>.of(results);
+          _searchCacheAt[clean] = DateTime.now();
+          while (_searchCache.length > _searchCacheMaxEntries) {
+            final oldest = _searchCache.keys.first;
+            _searchCache.remove(oldest);
+            _searchCacheAt.remove(oldest);
+          }
+        }
         return results;
       }
     } catch (_) {}

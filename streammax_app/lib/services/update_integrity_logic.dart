@@ -7,6 +7,55 @@
 /// rejected, not saved as a complete APK.
 bool isAcceptableUpdateStatus(int statusCode) => statusCode == 200;
 
+/// Hosts an update APK may legitimately be downloaded from
+/// (finding 52). version.json is a hand-edited file: a missing,
+/// empty or mistyped `apk_url` must never be able to trap the user
+/// in a non-dismissible force-update dialog whose Update button
+/// can only fail.
+const Set<String> kTrustedUpdateHosts = {
+  'github.com',
+  'raw.githubusercontent.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  '9771.help',
+};
+
+/// True only for a non-empty https URL on a trusted update host.
+bool isValidUpdateApkUrl(String? url) {
+  if (url == null || url.trim().isEmpty) return false;
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return false;
+  return uri.scheme == 'https' &&
+      kTrustedUpdateHosts.contains(uri.host.toLowerCase());
+}
+
+/// Soft int parse for version.json numbers: accepts int, double
+/// (9.0) and numeric strings ("9") instead of throwing on a cast
+/// and silently killing the whole update check (finding 52).
+int? parseUpdateInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) {
+    return int.tryParse(value.trim()) ??
+        double.tryParse(value.trim())?.toInt();
+  }
+  return null;
+}
+
+/// Soft double parse, same reasoning as [parseUpdateInt].
+double? parseUpdateDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
+}
+
+/// Soft bool parse: accepts true/false and "true"/"false" strings.
+bool parseUpdateBool(Object? value) {
+  if (value is bool) return value;
+  if (value is String) return value.trim().toLowerCase() == 'true';
+  return false;
+}
+
 /// Whether the downloaded byte count can be trusted as complete.
 ///
 /// - [expectedBytes]: exact size from version.json `file_size_bytes`
