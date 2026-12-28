@@ -130,9 +130,32 @@ class TitleIdentityLogic {
       return TitleVerdict.match;
     }
     if (overlap >= 0.6) {
-      return numberConflict
-          ? TitleVerdict.mismatch
-          : TitleVerdict.match;
+      if (numberConflict) return TitleVerdict.mismatch;
+      // Sequel-subtitle guard (Finding 41): the expected title is
+      // fully present but the candidate adds a subtitle/part the
+      // catalogue title does not have ("Avatar" vs "Avatar: The
+      // Way of Water", "Dune" vs "Dune: Part 2"). That can be a
+      // sequel serving under the base name, so it is not a
+      // confirmed match — inconclusive only demotes the server
+      // behind confirmed ones, it never hides it.
+      final extra = cand.difference(exp);
+      const sequelMarkers = {'part', 'chapter', 'volume', 'vol', 'book'};
+      final hasSequelMarker = extra.any(sequelMarkers.contains) &&
+          candNums.isNotEmpty &&
+          expNums.isEmpty;
+      final colon = candidate.indexOf(':');
+      var subtitleExtra = false;
+      if (colon > 0 && !expectedTitle.contains(':')) {
+        final head = tokens(candidate.substring(0, colon)).toSet();
+        final tail = tokens(candidate.substring(colon + 1)).toSet();
+        subtitleExtra = head.isNotEmpty &&
+            exp.containsAll(head) &&
+            tail.difference(exp).isNotEmpty;
+      }
+      if (hasSequelMarker || subtitleExtra) {
+        return TitleVerdict.inconclusive;
+      }
+      return TitleVerdict.match;
     }
     if (overlap <= 0.34) return TitleVerdict.mismatch;
     return TitleVerdict.inconclusive;
@@ -143,13 +166,28 @@ class TitleIdentityLogic {
   /// mismatch with no match anywhere is a mismatch.
   static TitleVerdict verdictForCandidates(
     String expectedTitle,
-    Iterable<String> candidates,
-  ) {
+    Iterable<String> candidates, {
+    // Other names the same title legitimately appears under:
+    // TMDB original title ("La Casa de Papel" for Money Heist)
+    // and the episode's own name. A candidate matching any of
+    // them is a match, so a localized/original heading can no
+    // longer read as a wrong movie (Finding 41).
+    Iterable<String?> alsoExpectedTitles = const [],
+  }) {
+    final expectedTitles = <String>[
+      expectedTitle,
+      for (final t in alsoExpectedTitles)
+        if (t != null && t.trim().isNotEmpty && t != expectedTitle) t,
+    ];
     var sawMismatch = false;
     for (final c in candidates) {
-      final v = verdict(expectedTitle, c);
-      if (v == TitleVerdict.match) return TitleVerdict.match;
-      if (v == TitleVerdict.mismatch) sawMismatch = true;
+      var candidateMismatch = false;
+      for (final expected in expectedTitles) {
+        final v = verdict(expected, c);
+        if (v == TitleVerdict.match) return TitleVerdict.match;
+        if (v == TitleVerdict.mismatch) candidateMismatch = true;
+      }
+      if (candidateMismatch) sawMismatch = true;
     }
     return sawMismatch
         ? TitleVerdict.mismatch

@@ -12,6 +12,10 @@ class Movie {
   final List<StreamServer> servers;
   final String? releaseDate;
   final String originalLanguage;
+  // TMDB original_title/original_name (e.g. "La Casa de Papel").
+  // Embed headings often use it instead of the localized title;
+  // the wrong-movie guard accepts it as the same title.
+  final String? originalTitle;
   // True when this title comes from the "Hindi Dubbed" row: the movie itself
   // is usually English-original (originalLanguage == 'en') but is meant to be
   // played with the Hindi dubbed audio track. Do NOT confuse with isHindi,
@@ -33,6 +37,7 @@ class Movie {
     this.servers = const [],
     this.releaseDate,
     this.originalLanguage = 'en',
+    this.originalTitle,
     this.isHindiDubbed = false,
     this.imdbId,
   });
@@ -51,6 +56,7 @@ class Movie {
     List<StreamServer>? servers,
     String? releaseDate,
     String? originalLanguage,
+    String? originalTitle,
     bool? isHindiDubbed,
     String? imdbId,
   }) {
@@ -68,6 +74,7 @@ class Movie {
       servers: servers ?? this.servers,
       releaseDate: releaseDate ?? this.releaseDate,
       originalLanguage: originalLanguage ?? this.originalLanguage,
+      originalTitle: originalTitle ?? this.originalTitle,
       isHindiDubbed: isHindiDubbed ?? this.isHindiDubbed,
       imdbId: imdbId ?? this.imdbId,
     );
@@ -155,6 +162,7 @@ class Movie {
       servers: parsedServers,
       releaseDate: json['releaseDate'] ?? json['release_date'] ?? json['first_air_date'],
       originalLanguage: (json['originalLanguage'] ?? json['original_language'])?.toString() ?? 'en',
+      originalTitle: (json['originalTitle'] ?? json['original_title'] ?? json['original_name'])?.toString(),
       isHindiDubbed: json['isHindiDubbed'] ?? false,
     );
   }
@@ -172,6 +180,7 @@ class Movie {
     'runtime': runtime,
     'releaseDate': releaseDate,
     'originalLanguage': originalLanguage,
+    'originalTitle': originalTitle,
     'isHindiDubbed': isHindiDubbed,
     'servers': servers.map((s) => s.toJson()).toList(),
   };

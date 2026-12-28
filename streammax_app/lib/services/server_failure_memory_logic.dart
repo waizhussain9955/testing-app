@@ -14,8 +14,16 @@ class ServerFailureMemoryLogic {
     required int season,
     required int episode,
     required String configId,
+    // Language mode + server-config version (Finding 41): a
+    // failure recorded in Hindi mode must not hide the server in
+    // English mode, and a servers.json fix/revive (version bump)
+    // must end old per-title bans instead of waiting out 7 days.
+    // Empty scope keeps the legacy key for old callers/tests.
+    String scope = '',
   }) =>
-      '$mediaType|$tmdbId|$season|$episode|$configId';
+      scope.isEmpty
+          ? '$mediaType|$tmdbId|$season|$episode|$configId'
+          : '$mediaType|$tmdbId|$season|$episode|$configId|$scope';
 
   /// Decode the persisted JSON map of key -> expiry epoch millis,
   /// dropping expired or malformed entries. Never throws.
@@ -52,6 +60,7 @@ class ServerFailureMemoryLogic {
     required int episode,
     required String? configId,
     required int nowMs,
+    String scope = '',
   }) {
     if (configId == null || configId.isEmpty) return false;
     final expiry = entries[key(
@@ -60,6 +69,7 @@ class ServerFailureMemoryLogic {
       season: season,
       episode: episode,
       configId: configId,
+      scope: scope,
     )];
     return expiry != null && expiry > nowMs;
   }
@@ -73,6 +83,7 @@ class ServerFailureMemoryLogic {
     required String? configId,
     required int nowMs,
     int days = 7,
+    String scope = '',
   }) {
     if (configId == null || configId.isEmpty) return;
     entries[key(
@@ -81,6 +92,7 @@ class ServerFailureMemoryLogic {
       season: season,
       episode: episode,
       configId: configId,
+      scope: scope,
     )] = nowMs + days * 24 * 60 * 60 * 1000;
   }
 
@@ -91,6 +103,7 @@ class ServerFailureMemoryLogic {
     required int season,
     required int episode,
     required String? configId,
+    String scope = '',
   }) {
     if (configId == null || configId.isEmpty) return;
     entries.remove(key(
@@ -99,6 +112,7 @@ class ServerFailureMemoryLogic {
       season: season,
       episode: episode,
       configId: configId,
+      scope: scope,
     ));
   }
 }

@@ -219,6 +219,12 @@ class StreamResolverService {
         .timeout(const Duration(seconds: 1), onTimeout: () {})
         .catchError((_) {});
     final mediaType = isTv ? 'tv' : 'movie';
+    // Failure-memory scope (Finding 41): language mode + config
+    // version, so a Hindi-mode failure does not hide the server
+    // in English mode and a servers.json version bump ends old
+    // per-title bans.
+    final failureScope =
+        '${isHindiAudio ? 'hi' : 'en'}|v${ServerConfigService.current.version}';
     var kept = servers
         .where((s) => !ServerFailureMemory.isFailed(
               mediaType: mediaType,
@@ -226,6 +232,7 @@ class StreamResolverService {
               season: season,
               episode: episode,
               configId: s.configId,
+              scope: failureScope,
             ))
         .toList();
 
@@ -242,7 +249,7 @@ class StreamResolverService {
       }).toList();
       if (embedServers.isNotEmpty) {
         final results = await Future.wait<_ProbeVerdict>(
-          embedServers.map((s) => _embedProbe(s.url, movie.title)),
+          embedServers.map((s) => _embedProbe(s.url, movie)),
         ).timeout(
           const Duration(seconds: 3),
           onTimeout: () => List<_ProbeVerdict>.filled(
@@ -256,7 +263,8 @@ class StreamResolverService {
         for (var i = 0; i < embedServers.length; i++) {
           final configId = embedServers[i].configId;
           if (configId == null) continue;
-          if (results[i] == _ProbeVerdict.reject) {
+          if (results[i] == _ProbeVerdict.reject ||
+              results[i] == _ProbeVerdict.rejectTitle) {
             deadIds.add(configId);
             ServerFailureMemory.recordFailure(
               mediaType: mediaType,
@@ -264,6 +272,14 @@ class StreamResolverService {
               season: season,
               episode: episode,
               configId: configId,
+              // A title-heading mismatch can be a false positive
+              // (original/localized/episode heading the guard did
+              // not know), and a hidden server can never clear
+              // itself by playing — so it bans for 1 day, not 7
+              // (Finding 41). Definite not-found/browser-block
+              // rejects keep the 7-day default.
+              days: results[i] == _ProbeVerdict.rejectTitle ? 1 : 7,
+              scope: failureScope,
             );
           } else if (results[i] == _ProbeVerdict.ok) {
             confirmedIds.add(configId);
@@ -332,7 +348,7 @@ class StreamResolverService {
   /// Three-state embed probe. [_ProbeVerdict.reject] only on a
   /// definite rejection: a not-found answer, a browser-block page
   /// ("open in Chrome" style), or a page that clearly names a
-  /// different title than [expectedTitle] (wrong movie).
+  /// different title than the movie's title (wrong movie).
   /// [_ProbeVerdict.ok] only when the page names the right title.
   /// Everything else (JS shell, brand only, region/bot answer,
   /// timeout) is inconclusive and fails open, just ranked behind
@@ -341,7 +357,7 @@ class StreamResolverService {
   /// some players (Nxsha) carry a hidden "PAGE NOT FOUND" boundary
   /// in their JS bundle even when the player page itself is fine.
   static Future<_ProbeVerdict> _embedProbe(
-      String rawUrl, String expectedTitle) async {
+      String rawUrl, Movie movie) async {
     try {
       final res = await http.get(
         Uri.parse(rawUrl.split('#').first),
@@ -356,9 +372,12 @@ class StreamResolverService {
       if (res.statusCode != 200) return _ProbeVerdict.inconclusive;
       final candidates = TitleIdentityLogic.extractCandidates(res.body);
       final identity = TitleIdentityLogic.verdictForCandidates(
-          expectedTitle, candidates);
+        movie.title,
+        candidates,
+        alsoExpectedTitles: [movie.originalTitle],
+      );
       if (identity == TitleVerdict.mismatch) {
-        return _ProbeVerdict.reject;
+        return _ProbeVerdict.rejectTitle;
       }
       var body = res.body.toLowerCase();
       body = body.replaceAll(
@@ -417,4 +436,4 @@ class StreamResolverService {
 
 /// Embed probe outcome for one title (see
 /// [StreamResolverService.filterServersForTitle]).
-enum _ProbeVerdict { ok, reject, inconclusive }
+enum _ProbeVerdict { ok, reject, rejectTitle, inconclusive }

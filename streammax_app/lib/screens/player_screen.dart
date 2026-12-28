@@ -77,6 +77,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isLoading = true;
   bool _hasLoadedSuccessfully = false;
   bool _playbackStarted = false;
+  // True between the first PLAYBACK_STARTED and the duration gate
+  // finishing (Finding 44): the watchdog must not fire on a
+  // slow-but-playing server while the gate is still reading
+  // duration metadata.
+  bool _playbackStartInProgress = false;
   // Dummy-notice guard: one handled playback-start per load, so the
   // repeated PLAYBACK_STARTED bridge messages cannot re-enter.
   String? _playbackStartHandledKey;
@@ -537,6 +542,12 @@ class _PlayerScreenState extends State<PlayerScreen>
         '$_activeLoadToken|$serverIndex|${_progressSeason ?? 0}|${_progressEpisode ?? 0}';
     if (_playbackStartHandledKey == loadKey) return;
     _playbackStartHandledKey = loadKey;
+    // Playback has started: stand the watchdog down now, before
+    // the duration gate below (up to ~3s of retries). A dummy /
+    // wrong-movie reject goes through auto-fallback, which arms
+    // a fresh watchdog for the next server (Finding 44).
+    _playbackStartInProgress = true;
+    _loadWatchdogTimer?.cancel();
 
     if (!_isOfflineMode) {
       double? duration;
@@ -580,6 +591,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       });
     }
     _maybeApplyResumeSeek();
+    _playbackStartInProgress = false;
     setState(() {
       _playbackStarted = true;
       _hasLoadedSuccessfully = true;
@@ -603,6 +615,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
     }
     _playbackStarted = false;
+    _playbackStartInProgress = false;
     _hasLoadedSuccessfully = false;
     _handleAutoFallback(
       'Server ne movie ki jagah ${durationSeconds.round()} second ka notice bheja, agla server try kar raha hoon.',
@@ -622,6 +635,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_wrongMovieRejectedToken == _activeLoadToken) return;
     _wrongMovieRejectedToken = _activeLoadToken;
     _playbackStarted = false;
+    _playbackStartInProgress = false;
     _hasLoadedSuccessfully = false;
     _handleAutoFallback(
       'Is server par ghalat movie chal rahi hai, agla server try kar raha hoon.',
@@ -690,6 +704,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (mounted) _setupStreamingController();
   }
 
+  // Must match the scope filterServersForTitle checks with
+  // (Finding 41): language mode + server-config version.
+  String get _failureScope =>
+      '${_isHindiAudio ? 'hi' : 'en'}|v${ServerConfigService.current.version}';
+
   void _rememberCurrentServerFailure({int days = 7}) {
     // days <= 0 means do not remember at all (a user-pinned
     // server that merely timed out: the network, not the server,
@@ -706,6 +725,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       episode: _progressEpisode ?? widget.episodeNumber ?? 1,
       configId: _currentServers[_selectedServerIndex].configId,
       days: days,
+      scope: _failureScope,
     );
   }
 
@@ -720,6 +740,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       season: _progressSeason ?? widget.seasonNumber ?? 1,
       episode: _progressEpisode ?? widget.episodeNumber ?? 1,
       configId: _currentServers[_selectedServerIndex].configId,
+      scope: _failureScope,
     );
   }
 
@@ -767,6 +788,13 @@ class _PlayerScreenState extends State<PlayerScreen>
             final verdict = TitleIdentityLogic.verdictForCandidates(
               widget.movie.title,
               pageTitle.split(' | '),
+              // Original/localized title and the episode's own
+              // name are the same title, not a wrong movie
+              // (Finding 41).
+              alsoExpectedTitles: [
+                widget.movie.originalTitle,
+                _progressEpisodeTitle,
+              ],
             );
             if (verdict == TitleVerdict.mismatch) {
               _rejectWrongMovie();
@@ -1412,7 +1440,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _loadWatchdogTimer = Timer(const Duration(seconds: 14), () {
       if (mounted &&
           loadToken == _activeLoadToken &&
-          !_playbackStarted) {
+          !_playbackStarted &&
+          !_playbackStartInProgress) {
         // Playback-started watchdog: page-finished / container
         // ready do not cancel it, only real playback does. A
         // plain timeout can be the network, so auto-fallback
@@ -1433,6 +1462,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _contentNotFound = false;
     _allMirrorsExhausted = false;
     _playbackStarted = false;
+    _playbackStartInProgress = false;
     _hasLoadedSuccessfully = false;
     _lastErrorReason = null;
 
@@ -1776,6 +1806,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     if (_playbackStarted) return;
+    // Leaving this server: the next server's watchdog must not
+    // inherit a stale start-in-progress flag (Finding 44).
+    _playbackStartInProgress = false;
     if (_hasLoadedSuccessfully && !allowWhenLoaded) return;
     _rememberCurrentServerFailure(days: rememberDays);
 
@@ -1839,6 +1872,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _isLoading = true;
       _hasLoadedSuccessfully = false;
       _playbackStarted = false;
+      _playbackStartInProgress = false;
       _contentNotFound = false;
       _allMirrorsExhausted = false;
       _lastErrorReason = null;
@@ -1950,6 +1984,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _isLoading = true;
       _hasLoadedSuccessfully = false;
       _playbackStarted = false;
+      _playbackStartInProgress = false;
       _userPinnedServer = false;
       _fallbackAttempts = 0;
       _triedConfigIds.clear();
@@ -2098,6 +2133,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _isLoading = true;
       _hasLoadedSuccessfully = false;
       _playbackStarted = false;
+      _playbackStartInProgress = false;
       _userPinnedServer = false;
       _fallbackAttempts = 0;
       _triedConfigIds.clear();
@@ -2106,11 +2142,17 @@ class _PlayerScreenState extends State<PlayerScreen>
       _lastErrorReason = null;
     });
 
+    // Current episode identity, not the one the screen opened
+    // with: after an episode switch, a language toggle must
+    // resolve the episode actually playing (Finding 45).
+    final currentSeason = _progressSeason ?? widget.seasonNumber ?? 1;
+    final currentEpisode =
+        _currentEpisodeNumber ?? widget.episodeNumber ?? 1;
     final resolved = await StreamResolverService.resolveServers(
       widget.movie,
       isTv: widget.movie.mediaType == 'tv',
-      season: widget.seasonNumber ?? 1,
-      episode: widget.episodeNumber ?? 1,
+      season: currentSeason,
+      episode: currentEpisode,
       isHindiAudio: isHindi,
     );
 
@@ -2119,7 +2161,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _netMirrorStreamUrl = resolved.netMirrorUrl ?? _netMirrorStreamUrl;
       _movieBoxStreamUrl = resolved.movieBoxUrl ?? _movieBoxStreamUrl;
       _currentServers = resolved.servers;
-      _ensureGotHindiServer(widget.seasonNumber ?? 1);
+      _ensureGotHindiServer(currentSeason);
       _selectedServerIndex = 0;
     });
 

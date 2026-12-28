@@ -478,18 +478,46 @@ class AdBlockerService {
             // desktop/zoomed viewport made the picture shake and
             // zoom on rotation.
             normalizeViewport();
+            var genericPhrases = [
+              'you won', 'claim now', '18+ only', 'adults only'
+            ];
             var nodes = document.querySelectorAll('div, section, aside');
             for (var i = 0; i < nodes.length; i++) {
               var el = nodes[i];
               if (!el.parentElement) continue;
-              if (el.querySelector && el.querySelector('video')) continue;
+              // Player protection (Finding 42): a container holding
+              // the video or a nested player iframe is never
+              // removed on a phrase hit — rating/title/server-label
+              // text inside a player wrapper can carry a generic
+              // phrase. (Buttons alone do not protect the card
+              // itself: age-gate/captcha ad cards have buttons.)
+              if (el.querySelector &&
+                  el.querySelector('video, iframe')) continue;
               // textContent, not innerText: this scan runs on a timer
               // during playback and innerText forces layout each pass.
               var txt = (el.textContent || '').toLowerCase();
               if (txt.length === 0 || txt.length > 320) continue;
               var hit = false;
+              var genericOnly = true;
               for (var j = 0; j < adPhrases.length; j++) {
-                if (txt.indexOf(adPhrases[j]) !== -1) { hit = true; break; }
+                if (txt.indexOf(adPhrases[j]) !== -1) {
+                  hit = true;
+                  if (genericPhrases.indexOf(adPhrases[j]) === -1) {
+                    genericOnly = false;
+                  }
+                }
+              }
+              // Generic phrases alone ("you won", "18+ only") need a
+              // second ad signal — an ad marker or overlay
+              // positioning — before anything is removed.
+              if (hit && genericOnly && !hasAdMarker(el)) {
+                var epos = '';
+                try {
+                  epos = window.getComputedStyle(el).position || '';
+                } catch(e) {}
+                if (epos !== 'fixed' && epos !== 'absolute') {
+                  hit = false;
+                }
               }
               if (!hit && hasAdMarker(el) && !holdsPlayer(el) &&
                   !(el.querySelector && el.querySelector('iframe'))) {
@@ -502,7 +530,13 @@ class AdBlockerService {
               for (var up = 0; up < 4; up++) {
                 var parent = card.parentElement;
                 if (!parent || parent === document.body) break;
-                if (parent.querySelector && parent.querySelector('video')) break;
+                // Never climb into a container holding the player
+                // or real controls (play/quality buttons etc.).
+                if (parent.querySelector &&
+                    parent.querySelector(
+                        'video, iframe, button, select, input, textarea')) {
+                  break;
+                }
                 var ptxt = (parent.textContent || '');
                 if (ptxt.length > 420) break;
                 card = parent;
@@ -533,6 +567,23 @@ class AdBlockerService {
               }
             }
             var frames = document.querySelectorAll('iframe');
+            // Largest-frame protection (Finding 43): real nested
+            // players are commonly position:absolute inset:0
+            // full-size frames on rotating untrusted hosts, and
+            // loading-state players can be 0-height. The biggest
+            // iframe on the page (and a sole iframe) is treated
+            // as the player and never removed on size/position
+            // alone; known ad hosts above still remove it.
+            var biggestFrame = null;
+            var biggestArea = 0;
+            for (var bf = 0; bf < frames.length; bf++) {
+              var br = frames[bf].getBoundingClientRect();
+              var barea = br.width * br.height;
+              if (barea > biggestArea) {
+                biggestArea = barea;
+                biggestFrame = frames[bf];
+              }
+            }
             for (var f = 0; f < frames.length; f++) {
               var fr = frames[f];
               var src = (fr.getAttribute('src') || '').toLowerCase();
@@ -547,6 +598,24 @@ class AdBlockerService {
                 // neither 1px nor an exact banner size, and a trusted
                 // host is never touched here.
                 var tiny = rect.width <= 2 || rect.height <= 2;
+                // Tiny-frame grace: a loading player iframe can be
+                // 0-height for a while. Only a frame that stays
+                // tiny across scans for 10+ seconds (or a true
+                // tracking pixel, tiny in both dimensions) counts.
+                if (tiny &&
+                    !(rect.width <= 2 && rect.height <= 2)) {
+                  var tinySince = parseInt(
+                      fr.getAttribute('data-sm-tiny-since') || '0', 10);
+                  if (!tinySince) {
+                    fr.setAttribute('data-sm-tiny-since',
+                        String(Date.now()));
+                    tiny = false;
+                  } else if (Date.now() - tinySince < 10000) {
+                    tiny = false;
+                  }
+                } else if (!tiny) {
+                  fr.removeAttribute('data-sm-tiny-since');
+                }
                 var bannerSize =
                     (Math.abs(rect.width - 300) <= 4 &&
                         Math.abs(rect.height - 250) <= 4) ||
@@ -567,10 +636,16 @@ class AdBlockerService {
                 try {
                   fpos = window.getComputedStyle(fr).position || '';
                 } catch(e) {}
+                // Modal shape alone is not proof of an ad (that is
+                // exactly how inset:0 players look): require an
+                // ad marker on the frame as a second signal.
                 var modalAd = (fpos === 'fixed' || fpos === 'absolute') &&
                     rect.width >= (window.innerWidth || 0) * 0.5 &&
-                    rect.height >= 150;
-                if ((tiny || bannerSize || modalAd) &&
+                    rect.height >= 150 && hasAdMarker(fr);
+                var isPlayerFrame = fr === biggestFrame ||
+                    frames.length === 1;
+                if ((bannerSize ||
+                        (!isPlayerFrame && (tiny || modalAd))) &&
                     isUntrustedUrl(src)) bad = true;
               }
               if (bad && fr.parentElement) {

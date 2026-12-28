@@ -84,6 +84,67 @@ void main() {
     ServerFailureMemoryLogic.decode('not json', now).isEmpty,
     'malformed stored value ignored',
   );
+  // Scope (Finding 41): Hindi-mode failure must not hide the
+  // server in English mode or after a config version bump.
+  ServerFailureMemoryLogic.record(
+    entries,
+    mediaType: 'movie',
+    tmdbId: 789,
+    season: 1,
+    episode: 1,
+    configId: 'vidlink',
+    nowMs: now,
+    days: 1,
+    scope: 'hi|v3',
+  );
+  check(
+    ServerFailureMemoryLogic.isFailed(
+      entries,
+      mediaType: 'movie',
+      tmdbId: 789,
+      season: 1,
+      episode: 1,
+      configId: 'vidlink',
+      nowMs: now + 1000,
+      scope: 'hi|v3',
+    ),
+    'scoped failure hidden in same language/config',
+  );
+  check(
+    !ServerFailureMemoryLogic.isFailed(
+      entries,
+      mediaType: 'movie',
+      tmdbId: 789,
+      season: 1,
+      episode: 1,
+      configId: 'vidlink',
+      nowMs: now + 1000,
+      scope: 'en|v3',
+    ),
+    'hindi failure does not hide in english mode',
+  );
+  check(
+    !ServerFailureMemoryLogic.isFailed(
+      entries,
+      mediaType: 'movie',
+      tmdbId: 789,
+      season: 1,
+      episode: 1,
+      configId: 'vidlink',
+      nowMs: now + 1000,
+      scope: 'hi|v4',
+    ),
+    'config version bump ends old ban',
+  );
+  ServerFailureMemoryLogic.clear(
+    entries,
+    mediaType: 'movie',
+    tmdbId: 789,
+    season: 1,
+    episode: 1,
+    configId: 'vidlink',
+    scope: 'hi|v3',
+  );
   ServerFailureMemoryLogic.clear(
     entries,
     mediaType: 'movie',

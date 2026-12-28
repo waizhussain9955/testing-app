@@ -38,6 +38,7 @@ class ServerFailureMemory {
     required int season,
     required int episode,
     required String? configId,
+    String scope = '',
   }) =>
       ServerFailureMemoryLogic.isFailed(
         _entries,
@@ -47,6 +48,7 @@ class ServerFailureMemory {
         episode: episode,
         configId: configId,
         nowMs: _nowMs,
+        scope: scope,
       );
 
   static Future<void> _persist() async {
@@ -66,6 +68,7 @@ class ServerFailureMemory {
     required int episode,
     required String? configId,
     int days = defaultDays,
+    String scope = '',
   }) {
     ServerFailureMemoryLogic.record(
       _entries,
@@ -76,6 +79,7 @@ class ServerFailureMemory {
       configId: configId,
       nowMs: _nowMs,
       days: days,
+      scope: scope,
     );
     _persist();
   }
@@ -86,6 +90,7 @@ class ServerFailureMemory {
     required int season,
     required int episode,
     required String? configId,
+    String scope = '',
   }) {
     final before = _entries.length;
     ServerFailureMemoryLogic.clear(
@@ -95,6 +100,7 @@ class ServerFailureMemory {
       season: season,
       episode: episode,
       configId: configId,
+      scope: scope,
     );
     if (_entries.length != before) _persist();
   }

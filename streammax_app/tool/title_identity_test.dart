@@ -79,6 +79,34 @@ void main() {
     TitleVerdict.match,
   );
   check(
+    'sequel subtitle is not a confirmed match',
+    TitleIdentityLogic.verdict('Avatar', 'Avatar: The Way of Water'),
+    TitleVerdict.inconclusive,
+  );
+  check(
+    'part sequel under base name is not a confirmed match',
+    TitleIdentityLogic.verdict('Dune', 'Dune: Part 2'),
+    TitleVerdict.inconclusive,
+  );
+  check(
+    'original title heading matches',
+    TitleIdentityLogic.verdictForCandidates(
+      'Money Heist',
+      ['La Casa de Papel'],
+      alsoExpectedTitles: ['La Casa de Papel'],
+    ),
+    TitleVerdict.match,
+  );
+  check(
+    'wrong title still mismatches with original title known',
+    TitleIdentityLogic.verdictForCandidates(
+      'Money Heist',
+      ['Jawan'],
+      alsoExpectedTitles: ['La Casa de Papel'],
+    ),
+    TitleVerdict.mismatch,
+  );
+  check(
     'extract candidates',
     TitleIdentityLogic.extractCandidates(
             '<title>Watch Minnal Murali | Nxsha</title><h1>Minnal Murali</h1>')
