@@ -335,9 +335,11 @@ class ProfileTab extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.restart_alt_rounded, color: Colors.amber),
                 title: const Text('Reset PIN', style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Clears existing PIN after confirmation', style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 12)),
+                subtitle: const Text('Requires current PIN verification', style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 12)),
                 onTap: () async {
                   Navigator.pop(ctx);
+                  final verified = await _showVerifyPinDialog(context);
+                  if (!verified || !context.mounted) return;
                   final confirm = await showDialog<bool>(
                     context: context,
                     builder: (dCtx) => AlertDialog(

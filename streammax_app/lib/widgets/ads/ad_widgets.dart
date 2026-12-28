@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
@@ -19,10 +21,16 @@ class NativeAdWidget extends StatefulWidget {
 class _NativeAdWidgetState extends State<NativeAdWidget> {
   NativeAd? _ad;
   bool _loaded = false;
+  int _retries = 0;
+  Timer? _retryTimer;
 
   @override
   void initState() {
     super.initState();
+    _load();
+  }
+
+  void _load() {
     _ad = NativeAd(
       adUnitId: AdIds.nativeHome,
       request: const AdRequest(),
@@ -57,6 +65,14 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
         onAdFailedToLoad: (ad, error) {
           debugPrint('[Ads] Native failed: $error');
           ad.dispose();
+          _ad = null;
+          if (mounted && _retries < 3) {
+            _retries++;
+            _retryTimer =
+                Timer(const Duration(seconds: 30), () {
+              if (mounted) _load();
+            });
+          }
         },
       ),
     )..load();
@@ -64,6 +80,7 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     _ad?.dispose();
     super.dispose();
   }
@@ -98,10 +115,16 @@ class BannerAdWidget extends StatefulWidget {
 class _BannerAdWidgetState extends State<BannerAdWidget> {
   BannerAd? _ad;
   bool _loaded = false;
+  int _retries = 0;
+  Timer? _retryTimer;
 
   @override
   void initState() {
     super.initState();
+    _load();
+  }
+
+  void _load() {
     _ad = BannerAd(
       adUnitId: AdIds.bannerHome,
       size: AdSize.banner,
@@ -113,6 +136,14 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
         onAdFailedToLoad: (ad, error) {
           debugPrint('[Ads] Banner failed: $error');
           ad.dispose();
+          _ad = null;
+          if (mounted && _retries < 3) {
+            _retries++;
+            _retryTimer =
+                Timer(const Duration(seconds: 30), () {
+              if (mounted) _load();
+            });
+          }
         },
       ),
     )..load();
@@ -120,6 +151,7 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     _ad?.dispose();
     super.dispose();
   }

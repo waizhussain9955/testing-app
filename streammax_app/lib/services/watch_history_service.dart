@@ -49,7 +49,7 @@ class WatchEntry {
 
   /// Identity of an entry: one per movie, or one per season+episode.
   String get key => WatchHistoryService.entryKey(movieId,
-      season: season, episode: episode);
+      mediaType: mediaType, season: season, episode: episode);
 
   /// 0.0–1.0 watched fraction (0 when duration is unknown).
   double get progress {
@@ -181,9 +181,24 @@ class WatchHistoryService {
   /// of after an async storage round-trip.
   List<WatchEntry>? _cache;
 
-  static String entryKey(int movieId, {int? season, int? episode}) {
-    if (season == null && episode == null) return 'm_$movieId';
-    return 'm_${movieId}_s${season ?? 1}_e${episode ?? 1}';
+  /// Serializes every history mutation. Without this, a fire-and-forget
+  /// progress save started before Clear All could land afterwards and
+  /// resurrect cleared history (or overwrite a newer position).
+  Future<void> _mutationQueue = Future<void>.value();
+
+  Future<T> _serialized<T>(Future<T> Function() op) {
+    final result = _mutationQueue.then((_) => op());
+    _mutationQueue = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  /// Identity includes mediaType: TMDB movie and TV IDs are separate
+  /// namespaces, so the same numeric ID can be two different titles.
+  static String entryKey(int movieId,
+      {String mediaType = 'movie', int? season, int? episode}) {
+    final type = mediaType == 'tv' ? 'tv' : 'movie';
+    if (season == null && episode == null) return '${type}_$movieId';
+    return '${type}_${movieId}_s${season ?? 1}_e${episode ?? 1}';
   }
 
   Future<List<WatchEntry>> getAll() async {
@@ -211,8 +226,9 @@ class WatchHistoryService {
   }
 
   Future<WatchEntry?> getEntry(int movieId,
-      {int? season, int? episode}) async {
-    final key = entryKey(movieId, season: season, episode: episode);
+      {String? mediaType, int? season, int? episode}) async {
+    final key = entryKey(movieId,
+        mediaType: mediaType ?? 'movie', season: season, episode: episode);
     final all = await getAll();
     for (final entry in all) {
       if (entry.key == key) return entry;
@@ -222,10 +238,14 @@ class WatchHistoryService {
 
   /// Most recent entry for a title, whatever episode it was. Used by the
   /// detail screen's Resume button (TV: resume the last-watched episode).
-  Future<WatchEntry?> getLatestForTitle(int movieId) async {
+  Future<WatchEntry?> getLatestForTitle(int movieId,
+      {String? mediaType}) async {
     final all = await getAll();
     for (final entry in all) {
-      if (entry.movieId == movieId) return entry;
+      if (entry.movieId == movieId &&
+          (mediaType == null || entry.mediaType == mediaType)) {
+        return entry;
+      }
     }
     return null;
   }
@@ -233,7 +253,8 @@ class WatchHistoryService {
   /// Saves (or updates) progress for [entry]. Finished entries (>95%) and
   /// near-zero positions (<5s, likely accidental opens) are removed
   /// instead of stored.
-  Future<void> saveProgress(WatchEntry entry) async {
+  Future<void> saveProgress(WatchEntry entry) {
+    return _serialized(() async {
     try {
       final all = await getAll();
       all.removeWhere((e) => e.key == entry.key);
@@ -246,9 +267,11 @@ class WatchHistoryService {
     } catch (e) {
       debugPrint('[WatchHistory] save failed: $e');
     }
+    });
   }
 
-  Future<void> remove(String key) async {
+  Future<void> remove(String key) {
+    return _serialized(() async {
     try {
       if (_cache != null) {
         // Synchronous UI update first, storage write after.
@@ -263,17 +286,20 @@ class WatchHistoryService {
     } catch (e) {
       debugPrint('[WatchHistory] remove failed: $e');
     }
+    });
   }
 
-  Future<void> clearAll() async {
-    _cache = [];
-    revision.value++;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_storageKey);
-    } catch (e) {
-      debugPrint('[WatchHistory] clear failed: $e');
-    }
+  Future<void> clearAll() {
+    return _serialized(() async {
+      _cache = [];
+      revision.value++;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_storageKey);
+      } catch (e) {
+        debugPrint('[WatchHistory] clear failed: $e');
+      }
+    });
   }
 
   Future<void> _persist(List<WatchEntry> entries,

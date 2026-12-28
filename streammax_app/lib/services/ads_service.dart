@@ -19,12 +19,15 @@ class AdsService {
       'ca-app-pub-9248835307778817/1528470867';
 
   RewardedAd? _rewarded;
+  DateTime? _rewardedLoadedAt;
   bool _loading = false;
   DateTime? _lastShown;
   RewardedInterstitialAd? _rewardedInterstitial;
+  DateTime? _rewardedInterstitialLoadedAt;
   bool _loadingRI = false;
   DateTime? _lastShownRI;
   AppOpenAd? _appOpen;
+  DateTime? _appOpenLoadedAt;
   bool _loadingAO = false;
   DateTime? _lastShownAO;
 
@@ -43,6 +46,12 @@ class AdsService {
     } catch (_) {}
   }
 
+  /// Preloaded full-screen ads expire (~1 hour); showing a stale one
+  /// fails and must not consume the cap.
+  static bool _isStale(DateTime? loadedAt) =>
+      loadedAt == null ||
+      DateTime.now().difference(loadedAt) > const Duration(minutes: 50);
+
   void _saveCap(String key, DateTime when) {
     SharedPreferences.getInstance()
         .then((prefs) => prefs.setInt(key, when.millisecondsSinceEpoch))
@@ -58,6 +67,7 @@ class AdsService {
       rewardedAdLoadCallback: RewardedAdLoadCallback(
         onAdLoaded: (ad) {
           _rewarded = ad;
+          _rewardedLoadedAt = DateTime.now();
           _loading = false;
         },
         onAdFailedToLoad: (error) {
@@ -75,14 +85,18 @@ class AdsService {
     final capped = _lastShown != null &&
         now.difference(_lastShown!) < const Duration(minutes: 5);
     final ad = _rewarded;
-    if (ad == null || capped) {
+    if (ad == null || capped || _isStale(_rewardedLoadedAt)) {
+      if (ad != null && _isStale(_rewardedLoadedAt)) {
+        ad.dispose();
+        _rewarded = null;
+        _rewardedLoadedAt = null;
+      }
       preloadRewarded();
       then();
       return;
     }
     _rewarded = null;
-    _lastShown = now;
-    _saveCap('ad_last_rewarded', now);
+    _rewardedLoadedAt = null;
     var done = false;
     void finish() {
       if (done) return;
@@ -93,8 +107,15 @@ class AdsService {
     }
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (_) {
+        _lastShown = DateTime.now();
+        _saveCap('ad_last_rewarded', _lastShown!);
+      },
       onAdDismissedFullScreenContent: (_) => finish(),
-      onAdFailedToShowFullScreenContent: (_, __) => finish(),
+      onAdFailedToShowFullScreenContent: (_, __) {
+        // Show failed: cap was never stamped, nothing to roll back.
+        finish();
+      },
     );
     try {
       await ad.show(onUserEarnedReward: (_, __) {});
@@ -122,6 +143,7 @@ extension AdsServiceFormats on AdsService {
           RewardedInterstitialAdLoadCallback(
         onAdLoaded: (ad) {
           _rewardedInterstitial = ad;
+          _rewardedInterstitialLoadedAt = DateTime.now();
           _loadingRI = false;
         },
         onAdFailedToLoad: (error) {
@@ -141,14 +163,22 @@ extension AdsServiceFormats on AdsService {
       return;
     }
     final ad = _rewardedInterstitial;
-    if (ad == null) {
+    if (ad == null || _isStale(_rewardedInterstitialLoadedAt)) {
+      if (ad != null) {
+        ad.dispose();
+        _rewardedInterstitial = null;
+        _rewardedInterstitialLoadedAt = null;
+      }
       preloadRewardedInterstitial();
       return;
     }
     _rewardedInterstitial = null;
-    _lastShownRI = now;
-    _saveCap('ad_last_rewarded_interstitial', now);
+    _rewardedInterstitialLoadedAt = null;
     ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (_) {
+        _lastShownRI = DateTime.now();
+        _saveCap('ad_last_rewarded_interstitial', _lastShownRI!);
+      },
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         preloadRewardedInterstitial();
@@ -170,6 +200,7 @@ extension AdsServiceFormats on AdsService {
       adLoadCallback: AppOpenAdLoadCallback(
         onAdLoaded: (ad) {
           _appOpen = ad;
+          _appOpenLoadedAt = DateTime.now();
           _loadingAO = false;
         },
         onAdFailedToLoad: (error) {
@@ -188,6 +219,13 @@ extension AdsServiceFormats on AdsService {
       return;
     }
     final ad = _appOpen;
+    if (ad != null && _isStale(_appOpenLoadedAt)) {
+      ad.dispose();
+      _appOpen = null;
+      _appOpenLoadedAt = null;
+      preloadAppOpen();
+      return;
+    }
     if (ad == null) {
       preloadAppOpen();
       // First load can take longer than the launch delay; retry once.
@@ -199,9 +237,12 @@ extension AdsServiceFormats on AdsService {
       return;
     }
     _appOpen = null;
-    _lastShownAO = now;
-    _saveCap('ad_last_app_open', now);
+    _appOpenLoadedAt = null;
     ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdShowedFullScreenContent: (_) {
+        _lastShownAO = DateTime.now();
+        _saveCap('ad_last_app_open', _lastShownAO!);
+      },
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         preloadAppOpen();

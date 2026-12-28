@@ -23,6 +23,7 @@ class _SearchScreenState extends State<SearchScreen> {
   String _selectedCategory = 'All'; // 'All', 'In Hindi', 'Movies', 'TV Series'
   String _sortBy = 'Relevance'; // 'Relevance', 'Top Rated', 'Newest', 'A-Z'
   Timer? _debounceTimer;
+  int _searchSeq = 0;
 
   // ── Search history (saved on device, most recent first) ──────────
   static const _historyKey = 'search_history';
@@ -84,6 +85,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _executeSearch(String query, {bool saveHistory = false}) async {
+    final seq = ++_searchSeq;
     final raw = query.trim();
     if (raw.isEmpty) {
       setState(() {
@@ -129,6 +131,9 @@ class _SearchScreenState extends State<SearchScreen> {
     });
 
     final res = await ApiService.search(cleanTitle);
+    // A newer query (or Clear) superseded this one while it was in
+    // flight: never let a slow older result overwrite newer results.
+    if (!mounted || seq != _searchSeq) return;
     if (mounted) {
       setState(() {
         _results = res;
@@ -219,8 +224,13 @@ class _SearchScreenState extends State<SearchScreen> {
                   ? IconButton(
                       icon: const Icon(Icons.close_rounded, color: Color(0xFF9EA3AE), size: 18),
                       onPressed: () {
+                        _searchSeq++;
+                        _debounceTimer?.cancel();
                         _controller.clear();
-                        setState(() => _results = []);
+                        setState(() {
+                          _results = [];
+                          _isSearching = false;
+                        });
                       },
                     )
                   : null,

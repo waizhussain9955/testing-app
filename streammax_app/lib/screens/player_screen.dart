@@ -202,6 +202,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     try {
       final entry = await WatchHistoryService().getEntry(
         widget.movie.id,
+        mediaType: widget.movie.mediaType,
         season: _progressSeason,
         episode: _progressEpisode,
       );

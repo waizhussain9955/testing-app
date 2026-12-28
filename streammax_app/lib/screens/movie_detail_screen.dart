@@ -72,7 +72,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   /// episode), shown as the Resume button. Local history only.
   Future<void> _loadResumeEntry() async {
     final entry =
-        await WatchHistoryService().getLatestForTitle(_currentMovie.id);
+        await WatchHistoryService().getLatestForTitle(_currentMovie.id,
+            mediaType: _currentMovie.mediaType);
     if (!mounted) return;
     final usable = entry != null &&
         entry.mediaType == _currentMovie.mediaType &&
@@ -100,7 +101,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       if (_currentMovie.mediaType == 'tv') {
         await WatchHistoryService().remove(
           WatchHistoryService.entryKey(_currentMovie.id,
-              season: 1, episode: 1),
+              mediaType: _currentMovie.mediaType, season: 1, episode: 1),
         );
       }
     }
