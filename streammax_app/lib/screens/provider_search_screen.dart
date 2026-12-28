@@ -474,12 +474,29 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
     );
   }
 
+  /// Stable unique negative ID for a provider listing, derived from
+  /// provider + post URL + title/year/kind. Negative so it can never
+  /// collide with a TMDB ID, and stable across restarts so the same
+  /// listing resumes its own download while different listings get
+  /// different download keys/files (previously every Home provider
+  /// download shared ID 0 and one movie_0 file).
+  static int _stableProviderId(ProviderListing listing) {
+    final seed =
+        '${listing.providerId}|${listing.postUrl}|${listing.title}|${listing.year}|${listing.mediaKind}';
+    var hash = 0x811c9dc5;
+    for (final unit in seed.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0x7fffffff;
+    }
+    return -(hash % 2000000000 + 1);
+  }
+
   /// PlayerScreen requires a Movie. When the search screen was opened
   /// without one (home-screen entry point), build a minimal Movie from the
   /// listing itself.
   Movie _fallbackMovie(ProviderListing listing) {
     return Movie(
-      id: 0,
+      id: _stableProviderId(listing),
       title: listing.title,
       rating: 0.0,
       year: listing.year,

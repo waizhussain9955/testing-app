@@ -299,17 +299,34 @@ class MovieBoxService {
       final candClean = _normalizeTitle(candTitle);
       if (candClean.isEmpty) continue;
 
-      final candWords = candClean.split(' ').where((w) => w.isNotEmpty).toSet();
+      // Identity gates first: a Hindi bonus must never override a wrong
+      // title/year/type. Match on the tag-stripped title so a [Hindi]
+      // tag cannot count as a title word.
+      final candWords =
+          candNoTag.split(' ').where((w) => w.isNotEmpty).toSet();
       var matches = 0;
       for (final qw in queryWords) {
-        if (candWords.contains(qw) || candClean.contains(qw)) {
-          matches++;
-        }
+        // Whole-token match only: "it" must not match inside "little"
+        // and "up" must not match inside "superman". A prefix match is
+        // allowed only for long words (e.g. plurals/possessives).
+        final hit = candWords.contains(qw) ||
+            (qw.length >= 5 &&
+                candWords.any((cw) =>
+                    cw.length >= 5 &&
+                    (cw.startsWith(qw) || qw.startsWith(cw))));
+        if (hit) matches++;
       }
       final minNeeded = queryWords.length <= 2
           ? queryWords.length
           : (queryWords.length * 0.65).ceil();
       if (matches < minNeeded) continue;
+      // Short titles need an exact or phrase-prefix identity, not just
+      // the same word buried in a longer unrelated title.
+      if (queryWords.length <= 2 &&
+          candNoTag != queryClean &&
+          !candNoTag.startsWith('$queryClean ')) {
+        continue;
+      }
 
       var score = matches * 20;
       if (candClean == queryClean || candNoTag == queryClean) {
@@ -334,12 +351,16 @@ class MovieBoxService {
         } else if ((candYear - targetYear).abs() <= 1) {
           score += 20;
         } else {
-          score -= 15;
+          // Same-name remake/sequel from another year: reject, a
+          // language bonus must not resurrect it.
+          continue;
         }
       }
 
       final st = item['subjectType'];
-      if ((isTv && st == 2) || (!isTv && st == 1)) {
+      if (st == 1 || st == 2) {
+        final candIsTv = st == 2;
+        if (candIsTv != isTv) continue;
         score += 15;
       }
       scored.add((item, score));

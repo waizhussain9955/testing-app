@@ -27,6 +27,7 @@ void showEpisodeSelectionSheet({
 }) {
   List<Episode>? episodes = initialEpisodes;
   bool isLoading = false;
+  bool hasAttempted = false;
 
   showModalBottomSheet(
     context: context,
@@ -38,17 +39,23 @@ void showEpisodeSelectionSheet({
     builder: (ctx) {
       return StatefulBuilder(
         builder: (modalCtx, setModalState) {
-          if ((episodes == null || episodes!.isEmpty) && !isLoading) {
+          void startLoad() {
+            if (isLoading) return;
             isLoading = true;
+            hasAttempted = true;
             ApiService.getSeasonEpisodes(movieId, seasonNumber).then((eps) {
               episodes = eps;
               isLoading = false;
-              onEpisodesLoaded(eps);
+              if (eps.isNotEmpty) onEpisodesLoaded(eps);
               if (modalCtx.mounted) setModalState(() {});
             }).catchError((_) {
               isLoading = false;
               if (modalCtx.mounted) setModalState(() {});
             });
+          }
+
+          if (!hasAttempted && (episodes == null || episodes!.isEmpty)) {
+            startLoad();
           }
 
           final eps = episodes ?? [];
@@ -108,11 +115,26 @@ void showEpisodeSelectionSheet({
                       ),
                     )
                   else if (eps.isEmpty)
-                    const Expanded(
+                    Expanded(
                       child: Center(
-                        child: Text(
-                          'No episodes found for this season',
-                          style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 13),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'No episodes found for this season',
+                              style: TextStyle(
+                                  color: Color(0xFF9EA3AE), fontSize: 13),
+                            ),
+                            const SizedBox(height: 12),
+                            TextButton.icon(
+                              onPressed: () {
+                                startLoad();
+                                setModalState(() {});
+                              },
+                              icon: const Icon(Icons.refresh_rounded, size: 16),
+                              label: const Text('Retry'),
+                            ),
+                          ],
                         ),
                       ),
                     )

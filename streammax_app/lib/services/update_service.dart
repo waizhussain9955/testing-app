@@ -1,5 +1,6 @@
 
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -134,8 +135,29 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
   String _downloadSpeed = '';
   String _downloadStatus = '';
   String? _downloadedFilePath;
+  StreamSubscription<List<int>>? _downloadSub;
+  Completer<void>? _downloadDone;
+  http.Client? _downloadClient;
+  bool _cancelRequested = false;
+
+  void _abortDownload() {
+    _cancelRequested = true;
+    _downloadSub?.cancel();
+    _downloadClient?.close();
+    final done = _downloadDone;
+    if (done != null && !done.isCompleted) {
+      done.completeError(StateError('cancelled'));
+    }
+  }
+
+  @override
+  void dispose() {
+    _abortDownload();
+    super.dispose();
+  }
 
   Future<void> _startDownload() async {
+    if (_isDownloading) return;
     if (_downloadedFilePath != null && File(_downloadedFilePath!).existsSync()) {
       // Already downloaded, install directly
       await UpdateService().installApk(_downloadedFilePath!);
@@ -144,22 +166,33 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
 
     setState(() {
       _isDownloading = true;
+      _cancelRequested = false;
+      _downloadedFilePath = null;
       _progress = 0.0;
+      _downloadSpeed = '';
       _downloadStatus = 'Downloading update...';
     });
 
-    http.Client? client;
+    IOSink? sink;
+    File? targetFile;
+    var completed = false;
     try {
       final tempDir = await getTemporaryDirectory();
-      final targetFile = File('${tempDir.path}/StreamMax_v${widget.info.versionName}.apk');
+      if (_cancelRequested) throw StateError('cancelled');
+      final file =
+          File('${tempDir.path}/StreamMax_v${widget.info.versionName}.apk');
+      targetFile = file;
 
-      if (targetFile.existsSync()) {
-        targetFile.deleteSync();
+      if (file.existsSync()) {
+        file.deleteSync();
       }
 
-      client = http.Client();
+      final client = http.Client();
+      _downloadClient = client;
       final request = http.Request('GET', Uri.parse(widget.info.apkUrl));
-      final response = await client.send(request).timeout(const Duration(seconds: 25));
+      final response =
+          await client.send(request).timeout(const Duration(seconds: 25));
+      if (_cancelRequested) throw StateError('cancelled');
 
       if (response.statusCode != 200 && response.statusCode != 206) {
         throw Exception('Server error: ${response.statusCode}');
@@ -167,13 +200,22 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
 
       final totalBytes = response.contentLength ?? 0;
       var receivedBytes = 0;
-      final sink = targetFile.openWrite();
+      sink = file.openWrite();
+      final activeSink = sink;
 
       var lastTime = DateTime.now();
       var bytesSinceLast = 0;
 
-      await response.stream.listen((chunk) {
-        sink.add(chunk);
+      final done = Completer<void>();
+      _downloadDone = done;
+      _downloadSub = response.stream
+          .timeout(const Duration(seconds: 30), onTimeout: (eventSink) {
+            eventSink.addError(
+                TimeoutException('Update download timed out'));
+            eventSink.close();
+          })
+          .listen((chunk) {
+        activeSink.add(chunk);
         receivedBytes += chunk.length;
         bytesSinceLast += chunk.length;
 
@@ -193,41 +235,77 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
           lastTime = now;
           bytesSinceLast = 0;
         }
-      }).asFuture();
+          },
+              onError: (Object e, StackTrace st) {
+                if (!done.isCompleted) done.completeError(e, st);
+              },
+              onDone: () {
+                if (!done.isCompleted) done.complete();
+              },
+              cancelOnError: true);
+      await done.future;
 
       await sink.flush();
       await sink.close();
+      sink = null;
 
       if (receivedBytes <= 0 || (totalBytes > 0 && receivedBytes != totalBytes)) {
-        if (targetFile.existsSync()) targetFile.deleteSync();
         throw Exception('Incomplete update package downloaded.');
       }
+      completed = true;
 
       if (!mounted) return;
       setState(() {
         _isDownloading = false;
         _progress = 1.0;
-        _downloadedFilePath = targetFile.path;
+        _downloadedFilePath = file.path;
         _downloadStatus = 'Download Complete!';
       });
 
       // Launch native package installer
-      await UpdateService().installApk(targetFile.path);
+      await UpdateService().installApk(file.path);
     } catch (e) {
       if (mounted) {
         setState(() {
           _isDownloading = false;
-          _downloadStatus = 'Download failed. Please try again.';
+          _downloadStatus = _cancelRequested
+              ? 'Download cancelled.'
+              : e is TimeoutException
+                  ? 'Download timed out. Check your connection and try again.'
+                  : 'Download failed. Please try again.';
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Update download failed: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
+        if (!_cancelRequested) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Update download failed: $e'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
       }
     } finally {
-      client?.close();
+      await _downloadSub?.cancel();
+      _downloadSub = null;
+      _downloadDone = null;
+      try {
+        await sink?.close();
+      } catch (_) {}
+      _downloadClient?.close();
+      _downloadClient = null;
+      if (!completed && targetFile != null && targetFile.existsSync()) {
+        try {
+          targetFile.deleteSync();
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() {
+          _isDownloading = false;
+          if (!completed) {
+            _progress = 0.0;
+            _downloadSpeed = '';
+          }
+        });
+      }
     }
   }
 
@@ -404,11 +482,13 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
               const SizedBox(height: 18),
 
               // Progress Bar if downloading
-              if (_isDownloading || _downloadedFilePath != null) ...[
+              if (_isDownloading ||
+                  _downloadedFilePath != null ||
+                  _downloadStatus.isNotEmpty) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: LinearProgressIndicator(
-                    value: _progress > 0 ? _progress : null,
+                    value: (_isDownloading && _progress == 0) ? null : _progress,
                     minHeight: 8,
                     backgroundColor: const Color(0xFF1F2633),
                     valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFE50914)),
@@ -439,6 +519,29 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
               // Action Buttons
               Row(
                 children: [
+                  if (_isDownloading)
+                    Expanded(
+                      flex: 1,
+                      child: TextButton(
+                        onPressed: _cancelRequested
+                            ? null
+                            : () {
+                                setState(
+                                    () => _downloadStatus = 'Cancelling...');
+                                _abortDownload();
+                              },
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Cancel',
+                          style: TextStyle(color: Colors.grey, fontSize: 14),
+                        ),
+                      ),
+                    ),
                   if (!info.forceUpdate && !_isDownloading)
                     Expanded(
                       flex: 1,
@@ -456,7 +559,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                         ),
                       ),
                     ),
-                  if (!info.forceUpdate && !_isDownloading)
+                  if (_isDownloading || !info.forceUpdate)
                     const SizedBox(width: 10),
                   Expanded(
                     flex: 2,

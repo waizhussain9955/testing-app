@@ -235,13 +235,13 @@ class DownloadItem {
 }
 
 class _ActiveDownloadTask {
-  final http.Client client;
+  http.Client? client;
   StreamSubscription<List<int>>? subscription;
   IOSink? sink;
   bool cancelRequested = false;
   bool pauseRequested = false;
 
-  _ActiveDownloadTask(this.client);
+  _ActiveDownloadTask([this.client]);
 }
 
 /// One variant stream listed in an HLS master playlist (#EXT-X-STREAM-INF).
@@ -575,6 +575,12 @@ class DownloadService {
                 File(item.localPath!).lengthSync() > 0) {
               loadedItems.add(item);
             }
+          } else if (item.movie.id == 0) {
+            // Legacy Home provider downloads all shared ID 0 and one
+            // file; a non-completed record cannot be resumed safely
+            // (it may belong to a different title), so drop it. A
+            // completed ID-0 file above is kept and still plays.
+            continue;
           } else if (item.status == DownloadStatus.paused ||
               item.status == DownloadStatus.failed) {
             loadedItems.add(item);
@@ -1022,7 +1028,7 @@ class DownloadService {
           ),
         );
       }
-      if (existing.isActive && _activeTasks.containsKey(itemKey)) {
+      if (existing.isActive) {
         return (
           item: null,
           blocked: const DownloadResult(
@@ -1090,7 +1096,45 @@ class DownloadService {
       id: displayMovie.id.toString(),
     );
 
+    // Register the cancellable task BEFORE resolving starts, so
+    // Pause/Cancel during the resolving stage actually stop this
+    // download instead of only removing the row while the in-flight
+    // start continues in the background as an orphan.
+    _activeTasks[item.key] = _ActiveDownloadTask();
+
     return (item: item, blocked: null);
+  }
+
+  /// Returns a terminal result when the user paused/cancelled during
+  /// resolving, or null to continue. Checked after every await in the
+  /// resolving paths so an in-flight start can never outlive its row.
+  Future<DownloadResult?> _abortIfRequested(
+      DownloadItem item, _ActiveDownloadTask task) async {
+    if (task.cancelRequested) {
+      if (identical(_activeTasks[item.key], task)) {
+        _activeTasks.remove(item.key);
+      }
+      return const DownloadResult(
+        outcome: DownloadOutcome.failed,
+        message: 'Download cancelled.',
+      );
+    }
+    if (task.pauseRequested) {
+      if (identical(_activeTasks[item.key], task)) {
+        _activeTasks.remove(item.key);
+      }
+      if (items.contains(item) && !item.isCompleted) {
+        item.status = DownloadStatus.paused;
+        item.speed = 'Paused';
+        _notify();
+        await _saveToStorage();
+      }
+      return const DownloadResult(
+        outcome: DownloadOutcome.started,
+        message: 'Download paused.',
+      );
+    }
+    return null;
   }
 
   /// Starts or resumes a real persistent download. Returns an accurate [DownloadResult].
@@ -1123,9 +1167,13 @@ class DownloadService {
     );
     if (prepared.blocked != null) return prepared.blocked!;
     final item = prepared.item!;
+    final task = _activeTasks[item.key] ?? _ActiveDownloadTask();
+    _activeTasks[item.key] = task;
 
     try {
       final saveDir = await _getSaveDirectory();
+      final abortedAfterDir = await _abortIfRequested(item, task);
+      if (abortedAfterDir != null) return abortedAfterDir;
 
       String? videoSource = item.sourceUrl ?? downloadUrl;
       if (videoSource != null && isIframeEmbedUrl(videoSource)) {
@@ -1141,6 +1189,8 @@ class DownloadService {
         item.speed = 'Validating mirror...';
         _notify();
         final resolved = await resolveDirectMediaUrl(videoSource);
+        final abortedAfterResolve = await _abortIfRequested(item, task);
+        if (abortedAfterResolve != null) return abortedAfterResolve;
         if (resolved != null &&
             isValidHttpUrl(resolved.split('#referer=').first)) {
           videoSource = resolved;
@@ -1182,6 +1232,8 @@ class DownloadService {
             expectedRuntimeMinutes:
                 movie.runtime ?? (movie.mediaType == 'tv' ? 20 : 40),
           ).timeout(const Duration(seconds: 12), onTimeout: () => null);
+          final abortedAfterMovieBox = await _abortIfRequested(item, task);
+          if (abortedAfterMovieBox != null) return abortedAfterMovieBox;
           if (mbMatch != null &&
               isValidHttpUrl(mbMatch.streamUrl.split('#referer=').first)) {
             videoSource = mbMatch.streamUrl;
@@ -1206,6 +1258,8 @@ class DownloadService {
             final listings = await hdhub
                 .search(cleanTitle)
                 .timeout(const Duration(seconds: 12));
+            final abortedAfterSearch = await _abortIfRequested(item, task);
+            if (abortedAfterSearch != null) return abortedAfterSearch;
             final ranked = _rankListingsForMovie(listings, movie);
             for (final listing in ranked.take(3)) {
               final links = await hdhub
@@ -1217,6 +1271,8 @@ class DownloadService {
               ];
               for (final link in sortedLinks) {
                 final resolved = await resolveDirectMediaUrl(link.url);
+                final abortedInLinks = await _abortIfRequested(item, task);
+                if (abortedInLinks != null) return abortedInLinks;
                 if (resolved != null &&
                     isValidHttpUrl(resolved.split('#referer=').first)) {
                   videoSource = resolved;
@@ -1255,12 +1311,15 @@ class DownloadService {
         );
       }
 
+      final abortedBeforeDispatch = await _abortIfRequested(item, task);
+      if (abortedBeforeDispatch != null) return abortedBeforeDispatch;
       item.sourceUrl = videoSource;
       // An HLS playlist is a stream, not a file: download its segments as
       // local files instead of saving the playlist itself as a corrupt .mp4.
       if (isHlsPlaylistUrl(cleanVideoSource)) {
         unawaited(_downloadHls(
           item,
+          task,
           saveDir,
           cleanVideoSource,
           refererHeader,
@@ -1272,8 +1331,11 @@ class DownloadService {
         );
       }
 
-      return _downloadDirectFile(item, saveDir, cleanVideoSource, refererHeader);
+      return _downloadDirectFile(
+          item, task, saveDir, cleanVideoSource, refererHeader);
     } catch (e) {
+      final aborted = await _abortIfRequested(item, task);
+      if (aborted != null) return aborted;
       debugPrint('[DownloadService] Download error: $e');
       _activeTasks.remove(item.key);
       item.status = DownloadStatus.failed;
@@ -1294,6 +1356,7 @@ class DownloadService {
   /// background and returns "started" immediately, like before.
   Future<DownloadResult> _downloadDirectFile(
     DownloadItem item,
+    _ActiveDownloadTask task,
     Directory saveDir,
     String cleanUrl,
     String? refererHeader,
@@ -1313,8 +1376,10 @@ class DownloadService {
         }
       }
 
+      final abortedBeforeSend = await _abortIfRequested(item, task);
+      if (abortedBeforeSend != null) return abortedBeforeSend;
       final client = http.Client();
-      final task = _ActiveDownloadTask(client);
+      task.client = client;
       _activeTasks[itemKey] = task;
 
       final request = http.Request('GET', uri);
@@ -1328,6 +1393,11 @@ class DownloadService {
 
       final response =
           await client.send(request).timeout(const Duration(seconds: 15));
+      final abortedAfterSend = await _abortIfRequested(item, task);
+      if (abortedAfterSend != null) {
+        client.close();
+        return abortedAfterSend;
+      }
 
       final contentType = response.headers['content-type'];
       if (!isValidMediaResponse(response.statusCode, contentType)) {
@@ -1522,6 +1592,8 @@ class DownloadService {
         message: 'Download started.',
       );
     } catch (e) {
+      final aborted = await _abortIfRequested(item, task);
+      if (aborted != null) return aborted;
       debugPrint('[DownloadService] Download error: $e');
       _activeTasks.remove(itemKey);
       item.status = DownloadStatus.failed;
@@ -1549,6 +1621,7 @@ class DownloadService {
   /// keep their .part resume behaviour.
   Future<void> _downloadHls(
     DownloadItem item,
+    _ActiveDownloadTask task,
     Directory saveDir,
     String m3u8Url,
     String? refererHeader, {
@@ -1556,11 +1629,32 @@ class DownloadService {
   }) async {
     final itemKey = item.key;
     final client = http.Client();
-    final task = _ActiveDownloadTask(client);
+    task.client = client;
     _activeTasks[itemKey] = task;
     final hlsDir = Directory('${saveDir.path}/${item.fileBase}_hls');
 
     Future<void> fail(String message) async {
+      if (task.cancelRequested) {
+        _activeTasks.remove(itemKey);
+        try {
+          client.close();
+        } catch (_) {}
+        await _safeDeleteDir(hlsDir);
+        return;
+      }
+      if (task.pauseRequested) {
+        _activeTasks.remove(itemKey);
+        try {
+          client.close();
+        } catch (_) {}
+        if (items.contains(item) && !item.isCompleted) {
+          item.status = DownloadStatus.paused;
+          item.speed = 'Paused';
+          _notify();
+          await _saveToStorage();
+        }
+        return;
+      }
       _activeTasks.remove(itemKey);
       try {
         client.close();
@@ -1969,10 +2063,14 @@ class DownloadService {
     );
     if (prepared.blocked != null) return prepared.blocked!;
     final item = prepared.item!;
+    final task = _activeTasks[item.key] ?? _ActiveDownloadTask();
+    _activeTasks[item.key] = task;
     final serverName = server.name;
 
     try {
       final saveDir = await _getSaveDirectory();
+      final abortedAfterDir = await _abortIfRequested(item, task);
+      if (abortedAfterDir != null) return abortedAfterDir;
       final hashSplit = server.url.split('#referer=');
       final cleanServerUrl = hashSplit.first.trim();
       final refererHeader =
@@ -1999,7 +2097,8 @@ class DownloadService {
       if (_looksLikeDirectMediaUrl(cleanServerUrl) &&
           !isIframeEmbedUrl(cleanServerUrl)) {
         item.sourceUrl = server.url;
-        return await _downloadDirectFile(item, saveDir, cleanServerUrl, refererHeader);
+        return await _downloadDirectFile(
+            item, task, saveDir, cleanServerUrl, refererHeader);
       }
 
       // 2. The server IS an HLS playlist (e.g. NetMirror / VidLink HLS).
@@ -2009,6 +2108,7 @@ class DownloadService {
         _notify();
         unawaited(_downloadHls(
           item,
+          task,
           saveDir,
           cleanServerUrl,
           refererHeader,
@@ -2031,6 +2131,8 @@ class DownloadService {
         debugPrint('[DownloadService] Server extraction failed: $e');
         extracted = null;
       }
+      final abortedAfterExtract = await _abortIfRequested(item, task);
+      if (abortedAfterExtract != null) return abortedAfterExtract;
 
       final extractedParts = extracted?.split('#referer=') ?? const <String>[];
       final cleanExtracted =
@@ -2059,7 +2161,7 @@ class DownloadService {
             !isIframeEmbedUrl(cleanExtracted)) {
           item.sourceUrl = extracted;
           return await _downloadDirectFile(
-              item, saveDir, cleanExtracted, extractedReferer);
+              item, task, saveDir, cleanExtracted, extractedReferer);
         }
       }
 
@@ -2078,6 +2180,8 @@ class DownloadService {
         message: item.errorMessage!,
       );
     } catch (e) {
+      final aborted = await _abortIfRequested(item, task);
+      if (aborted != null) return aborted;
       debugPrint('[DownloadService] Server download error: $e');
       _activeTasks.remove(item.key);
       item.status = DownloadStatus.failed;
@@ -2238,7 +2342,7 @@ class DownloadService {
       await task.sink?.flush();
       await task.sink?.close();
     } catch (_) {}
-    task.client.close();
+    task.client?.close();
     _activeTasks.remove(itemKey);
   }
 
