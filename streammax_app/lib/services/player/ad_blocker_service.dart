@@ -383,7 +383,7 @@ class AdBlockerService {
           'ouo.io', 'linkvertise', 'lootlinks'
         ];
         var adMarkerRe =
-          /(^|[-_ ])(ad|ads|advert|advertisement|banner|popunder|popup|push-notification)([-_ ]|$)/i;
+          /(^|[-_ ])(ad|ads|advert|advertisement|banner|popunder|popup|push-notification)([-_ ]|\$)/i;
         var hasAdMarker = function(el) {
           try {
             return adMarkerRe.test(el.id || '') ||
