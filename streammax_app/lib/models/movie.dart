@@ -1,3 +1,36 @@
+/// Builds a TMDB image URL at a display-appropriate [size]
+/// (w185/w300/w342/w500/w780/original). Finding 63: backdrops were
+/// fetched at original size and decoded full-size into small cards.
+String? tmdbImageUrl(Object? path, String size) {
+  if (path == null) return null;
+  final p = path.toString();
+  if (p.isEmpty) return null;
+  return 'https://image.tmdb.org/t/p/$size$p';
+}
+
+/// Rewrites an existing TMDB image URL to [size]; non-TMDB URLs (and
+/// URLs already at that size) pass through unchanged. Lets small cards
+/// shrink a stored w500/original URL without re-fetching metadata.
+String tmdbResizedUrl(String url, String size) {
+  return url.replaceFirstMapped(
+    RegExp(r'(image\.tmdb\.org/t/p/)[^/]+/'),
+    (m) => '${m.group(1)}$size/',
+  );
+}
+
+/// True when [airDate] (TMDB yyyy-mm-dd) is a real future date.
+/// Empty/missing/unparseable dates are NOT unaired (finding 62):
+/// unknown must keep the old playable behaviour, never block a title.
+bool isFutureAirDate(String? airDate) {
+  if (airDate == null || airDate.trim().isEmpty) return false;
+  final parsed = DateTime.tryParse(airDate.trim());
+  if (parsed == null) return false;
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(parsed.year, parsed.month, parsed.day);
+  return day.isAfter(today);
+}
+
 class Movie {
   final int id;
   final String title;
@@ -148,10 +181,9 @@ class Movie {
       id: json['id'] ?? 0,
       title: json['title'] ?? json['name'] ?? 'Untitled',
       overview: json['overview'] ?? '',
-      posterUrl: json['posterUrl'] ??
-          (json['poster_path'] != null ? 'https://image.tmdb.org/t/p/w500${json['poster_path']}' : null),
-      backdropUrl: json['backdropUrl'] ??
-          (json['backdrop_path'] != null ? 'https://image.tmdb.org/t/p/original${json['backdrop_path']}' : null),
+      posterUrl: json['posterUrl'] ?? tmdbImageUrl(json['poster_path'], 'w342'),
+      backdropUrl:
+          json['backdropUrl'] ?? tmdbImageUrl(json['backdrop_path'], 'w780'),
       rating: (json['rating'] != null)
           ? (json['rating'] as num).toDouble()
           : (json['vote_average'] != null ? (json['vote_average'] as num).toDouble() : 0.0),
@@ -238,12 +270,19 @@ class Season {
   final int seasonNumber;
   final int episodeCount;
 
+  /// TMDB air_date (yyyy-mm-dd), null when unknown (finding 62).
+  final String? airDate;
+
   Season({
     required this.id,
     required this.name,
     required this.seasonNumber,
     required this.episodeCount,
+    this.airDate,
   });
+
+  /// Announced season that has not started airing yet.
+  bool get isUnaired => isFutureAirDate(airDate);
 
   factory Season.fromJson(Map<String, dynamic> json) {
     return Season(
@@ -251,6 +290,7 @@ class Season {
       name: json['name'] ?? 'Season ${json['season_number']}',
       seasonNumber: json['season_number'] ?? 1,
       episodeCount: json['episode_count'] ?? 0,
+      airDate: json['air_date']?.toString(),
     );
   }
 }
@@ -264,6 +304,9 @@ class Episode {
   final int seasonNumber;
   final double rating;
 
+  /// TMDB air_date (yyyy-mm-dd), null when unknown (finding 62).
+  final String? airDate;
+
   Episode({
     required this.id,
     required this.name,
@@ -272,17 +315,22 @@ class Episode {
     required this.episodeNumber,
     required this.seasonNumber,
     this.rating = 0.0,
+    this.airDate,
   });
+
+  /// Episode announced for a future date: not playable/downloadable yet.
+  bool get isUnaired => isFutureAirDate(airDate);
 
   factory Episode.fromJson(Map<String, dynamic> json, int seasonNum) {
     return Episode(
       id: json['id'] ?? 0,
       name: json['name'] ?? 'Episode ${json['episode_number']}',
       overview: json['overview'] ?? '',
-      stillUrl: json['still_path'] != null ? 'https://image.tmdb.org/t/p/w500${json['still_path']}' : null,
+      stillUrl: tmdbImageUrl(json['still_path'], 'w300'),
       episodeNumber: json['episode_number'] ?? 1,
       seasonNumber: seasonNum,
       rating: (json['vote_average'] as num?)?.toDouble() ?? 0.0,
+      airDate: json['air_date']?.toString(),
     );
   }
 }

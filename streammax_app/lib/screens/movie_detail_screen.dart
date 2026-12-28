@@ -200,6 +200,21 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   Future<void> _launchPlayer({int? season, int? episode, String? episodeTitle}) async {
     // Double-tap must not stack two players / two resolve passes.
     if (_launchingPlayer) return;
+    // Unaired episode (finding 62): never launch dead servers for it.
+    // Unknown air_date stays playable (isUnaired is false then).
+    if (_currentMovie.mediaType == 'tv') {
+      for (final ep in _episodes) {
+        if (ep.seasonNumber == (season ?? 1) &&
+            ep.episodeNumber == (episode ?? 1) &&
+            ep.isUnaired) {
+          _showComingSoon(ep.airDate);
+          return;
+        }
+      }
+    } else if (_isUpcomingBlocked) {
+      _showComingSoon(_currentMovie.releaseDate);
+      return;
+    }
     _launchingPlayer = true;
     try {
       await _launchPlayerInner(
@@ -277,12 +292,57 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   void _playEpisode(Episode episode) {
+    if (episode.isUnaired) {
+      _showComingSoon(episode.airDate);
+      return;
+    }
     _launchPlayer(
       season: episode.seasonNumber,
       episode: episode.episodeNumber,
       episodeTitle: 'S${episode.seasonNumber} E${episode.episodeNumber}: ${episode.name}',
     );
   }
+
+  /// '2027-01-05' -> '5 Jan 2027'; raw string when unparseable.
+  String _formatAirDate(String? airDate) {
+    final parsed = DateTime.tryParse(airDate ?? '');
+    if (parsed == null) return airDate ?? '';
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}';
+  }
+
+  void _showComingSoon(String? airDate) {
+    if (!mounted) return;
+    final when = _formatAirDate(airDate);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xF0131720),
+        margin: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
+        content: Text(
+          when.isEmpty ? 'Coming soon' : 'Coming soon \u2022 $when',
+          style: const TextStyle(
+              color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Season? get _selectedSeason {
+    for (final s in _seasons) {
+      if (s.seasonNumber == _selectedSeasonNumber) return s;
+    }
+    return null;
+  }
+
+  /// Upcoming title with nothing to resume: Watch/Download become a
+  /// release state instead of launching dead servers (finding 62).
+  bool get _isUpcomingBlocked =>
+      _currentMovie.isUpcoming && _resumeEntry == null;
 
   void _showEpisodeDownloadSnack(String message, bool ok) {
     if (!mounted) return;
@@ -428,6 +488,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Future<void> _downloadEpisode(Episode episode) async {
+    if (episode.isUnaired) {
+      _showComingSoon(episode.airDate);
+      return;
+    }
     await ServerConfigService.ensureLoaded()
         .timeout(const Duration(seconds: 2), onTimeout: () {})
         .catchError((_) {});
@@ -545,6 +609,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           'No episodes found for Season $_selectedSeasonNumber.', false);
       return;
     }
+    // Unaired episodes cannot be downloaded (finding 62): queue only
+    // aired ones; a fully unaired season says Coming soon instead.
+    final airedEps = eps.where((e) => !e.isUnaired).toList();
+    if (airedEps.isEmpty) {
+      _showComingSoon(_selectedSeason?.airDate ?? eps.first.airDate);
+      return;
+    }
+    eps = airedEps;
     await ServerConfigService.ensureLoaded()
         .timeout(const Duration(seconds: 2), onTimeout: () {})
         .catchError((_) {});
@@ -656,7 +728,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                   children: [
                     if (_currentMovie.backdropUrl != null || _currentMovie.posterUrl != null)
                       CachedNetworkImage(
-                        imageUrl: _currentMovie.backdropUrl ?? _currentMovie.posterUrl!,
+                        imageUrl: tmdbResizedUrl(
+                            _currentMovie.backdropUrl ??
+                                _currentMovie.posterUrl!,
+                            'w780'),
+                        memCacheWidth: 780,
                         fit: BoxFit.cover,
                         placeholder: (_, _) => Container(color: const Color(0xFF131720)),
                         errorWidget: (_, _, _) => Container(color: const Color(0xFF131720)),
@@ -753,7 +829,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: const Text(
-                              'In Theaters',
+                              'Coming Soon',
                               style: TextStyle(color: Colors.orange, fontSize: 10.5, fontWeight: FontWeight.bold),
                             ),
                           )
@@ -977,13 +1053,23 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         Expanded(
                           flex: 3,
                           child: ElevatedButton.icon(
-                            icon: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
+                            icon: Icon(
+                                _isUpcomingBlocked
+                                    ? Icons.schedule_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 24),
                             label: Text(
-                              _resumeEntry != null
-                                  ? (isTv
-                                      ? 'RESUME ${_resumeEntry!.episodeLabel} • ${_formatPosition(_resumeEntry!.positionSeconds)}'
-                                      : 'RESUME • ${_formatPosition(_resumeEntry!.positionSeconds)}')
-                                  : (isTv ? 'WATCH S1 E1' : 'WATCH NOW'),
+                              _isUpcomingBlocked
+                                  ? (_formatAirDate(_currentMovie.releaseDate)
+                                          .isEmpty
+                                      ? 'COMING SOON'
+                                      : 'COMING SOON \u2022 ${_formatAirDate(_currentMovie.releaseDate)}')
+                                  : _resumeEntry != null
+                                      ? (isTv
+                                          ? 'RESUME ${_resumeEntry!.episodeLabel} • ${_formatPosition(_resumeEntry!.positionSeconds)}'
+                                          : 'RESUME • ${_formatPosition(_resumeEntry!.positionSeconds)}')
+                                      : (isTv ? 'WATCH S1 E1' : 'WATCH NOW'),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
@@ -992,7 +1078,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               ),
                             ),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFE50914),
+                              backgroundColor: _isUpcomingBlocked
+                                  ? const Color(0xFF2B3244)
+                                  : const Color(0xFFE50914),
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 15),
                               shape: RoundedRectangleBorder(
@@ -1000,7 +1088,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               ),
                               elevation: 4,
                             ),
-                            onPressed: () {
+                            onPressed: _isUpcomingBlocked
+                                ? () => _showComingSoon(
+                                    _currentMovie.releaseDate)
+                                : () {
                               final entry = _resumeEntry;
                               if (entry != null) {
                                 _launchPlayer(
@@ -1033,7 +1124,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                   size: 20,
                                 ),
                                 label: Text(
-                                  isDownloaded ? 'Saved' : 'Download',
+                                  _isUpcomingBlocked
+                                      ? 'Soon'
+                                      : isDownloaded
+                                          ? 'Saved'
+                                          : 'Download',
                                   style: TextStyle(
                                     color: isDownloaded ? const Color(0xFF00E676) : Colors.white,
                                     fontWeight: FontWeight.w600,
@@ -1052,6 +1147,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                   ),
                                 ),
                                 onPressed: () async {
+                                  if (_isUpcomingBlocked) {
+                                    _showComingSoon(
+                                        _currentMovie.releaseDate);
+                                    return;
+                                  }
                                   if (_isGameOfThrones && !isDownloaded) {
                                     // Same sheet as episode downloads:
                                     // Hindi row on top, then servers.
@@ -1304,7 +1404,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           ),
                           const Spacer(),
                           TextButton.icon(
-                            onPressed: _downloadSeason,
+                            onPressed: (_selectedSeason?.isUnaired ?? false)
+                                ? () => _showComingSoon(
+                                    _selectedSeason?.airDate)
+                                : _downloadSeason,
                             icon: const Icon(
                               Icons.download_for_offline_outlined,
                               color: Color(0xFF00E676),
@@ -1358,7 +1461,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                   ),
                                   child: Center(
                                     child: Text(
-                                      'Season ${s.seasonNumber}',
+                                      s.isUnaired
+                                          ? 'Season ${s.seasonNumber} \u2022 Soon'
+                                          : 'Season ${s.seasonNumber}',
                                       style: TextStyle(
                                         color: isSelected ? Colors.white : const Color(0xFF9EA3AE),
                                         fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
@@ -1442,8 +1547,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, idx) {
                       final ep = _episodes[idx];
+                      final unaired = ep.isUnaired;
                       return InkWell(
-                        onTap: () => _playEpisode(ep),
+                        onTap: unaired
+                            ? () => _showComingSoon(ep.airDate)
+                            : () => _playEpisode(ep),
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
                           padding: const EdgeInsets.all(10),
@@ -1466,7 +1574,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                       height: 64,
                                       child: ep.stillUrl != null
                                           ? CachedNetworkImage(
-                                              imageUrl: ep.stillUrl!,
+                                              imageUrl: tmdbResizedUrl(
+                                                  ep.stillUrl!, 'w300'),
+                                              memCacheWidth: 300,
                                               fit: BoxFit.cover,
                                               placeholder: (_, _) => Container(color: const Color(0xFF1B202B)),
                                               errorWidget: (_, _, _) => Container(
@@ -1486,7 +1596,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         shape: BoxShape.circle,
                                         border: Border.all(color: Colors.white24, width: 0.8),
                                       ),
-                                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
+                                      child: Icon(
+                                          unaired
+                                              ? Icons.schedule_rounded
+                                              : Icons.play_arrow_rounded,
+                                          color: Colors.white,
+                                          size: 18),
                                     ),
                                   ],
                                 ),
@@ -1510,7 +1625,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      ep.overview.isNotEmpty ? ep.overview : 'No description available.',
+                                      unaired
+                                          ? (_formatAirDate(ep.airDate).isEmpty
+                                              ? 'Coming soon'
+                                              : 'Coming soon \u2022 ${_formatAirDate(ep.airDate)}')
+                                          : ep.overview.isNotEmpty
+                                              ? ep.overview
+                                              : 'No description available.',
                                       style: const TextStyle(
                                         color: Color(0xFF9EA3AE),
                                         fontSize: 11,
@@ -1555,19 +1676,34 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                     );
                                   }
                                   return IconButton(
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.file_download_outlined,
-                                      color: Colors.white70,
+                                      color: unaired
+                                          ? Colors.white24
+                                          : Colors.white70,
                                       size: 22,
                                     ),
-                                    tooltip: 'Download episode',
-                                    onPressed: () => _downloadEpisode(ep),
+                                    tooltip: unaired
+                                        ? 'Coming soon'
+                                        : 'Download episode',
+                                    onPressed: unaired
+                                        ? () => _showComingSoon(ep.airDate)
+                                        : () => _downloadEpisode(ep),
                                   );
                                 },
                               ),
                               IconButton(
-                                icon: const Icon(Icons.play_circle_fill, color: Color(0xFFE50914), size: 30),
-                                onPressed: () => _playEpisode(ep),
+                                icon: Icon(
+                                    unaired
+                                        ? Icons.schedule_rounded
+                                        : Icons.play_circle_fill,
+                                    color: unaired
+                                        ? Colors.white24
+                                        : const Color(0xFFE50914),
+                                    size: 30),
+                                onPressed: unaired
+                                    ? () => _showComingSoon(ep.airDate)
+                                    : () => _playEpisode(ep),
                               ),
                             ],
                           ),

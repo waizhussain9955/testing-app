@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../main.dart';
 import '../models/movie.dart';
-import '../providers/hdhub4u_provider.dart';
 import '../services/api_service.dart';
 import '../services/moviebox_service.dart';
 import '../services/player/stream_resolver_service.dart';
@@ -58,7 +57,8 @@ class _HomeScreenState extends State<HomeScreen> {
     FirebaseService().logScreenView('HomeScreen');
     _loadFeed();
     MovieBoxService.warmUp();
-    HdHub4uProvider.warmUp();
+    // Finding 64: no HDHub4u warm-up here — it downloaded the ~2.3MB
+    // sitemap on every launch. Provider screen still warms it on open.
   }
 
   Future<void> _loadFeed() async {
@@ -465,7 +465,9 @@ class _HomeScreenState extends State<HomeScreen> {
       valueListenable: WatchHistoryService().revision,
       builder: (context, _, __) {
         return FutureBuilder<List<WatchEntry>>(
-          future: WatchHistoryService().getAll(),
+          // Cached future (finding 65): stable across rebuilds,
+          // refreshed only when history revision changes.
+          future: WatchHistoryService().getAllFuture(),
           builder: (context, snapshot) {
             final entries = (snapshot.data ?? const <WatchEntry>[])
                 .where((e) => !e.isFinished && e.positionSeconds >= 5)
@@ -535,7 +537,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   borderRadius: BorderRadius.circular(14),
                   child: imageUrl != null && imageUrl.isNotEmpty
                       ? CachedNetworkImage(
-                          imageUrl: imageUrl,
+                          imageUrl: tmdbResizedUrl(imageUrl, 'w300'),
+                          memCacheWidth: 300,
                           width: 220,
                           height: 110,
                           fit: BoxFit.cover,
@@ -755,7 +758,8 @@ class _HomeScreenState extends State<HomeScreen> {
             // Poster
             movie.posterUrl != null
                 ? CachedNetworkImage(
-                    imageUrl: movie.posterUrl!,
+                    imageUrl: tmdbResizedUrl(movie.posterUrl!, 'w342'),
+                    memCacheWidth: 342,
                     fit: BoxFit.cover,
                     placeholder: (_, _) => Container(color: const Color(0xFF131720)),
                     errorWidget: (_, _, _) => _placeholderCard(movie.title),
@@ -976,7 +980,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         if (movie.posterUrl != null)
                           CachedNetworkImage(
-                            imageUrl: movie.posterUrl!,
+                            imageUrl:
+                                tmdbResizedUrl(movie.posterUrl!, 'w342'),
+                            memCacheWidth: 342,
                             fit: BoxFit.cover,
                             placeholder: (_, _) => Container(color: const Color(0xFF131720)),
                             errorWidget: (_, _, _) => Container(

@@ -186,6 +186,30 @@ class WatchHistoryService {
   /// of after an async storage round-trip.
   List<WatchEntry>? _cache;
 
+  /// Cached [getAll] future for FutureBuilders (finding 65): creating
+  /// a fresh future in build() restarted the builder on every rebuild
+  /// of Home/Profile. Refreshed only when [revision] moves.
+  Future<List<WatchEntry>>? _allFuture;
+  int _allFutureRevision = -1;
+
+  Future<List<WatchEntry>> getAllFuture() {
+    if (_allFuture == null || _allFutureRevision != revision.value) {
+      _allFutureRevision = revision.value;
+      final future = getAll();
+      _allFuture = future;
+      // A failed load (cache still null) must not stick as an empty
+      // history until the next revision bump: drop the cached future
+      // so the next build retries.
+      future.then((_) {
+        if (_cache == null && identical(_allFuture, future)) {
+          _allFuture = null;
+          _allFutureRevision = -1;
+        }
+      });
+    }
+    return _allFuture!;
+  }
+
   /// Serializes every history mutation. Without this, a fire-and-forget
   /// progress save started before Clear All could land afterwards and
   /// resurrect cleared history (or overwrite a newer position).
@@ -282,6 +306,7 @@ class WatchHistoryService {
     return _serialized(() async {
     try {
       if (_cache != null) {
+        if (!_cache!.any((e) => e.key == key)) return; // nothing changed
         // Synchronous UI update first, storage write after.
         _cache = _cache!.where((e) => e.key != key).toList();
         revision.value++;
@@ -289,6 +314,7 @@ class WatchHistoryService {
         return;
       }
       final all = await getAll();
+      if (!all.any((e) => e.key == key)) return;
       all.removeWhere((e) => e.key == key);
       await _persist(all);
     } catch (e) {
@@ -299,8 +325,9 @@ class WatchHistoryService {
 
   Future<void> clearAll() {
     return _serialized(() async {
+      final wasEmpty = _cache != null && _cache!.isEmpty;
       _cache = [];
-      revision.value++;
+      if (!wasEmpty) revision.value++;
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_storageKey);
@@ -310,8 +337,21 @@ class WatchHistoryService {
     });
   }
 
+  /// Visible-state signature (updatedAt excluded): a force-save at the
+  /// same position changes only the timestamp and must not rebuild
+  /// Home/Profile (finding 65).
+  String _visibleSignature(List<WatchEntry> entries) => json.encode(entries
+      .map((e) => e.toJson()..remove('updatedAt'))
+      .toList());
+
   Future<void> _persist(List<WatchEntry> entries,
       {bool notify = true}) async {
+    final previous = _cache;
+    if (previous != null &&
+        _visibleSignature(previous) == _visibleSignature(entries)) {
+      _cache = List.of(entries);
+      return; // no real change: no storage churn, no revision bump
+    }
     _cache = List.of(entries);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(

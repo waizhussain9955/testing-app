@@ -2,6 +2,7 @@ import 'legal_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../models/movie.dart';
 import '../services/settings_service.dart';
 import '../services/update_service.dart';
 import '../services/watch_history_service.dart';
@@ -686,7 +687,7 @@ class ProfileTab extends StatelessWidget {
       valueListenable: WatchHistoryService().revision,
       builder: (context, _, __) {
         return FutureBuilder<List<WatchEntry>>(
-          future: WatchHistoryService().getAll(),
+          future: WatchHistoryService().getAllFuture(),
           builder: (context, snapshot) {
             final entries = snapshot.data ?? const <WatchEntry>[];
             return Column(
@@ -771,7 +772,9 @@ class ProfileTab extends StatelessWidget {
                               child: entry.posterUrl != null &&
                                       entry.posterUrl!.isNotEmpty
                                   ? CachedNetworkImage(
-                                      imageUrl: entry.posterUrl!,
+                                      imageUrl: tmdbResizedUrl(
+                                          entry.posterUrl!, 'w185'),
+                                      memCacheWidth: 150,
                                       width: 42,
                                       height: 60,
                                       fit: BoxFit.cover,
@@ -935,7 +938,7 @@ class WatchHistoryScreen extends StatelessWidget {
             valueListenable: WatchHistoryService().revision,
             builder: (context, _, __) =>
                 FutureBuilder<List<WatchEntry>>(
-              future: WatchHistoryService().getAll(),
+              future: WatchHistoryService().getAllFuture(),
               builder: (context, snapshot) {
                 final has = (snapshot.data ?? const []).isNotEmpty;
                 return TextButton(
@@ -958,7 +961,7 @@ class WatchHistoryScreen extends StatelessWidget {
       body: ValueListenableBuilder<int>(
         valueListenable: WatchHistoryService().revision,
         builder: (context, _, __) => FutureBuilder<List<WatchEntry>>(
-          future: WatchHistoryService().getAll(),
+          future: WatchHistoryService().getAllFuture(),
           builder: (context, snapshot) {
             final entries = snapshot.data ?? const <WatchEntry>[];
             if (entries.isEmpty) {
@@ -1010,7 +1013,9 @@ class WatchHistoryScreen extends StatelessWidget {
                         child: entry.posterUrl != null &&
                                 entry.posterUrl!.isNotEmpty
                             ? CachedNetworkImage(
-                                imageUrl: entry.posterUrl!,
+                                imageUrl: tmdbResizedUrl(
+                                    entry.posterUrl!, 'w185'),
+                                memCacheWidth: 150,
                                 width: 42,
                                 height: 60,
                                 fit: BoxFit.cover,

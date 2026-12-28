@@ -91,6 +91,11 @@ class HdHub4uProvider implements ContentProvider {
         now.difference(_cacheFetchedAt!) < _cacheTtl) {
       return _cachedPostUrls!;
     }
+    // Finding 64: TTL expired — evict the stale ~2.3MB URL list now
+    // instead of holding it in memory until a refetch replaces it
+    // (a failed refetch then leaves nothing stale behind either).
+    _cachedPostUrls = null;
+    _cacheFetchedAt = null;
     _inFlightFetch ??= _fetchPostUrls();
     try {
       final fetched = await _inFlightFetch!;

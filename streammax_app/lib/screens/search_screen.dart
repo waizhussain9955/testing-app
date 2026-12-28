@@ -452,7 +452,9 @@ class _SearchScreenState extends State<SearchScreen> {
                                 children: [
                                   if (movie.posterUrl != null)
                                     CachedNetworkImage(
-                                      imageUrl: movie.posterUrl!,
+                                      imageUrl: tmdbResizedUrl(
+                                          movie.posterUrl!, 'w342'),
+                                      memCacheWidth: 342,
                                       fit: BoxFit.cover,
                                       placeholder: (_, _) => Container(color: const Color(0xFF131720)),
                                       errorWidget: (_, _, _) => Container(

@@ -31,6 +31,19 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
   Timer? _resumeTimer;
   bool _userInteracting = false;
 
+  /// Finding 65: auto-slide only while this tab is the visible one
+  /// (TickerMode from the tab shell) and no route covers the home
+  /// screen. Timer.periodic itself ignores TickerMode, so gate here.
+  bool _tickerEnabled = true;
+  bool _routeIsCurrent = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.of(context);
+    _routeIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -54,6 +67,7 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
     _autoPlayTimer?.cancel();
     _autoPlayTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted || _userInteracting || widget.movies.length <= 1) return;
+      if (!_tickerEnabled || !_routeIsCurrent) return;
       if (!_pageController.hasClients) return;
       final next = (_currentIndex + 1) % widget.movies.length;
       _pageController.animateToPage(
@@ -291,7 +305,8 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
         children: [
           if (imageUrl != null && imageUrl.isNotEmpty)
             CachedNetworkImage(
-              imageUrl: imageUrl,
+              imageUrl: tmdbResizedUrl(imageUrl, 'w780'),
+              memCacheWidth: 780,
               fit: BoxFit.cover,
               placeholder: (_, _) => Container(color: const Color(0xFF131720)),
               errorWidget: (_, _, _) => _fallbackArtwork(),

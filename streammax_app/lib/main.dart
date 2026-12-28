@@ -258,7 +258,12 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       child: Scaffold(
         body: IndexedStack(
           index: _currentIndex,
-          children: _tabs,
+          // Finding 65: hidden tabs keep state but their tickers
+          // (animations) stop instead of running off-screen.
+          children: [
+            for (var i = 0; i < _tabs.length; i++)
+              TickerMode(enabled: i == _currentIndex, child: _tabs[i]),
+          ],
         ),
         bottomNavigationBar: Container(
           color: const Color(0xFF0A0C10),
@@ -405,7 +410,9 @@ class RealDownloadsTab extends StatelessWidget {
                         height: 85,
                         child: movie.posterUrl != null
                             ? CachedNetworkImage(
-                                imageUrl: movie.posterUrl!,
+                                imageUrl:
+                                    tmdbResizedUrl(movie.posterUrl!, 'w185'),
+                                memCacheWidth: 150,
                                 fit: BoxFit.cover,
                                 placeholder: (_, _) => Container(color: Colors.black26),
                                 errorWidget: (_, _, _) => Container(color: Colors.black26),
