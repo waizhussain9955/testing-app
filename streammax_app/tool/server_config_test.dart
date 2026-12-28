@@ -209,5 +209,91 @@ void main() {
     'new backup can be ordered first by config alone',
   );
 
+
+  // Finding 56: a partial config backfills omitted known ids from
+  // defaults instead of deleting them; explicit disable still hides.
+  final partial = ServerConfig.tryParse(
+    json.encode({
+      'version': 1,
+      'servers': [
+        {'id': 'vidlink', 'status': 'dead'},
+        {'id': 'vidfast'},
+      ],
+    }),
+  );
+  check(partial != null, 'partial config parses');
+  check(!partial!.isVisible('vidlink'), 'explicit dead in partial hides');
+  check(partial.isVisible('play4u'), 'omitted play4u backfilled visible');
+  check(partial.isVisible('moviebox'), 'omitted moviebox backfilled');
+  check(partial.isVisible('hdhub4u'), 'omitted hdhub4u backfilled');
+  check(
+    partial.servers.length == ServerConfig.defaults.servers.length,
+    'partial config backfilled to full known list',
+  );
+  check(
+    !partial.isVisible('vidzee'),
+    'backfilled disabled-by-default stays hidden',
+  );
+
+  // Finding 56: one wrong-typed entry does not reject the config.
+  final typo = ServerConfig.tryParse(
+    json.encode({
+      'version': 1,
+      'servers': [
+        {'id': 'vidlink', 'label': 123, 'status': 42, 'quality': true},
+        {'id': 999},
+        'not-a-map',
+        {'id': 'play4u', 'labelHindi': 7},
+      ],
+    }),
+  );
+  check(typo != null, 'wrong-typed fields do not reject whole config');
+  check(
+    typo!.byId('vidlink')!.label == 'VidLink HD',
+    'wrong-typed label falls back to default',
+  );
+  check(typo.isVisible('vidlink'), 'wrong-typed status falls back alive');
+  check(typo.isVisible('play4u'), 'good entry after bad entries parses');
+
+  // Finding 57: cache usability (age / app version / config version).
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  bool usable({
+    int version = 1,
+    int? savedAtMs,
+    int? savedApp = 8,
+    int currentApp = 8,
+  }) => ServerConfig.isCacheUsable(
+    cachedVersion: version,
+    savedAtMs: savedAtMs ?? nowMs,
+    savedAppVersionCode: savedApp,
+    currentAppVersionCode: currentApp,
+    nowMs: nowMs,
+  );
+  check(usable(), 'fresh same-version cache usable');
+  check(
+    !usable(savedAtMs: nowMs - const Duration(days: 8).inMilliseconds),
+    'cache older than 7 days rejected',
+  );
+  check(
+    usable(savedAtMs: nowMs - const Duration(days: 6).inMilliseconds),
+    'cache within 7 days usable',
+  );
+  check(!usable(savedApp: 7), 'cache from older app version rejected');
+  check(
+    !ServerConfig.isCacheUsable(
+      cachedVersion: 1,
+      savedAtMs: null,
+      savedAppVersionCode: null,
+      currentAppVersionCode: 8,
+      nowMs: nowMs,
+    ),
+    'legacy cache without metadata rejected',
+  );
+  check(!usable(version: 0), 'cache older than defaults version rejected');
+  check(
+    !usable(savedAtMs: nowMs + const Duration(days: 1).inMilliseconds),
+    'future-dated cache rejected',
+  );
+
   stdout.writeln('ALL $_checks CHECKS PASSED');
 }

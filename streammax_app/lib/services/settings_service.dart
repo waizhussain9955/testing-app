@@ -16,6 +16,11 @@ class SettingsService {
   static const String _kPinHashKey = 'sm_parental_pin_hash';
   static const String _kPinSaltKey = 'sm_parental_pin_salt';
   static const String _kParentalEnabledKey = 'sm_parental_enabled';
+  // Atomic PIN record (finding 58): salt + hash + enabled in ONE
+  // JSON string, so a failed/partial write can never leave half a
+  // PIN state behind. The three legacy keys above are read only for
+  // migration and removed once the record exists.
+  static const String _kPinRecordKey = 'sm_parental_pin_record_v2';
   static const String _kProfileNameKey = 'sm_profile_name';
   static const String _kProfileColorKey = 'sm_profile_color';
 
@@ -48,11 +53,7 @@ class SettingsService {
         defaultQualityNotifier.value = savedQuality;
       }
       wifiOnlyNotifier.value = prefs.getBool(_kWifiOnlyKey) ?? false;
-      final pinHash = prefs.getString(_kPinHashKey);
-      parentalEnabledNotifier.value =
-          (prefs.getBool(_kParentalEnabledKey) ?? false) &&
-              pinHash != null &&
-              pinHash.isNotEmpty;
+      parentalEnabledNotifier.value = await _loadParentalEnabled(prefs);
       profileNameNotifier.value = prefs.getString(_kProfileNameKey) ?? '';
       profileColorNotifier.value =
           prefs.getInt(_kProfileColorKey) ?? 0xFFE50914;
@@ -79,7 +80,71 @@ class SettingsService {
     } catch (_) {}
   }
 
+  /// Reads the atomic PIN record, migrating the legacy three-key
+  /// state into it on first read. Returns the enabled state only
+  /// when a complete salt+hash record exists.
+  Future<bool> _loadParentalEnabled(SharedPreferences prefs) async {
+    final record = _readPinRecord(prefs);
+    if (record != null) return record['enabled'] == true;
+    // Legacy state (pre-finding-58 builds): three separate keys.
+    final legacyHash = prefs.getString(_kPinHashKey);
+    final legacySalt = prefs.getString(_kPinSaltKey);
+    final legacyEnabled = prefs.getBool(_kParentalEnabledKey) ?? false;
+    if (legacyHash == null ||
+        legacyHash.isEmpty ||
+        legacySalt == null ||
+        legacySalt.isEmpty) {
+      return false;
+    }
+    if (!legacyEnabled) return false;
+    // Migrate to the atomic record; only drop the legacy keys once
+    // the record write is confirmed, otherwise keep using legacy.
+    final migrated = await _writePinRecord(prefs, legacySalt, legacyHash);
+    if (migrated) {
+      await prefs.remove(_kPinHashKey);
+      await prefs.remove(_kPinSaltKey);
+      await prefs.remove(_kParentalEnabledKey);
+    }
+    return true;
+  }
+
+  Map<String, dynamic>? _readPinRecord(SharedPreferences prefs) {
+    try {
+      final raw = prefs.getString(_kPinRecordKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = json.decode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final salt = decoded['salt'];
+      final hash = decoded['hash'];
+      if (salt is! String || salt.isEmpty) return null;
+      if (hash is! String || hash.isEmpty) return null;
+      return decoded;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Single-key write with the result checked and read back
+  /// (finding 58): success is reported only when the platform
+  /// confirms the write and the stored value matches.
+  Future<bool> _writePinRecord(
+    SharedPreferences prefs,
+    String salt,
+    String hash,
+  ) async {
+    final encoded = json.encode({
+      'salt': salt,
+      'hash': hash,
+      'enabled': true,
+    });
+    final ok = await prefs.setString(_kPinRecordKey, encoded);
+    if (!ok) return false;
+    return prefs.getString(_kPinRecordKey) == encoded;
+  }
+
   /// Sets a new salted SHA-256 hashed 4-6 digit parental PIN (never stored in plain text).
+  /// Returns false when the save is not confirmed; the previous PIN
+  /// state (if any) is left untouched in that case.
   Future<bool> setParentalPin(String pin) async {
     final trimmed = pin.trim();
     if (trimmed.length < 4 || trimmed.length > 6 || int.tryParse(trimmed) == null) {
@@ -89,9 +154,13 @@ class SettingsService {
     final hash = _hashPin(trimmed, salt);
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kPinSaltKey, salt);
-      await prefs.setString(_kPinHashKey, hash);
-      await prefs.setBool(_kParentalEnabledKey, true);
+      final ok = await _writePinRecord(prefs, salt, hash);
+      if (!ok) return false;
+      // Record is authoritative now; legacy keys must not resurrect
+      // an old PIN if the record is later removed.
+      await prefs.remove(_kPinHashKey);
+      await prefs.remove(_kPinSaltKey);
+      await prefs.remove(_kParentalEnabledKey);
       parentalEnabledNotifier.value = true;
       return true;
     } catch (_) {
@@ -103,8 +172,10 @@ class SettingsService {
   Future<bool> verifyParentalPin(String pin) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final salt = prefs.getString(_kPinSaltKey);
-      final storedHash = prefs.getString(_kPinHashKey);
+      final record = _readPinRecord(prefs);
+      final salt = record?['salt'] as String? ?? prefs.getString(_kPinSaltKey);
+      final storedHash =
+          record?['hash'] as String? ?? prefs.getString(_kPinHashKey);
       if (salt == null || storedHash == null || storedHash.isEmpty) {
         return false;
       }
@@ -119,19 +190,35 @@ class SettingsService {
   Future<bool> disableParentalControl(String currentPin) async {
     final ok = await verifyParentalPin(currentPin);
     if (!ok) return false;
-    await resetParentalPin();
-    return true;
+    return resetParentalPin();
   }
 
-  /// Clears stored parental PIN hash & salt safely.
-  Future<void> resetParentalPin() async {
-    parentalEnabledNotifier.value = false;
+  /// Clears stored parental PIN hash & salt safely. Returns true
+  /// only when every removal is confirmed and read back empty
+  /// (finding 58); on failure the notifier keeps its previous value
+  /// so the UI never claims protection is off while the PIN is
+  /// still stored (or vice versa after restart).
+  Future<bool> resetParentalPin() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_kPinHashKey);
-      await prefs.remove(_kPinSaltKey);
-      await prefs.setBool(_kParentalEnabledKey, false);
-    } catch (_) {}
+      final results = <bool>[
+        await prefs.remove(_kPinRecordKey),
+        await prefs.remove(_kPinHashKey),
+        await prefs.remove(_kPinSaltKey),
+        await prefs.setBool(_kParentalEnabledKey, false),
+      ];
+      final cleared =
+          results.every((r) => r) &&
+          prefs.getString(_kPinRecordKey) == null &&
+          prefs.getString(_kPinHashKey) == null &&
+          prefs.getString(_kPinSaltKey) == null &&
+          (prefs.getBool(_kParentalEnabledKey) ?? false) == false;
+      if (!cleared) return false;
+      parentalEnabledNotifier.value = false;
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Queries native Android ConnectivityManager. Fail-closed: when the

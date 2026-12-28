@@ -94,6 +94,13 @@ class ServerConfigEntry {
 /// - Duplicate ids: first entry wins.
 /// - Known ids with missing fields fall back to the built-in default
 ///   entry for that id, field by field.
+/// - Known ids missing from the file entirely are backfilled from
+///   defaults (finding 56): a truncated/partial servers.json must not
+///   silently delete HD Hindi / MovieBox / backups. Hiding a known
+///   server takes an explicit enabled=false or status=dead entry.
+/// - One malformed entry never rejects the whole config: string
+///   fields are soft-parsed and each entry parses in its own
+///   try/catch.
 /// - Unknown ids are accepted only as embeds with a URL template
 ///   (that is how a future backup server is added by config alone);
 ///   unknown providers are ignored because no in-app resolver exists.
@@ -361,6 +368,28 @@ class ServerConfig {
     ],
   );
 
+  /// Whether a cached config may still be used (finding 57): it must
+  /// carry a save timestamp no older than [maxAge], have been saved
+  /// by this app version, and not predate the built-in defaults'
+  /// config version. Legacy caches without metadata are rejected so
+  /// an app update's new defaults are never overridden forever by a
+  /// cache of unknown age. Pure for tool tests.
+  static bool isCacheUsable({
+    required int cachedVersion,
+    required int? savedAtMs,
+    required int? savedAppVersionCode,
+    required int currentAppVersionCode,
+    required int nowMs,
+    Duration maxAge = const Duration(days: 7),
+  }) {
+    if (cachedVersion < defaults.version) return false;
+    if (savedAtMs == null || savedAppVersionCode == null) return false;
+    if (savedAppVersionCode != currentAppVersionCode) return false;
+    final ageMs = nowMs - savedAtMs;
+    if (ageMs < 0) return false;
+    return ageMs <= maxAge.inMilliseconds;
+  }
+
   static ServerConfig? tryParse(String raw) {
     try {
       final decoded = json.decode(raw);
@@ -370,66 +399,91 @@ class ServerConfig {
       final version = decoded['version'] is num
           ? (decoded['version'] as num).toInt()
           : 1;
+      // Soft string parse: a wrong-typed field (e.g. label: 123 from
+      // a hand edit) falls back instead of throwing away every good
+      // entry in the file (finding 56).
+      String? softString(Object? value) => value is String ? value : null;
       final seen = <String>{};
       final entries = <ServerConfigEntry>[];
       for (final item in rawServers) {
-        if (item is! Map) continue;
-        final map = item.map((k, v) => MapEntry(k.toString(), v));
-        final id = (map['id'] as String?)?.trim() ?? '';
-        if (id.isEmpty || !seen.add(id)) continue;
-        final fallback = defaults.byId(id);
-        final kind =
-            (map['kind'] as String?)?.trim() ?? fallback?.kind ?? 'embed';
-        final movieTemplate =
-            (map['movieUrlTemplate'] as String?) ?? fallback?.movieUrlTemplate;
-        final tvTemplate =
-            (map['tvUrlTemplate'] as String?) ?? fallback?.tvUrlTemplate;
-        // Unknown provider: no resolver in app, cannot ever play.
-        if (fallback == null && kind != 'embed') continue;
-        // Unknown embed without any template: nothing to open.
-        if (fallback == null &&
-            (movieTemplate == null || movieTemplate.isEmpty) &&
-            (tvTemplate == null || tvTemplate.isEmpty)) {
+        // Per-entry guard: one bad entry is skipped, the rest parse.
+        try {
+          if (item is! Map) continue;
+          final map = item.map((k, v) => MapEntry(k.toString(), v));
+          final id = softString(map['id'])?.trim() ?? '';
+          if (id.isEmpty || !seen.add(id)) continue;
+          final fallback = defaults.byId(id);
+          final kind =
+              softString(map['kind'])?.trim() ?? fallback?.kind ?? 'embed';
+          final movieTemplate =
+              softString(map['movieUrlTemplate']) ??
+              fallback?.movieUrlTemplate;
+          final tvTemplate =
+              softString(map['tvUrlTemplate']) ?? fallback?.tvUrlTemplate;
+          // Unknown provider: no resolver in app, cannot ever play.
+          if (fallback == null && kind != 'embed') continue;
+          // Unknown embed without any template: nothing to open.
+          if (fallback == null &&
+              (movieTemplate == null || movieTemplate.isEmpty) &&
+              (tvTemplate == null || tvTemplate.isEmpty)) {
+            continue;
+          }
+          int orderValue(String key, int? fallbackValue) {
+            final v = map[key];
+            if (v is num) return v.toInt();
+            return fallbackValue ?? 50;
+          }
+
+          final statusRaw =
+              (softString(map['status']) ?? fallback?.status ?? 'alive')
+                  .trim()
+                  .toLowerCase();
+          final labelRaw = softString(map['label'])?.trim();
+          entries.add(
+            ServerConfigEntry(
+              id: id,
+              label: (labelRaw != null && labelRaw.isNotEmpty)
+                  ? labelRaw
+                  : (fallback?.label ?? id),
+              labelHindi:
+                  softString(map['labelHindi']) ?? fallback?.labelHindi,
+              kind: kind,
+              enabled: map['enabled'] is bool
+                  ? map['enabled'] as bool
+                  : (fallback?.enabled ?? true),
+              status: const {'alive', 'slow', 'dead'}.contains(statusRaw)
+                  ? statusRaw
+                  : 'alive',
+              orderEnglish: orderValue('orderEnglish', fallback?.orderEnglish),
+              orderHindi: orderValue('orderHindi', fallback?.orderHindi),
+              quality:
+                  softString(map['quality']) ??
+                  fallback?.quality ??
+                  '1080p HD',
+              movieUrlTemplate: movieTemplate,
+              tvUrlTemplate: tvTemplate,
+              notes: softString(map['notes']),
+            ),
+          );
+        } catch (_) {
           continue;
         }
-        int orderValue(String key, int? fallbackValue) {
-          final v = map[key];
-          if (v is num) return v.toInt();
-          return fallbackValue ?? 50;
-        }
-
-        final statusRaw =
-            ((map['status'] as String?) ?? fallback?.status ?? 'alive')
-                .trim()
-                .toLowerCase();
-        entries.add(
-          ServerConfigEntry(
-            id: id,
-            label: (map['label'] as String?)?.trim().isNotEmpty == true
-                ? (map['label'] as String).trim()
-                : (fallback?.label ?? id),
-            labelHindi: (map['labelHindi'] as String?) ?? fallback?.labelHindi,
-            kind: kind,
-            enabled: map['enabled'] is bool
-                ? map['enabled'] as bool
-                : (fallback?.enabled ?? true),
-            status: const {'alive', 'slow', 'dead'}.contains(statusRaw)
-                ? statusRaw
-                : 'alive',
-            orderEnglish: orderValue('orderEnglish', fallback?.orderEnglish),
-            orderHindi: orderValue('orderHindi', fallback?.orderHindi),
-            quality:
-                (map['quality'] as String?) ?? fallback?.quality ?? '1080p HD',
-            movieUrlTemplate: movieTemplate,
-            tvUrlTemplate: tvTemplate,
-            notes: map['notes'] as String?,
-          ),
-        );
       }
       if (entries.isEmpty) return null;
-      // A config that hides every known server would empty the list;
-      // treat it as invalid and keep defaults instead.
+      // A config that hides every server it lists would empty the
+      // list; treat it as invalid and keep defaults instead. Checked
+      // before backfill so an explicit hide-all cannot be undone by
+      // resurrecting omitted defaults.
       if (!entries.any((e) => e.isVisible)) return null;
+      // Backfill omitted known ids from defaults (finding 56): a
+      // partial file (health-bot truncation, manual edit keeping
+      // only 2-3 entries) must not delete the remaining known
+      // servers. Only an explicit enabled=false / status=dead
+      // entry hides a known server.
+      final presentIds = entries.map((e) => e.id).toSet();
+      for (final known in defaults.servers) {
+        if (!presentIds.contains(known.id)) entries.add(known);
+      }
       return ServerConfig(version: version, servers: entries);
     } catch (_) {
       return null;

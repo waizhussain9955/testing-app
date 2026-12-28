@@ -270,8 +270,8 @@ class ProfileTab extends StatelessWidget {
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE50914)),
                 onPressed: () async {
-                  if (pinCtrl.text.trim().length < 4) {
-                    setDialogState(() => error = 'Enter at least 4 digits');
+                  if (!RegExp(r'^\d{4,6}$').hasMatch(pinCtrl.text.trim())) {
+                    setDialogState(() => error = 'Enter 4-6 digits only');
                     return;
                   }
                   if (pinCtrl.text.trim() != confirmCtrl.text.trim()) {
@@ -289,7 +289,11 @@ class ProfileTab extends StatelessWidget {
                       ),
                     );
                   } else {
-                    setDialogState(() => error = 'Digits only (4-6 digits)');
+                    // Save was not confirmed (finding 58): never
+                    // claim the PIN is on when it may not be stored.
+                    setDialogState(
+                      () => error = 'Could not save PIN, please try again',
+                    );
                   }
                 },
                 child: const Text('Enable PIN', style: TextStyle(color: Colors.white)),
@@ -327,12 +331,17 @@ class ProfileTab extends StatelessWidget {
                   Navigator.pop(ctx);
                   final verified = await _showVerifyPinDialog(context);
                   if (verified) {
-                    await SettingsService().resetParentalPin();
+                    final done =
+                        await SettingsService().resetParentalPin();
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Parental Control disabled.'),
-                          backgroundColor: Color(0xFF131720),
+                        SnackBar(
+                          content: Text(
+                            done
+                                ? 'Parental Control disabled.'
+                                : 'Could not remove PIN, please try again',
+                          ),
+                          backgroundColor: const Color(0xFF131720),
                         ),
                       );
                     }
@@ -370,12 +379,17 @@ class ProfileTab extends StatelessWidget {
                     ),
                   );
                   if (confirm == true) {
-                    await SettingsService().resetParentalPin();
+                    final done =
+                        await SettingsService().resetParentalPin();
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Parental PIN has been reset.'),
-                          backgroundColor: Color(0xFF131720),
+                        SnackBar(
+                          content: Text(
+                            done
+                                ? 'Parental PIN has been reset.'
+                                : 'Could not reset PIN, please try again',
+                          ),
+                          backgroundColor: const Color(0xFF131720),
                         ),
                       );
                     }

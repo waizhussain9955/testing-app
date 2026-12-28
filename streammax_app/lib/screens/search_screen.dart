@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/firebase_service.dart';
+import '../services/search_query_logic.dart';
 import 'movie_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -98,30 +99,20 @@ class _SearchScreenState extends State<SearchScreen> {
     FirebaseService().logSearch(raw);
 
     // 1. SMART QUERY CLEANER FOR "IN HINDI" / "DUBBED"
-    // Strips trailing 'in hindi', 'hindi dubbed', etc. so TMDB can find the actual title!
-    bool queryTargetedHindi = _isHindiFilter || _selectedCategory == 'In Hindi';
-    String cleanTitle = raw;
-    final hindiPatterns = [
-      RegExp(r'\bin hindi\b', caseSensitive: false),
-      RegExp(r'\bhindi dubbed\b', caseSensitive: false),
-      RegExp(r'\bhindi audio\b', caseSensitive: false),
-      RegExp(r'\bhindi version\b', caseSensitive: false),
-      RegExp(r'\bhindi\b', caseSensitive: false),
-      RegExp(r'\bdubbed\b', caseSensitive: false),
-      RegExp(r'\bin urdu\b', caseSensitive: false),
-      RegExp(r'\burdu\b', caseSensitive: false),
-    ];
-
-    for (final pattern in hindiPatterns) {
-      if (pattern.hasMatch(cleanTitle)) {
-        queryTargetedHindi = true;
-        cleanTitle = cleanTitle.replaceAll(pattern, '').trim();
-      }
-    }
-
-    // Clean dangling prepositions (e.g. "Money Heist in" -> "Money Heist")
-    cleanTitle = cleanTitle.replaceAll(RegExp(r'\s+(in|of|the)$', caseSensitive: false), '').trim();
-    if (cleanTitle.isEmpty) cleanTitle = raw;
+    // Strips only a TRAILING language phrase ("Money Heist in
+    // Hindi") so TMDB finds the actual title. The same word inside
+    // a real title ("Hindi Medium") is kept and does not switch
+    // the Hindi filter on (finding 60).
+    final cleaned = cleanSearchQuery(raw);
+    final cleanTitle = cleaned.cleanTitle;
+    final queryTargetedHindi =
+        _isHindiFilter || _selectedCategory == 'In Hindi' || cleaned.targetedHindi;
+    // Remember if the cleaner (not the user) turned the filter on,
+    // so a raw-query fallback can turn it back off.
+    final cleanerTurnedOnHindi =
+        cleaned.targetedHindi &&
+        !_isHindiFilter &&
+        _selectedCategory != 'In Hindi';
 
     setState(() {
       _isSearching = true;
@@ -130,10 +121,23 @@ class _SearchScreenState extends State<SearchScreen> {
       }
     });
 
-    final res = await ApiService.search(cleanTitle);
+    var res = await ApiService.search(cleanTitle);
     // A newer query (or Clear) superseded this one while it was in
     // flight: never let a slow older result overwrite newer results.
     if (!mounted || seq != _searchSeq) return;
+    // Stripped query found nothing: the "language phrase" may have
+    // been part of the real title, so retry with the exact query
+    // the user typed (finding 60).
+    if (res.isEmpty && cleaned.stripped) {
+      final rawRes = await ApiService.search(raw);
+      if (!mounted || seq != _searchSeq) return;
+      if (rawRes.isNotEmpty) {
+        res = rawRes;
+        if (cleanerTurnedOnHindi && mounted) {
+          setState(() => _isHindiFilter = false);
+        }
+      }
+    }
     if (mounted) {
       setState(() {
         _results = res;

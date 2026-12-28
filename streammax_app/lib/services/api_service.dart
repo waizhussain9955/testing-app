@@ -12,6 +12,24 @@ class ApiService {
 
   static const String _kHomeFeedCacheKey = 'streammax_home_feed_cache_v2';
   static const String _kHomeFeedCacheAtKey = 'streammax_home_feed_cache_at';
+  // Per-category save times (finding 59): one fresh category must
+  // not renew every stale category for another 24 hours.
+  static const String _kHomeFeedCacheAtMapKey =
+      'streammax_home_feed_cache_at_map_v1';
+  static const Duration _homeCacheMaxAge = Duration(hours: 24);
+  static const Set<String> _homeFeedKeys = {
+    'hero',
+    'latest',
+    'trending',
+    'series',
+    'bollywood',
+    'topRated',
+    'action',
+    'hollywood',
+    'hindiDubbed',
+    'anime',
+    'pakistani_dramas',
+  };
 
   /// Where the last [getHomeFeed] result came from: 'fresh', 'cache'
   /// or 'sample'. Home uses this for its offline/saved banner instead
@@ -28,60 +46,120 @@ class ApiService {
   static const int _searchCacheMaxEntries = 30;
   static const Duration _searchCacheTtl = Duration(minutes: 15);
 
-  /// Loads cached home feed from disk instantly (0ms) so app opens without internet
+  /// Per-category cache timestamps. Falls back to the legacy single
+  /// global timestamp for caches written before finding 59, so an
+  /// existing cache keeps its original (bounded) age instead of
+  /// becoming immortal or instantly dead.
+  static Map<String, int> _readHomeCacheTimestamps(
+    SharedPreferences prefs,
+    Iterable<String> cachedKeys,
+  ) {
+    final result = <String, int>{};
+    try {
+      final raw = prefs.getString(_kHomeFeedCacheAtMapKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = json.decode(raw);
+        if (decoded is Map) {
+          decoded.forEach((key, value) {
+            if (value is num) result[key.toString()] = value.toInt();
+          });
+        }
+      }
+    } catch (_) {}
+    if (result.isEmpty) {
+      final legacyAt = prefs.getInt(_kHomeFeedCacheAtKey);
+      if (legacyAt != null) {
+        for (final key in cachedKeys) {
+          result[key] = legacyAt;
+        }
+      }
+    }
+    return result;
+  }
+
+  static bool _isHomeCategoryFresh(int? savedAtMs, int nowMs) {
+    if (savedAtMs == null) return false;
+    final ageMs = nowMs - savedAtMs;
+    return ageMs >= 0 && ageMs <= _homeCacheMaxAge.inMilliseconds;
+  }
+
+  /// Loads cached home feed from disk instantly (0ms) so app opens
+  /// without internet. Each category expires on its own timestamp
+  /// (finding 59); expired or unknown categories are dropped, the
+  /// rest still serve offline.
   static Future<Map<String, List<Movie>>?> getCachedHomeFeed() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final cachedAt = prefs.getInt(_kHomeFeedCacheAtKey);
-      if (cachedAt != null &&
-          DateTime.now().millisecondsSinceEpoch - cachedAt >
-              const Duration(hours: 24).inMilliseconds) {
-        return null;
-      }
       final raw = prefs.getString(_kHomeFeedCacheKey);
-      if (raw != null && raw.isNotEmpty) {
-        final decoded = json.decode(raw) as Map<String, dynamic>;
-        final Map<String, List<Movie>> result = {};
-        decoded.forEach((key, val) {
-          if (val is List) {
-            result[key] = val
-                .map((item) => Movie.fromJson(item as Map<String, dynamic>))
-                .toList();
-          }
-        });
-        if (result.isNotEmpty && (result['latest']?.isNotEmpty ?? false)) {
-          return result;
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = json.decode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final timestamps = _readHomeCacheTimestamps(prefs, decoded.keys);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final Map<String, List<Movie>> result = {};
+      decoded.forEach((key, val) {
+        if (!_homeFeedKeys.contains(key)) return;
+        if (!_isHomeCategoryFresh(timestamps[key], nowMs)) return;
+        if (val is! List) return;
+        try {
+          final movies = val
+              .whereType<Map>()
+              .map(
+                (item) => Movie.fromJson(
+                  item.map((k, v) => MapEntry(k.toString(), v)),
+                ),
+              )
+              .toList();
+          if (movies.isNotEmpty) result[key] = movies;
+        } catch (_) {
+          // One corrupt category must not kill the whole cache.
         }
-      }
+      });
+      if (result.isNotEmpty) return result;
     } catch (e) {
       debugPrint('[ApiService] Cache read error: $e');
     }
     return null;
   }
 
-  /// Saves fresh feed to disk for offline browsing
   /// Saves only [freshKeys] categories, merging into the existing
   /// cache: a category filled from cache must not be re-saved as if
-  /// fresh (that kept dead categories alive forever).
+  /// fresh (that kept dead categories alive forever). Only fresh
+  /// categories get a new timestamp; expired/unknown categories are
+  /// pruned from the stored cache (finding 59).
   static Future<void> _saveHomeFeedToCache(
       Map<String, List<Movie>> feed, Set<String> freshKeys) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
       final Map<String, dynamic> serializable = {};
       final existingRaw = prefs.getString(_kHomeFeedCacheKey);
+      Map<String, int> timestamps = {};
       if (existingRaw != null && existingRaw.isNotEmpty) {
         final decoded = json.decode(existingRaw);
-        if (decoded is Map<String, dynamic>) serializable.addAll(decoded);
+        if (decoded is Map<String, dynamic>) {
+          timestamps = _readHomeCacheTimestamps(prefs, decoded.keys);
+          decoded.forEach((key, val) {
+            if (!_homeFeedKeys.contains(key)) return;
+            if (!_isHomeCategoryFresh(timestamps[key], nowMs)) return;
+            serializable[key] = val;
+          });
+        }
       }
+      timestamps.removeWhere(
+        (key, savedAt) =>
+            !_homeFeedKeys.contains(key) ||
+            !_isHomeCategoryFresh(savedAt, nowMs),
+      );
       for (final key in freshKeys) {
         final list = feed[key];
         if (list != null && list.isNotEmpty) {
           serializable[key] = list.map((m) => m.toJson()).toList();
+          timestamps[key] = nowMs;
         }
       }
       await prefs.setString(_kHomeFeedCacheKey, json.encode(serializable));
-      await prefs.setInt(
-          _kHomeFeedCacheAtKey, DateTime.now().millisecondsSinceEpoch);
+      await prefs.setString(_kHomeFeedCacheAtMapKey, json.encode(timestamps));
     } catch (e) {
       debugPrint('[ApiService] Cache save error: $e');
     }
@@ -211,19 +289,41 @@ class ApiService {
         pakistaniDramas = parseMovies(urFallbackRes, 'tv');
       }
 
+      // Every category counts (finding 59): fresh anime/action/etc.
+      // must not be discarded just because the first four failed.
       final anyFresh = movies.isNotEmpty ||
           latestMovies.isNotEmpty ||
           tvShows.isNotEmpty ||
-          bollywood.isNotEmpty;
+          bollywood.isNotEmpty ||
+          topRated.isNotEmpty ||
+          actionMovies.isNotEmpty ||
+          hollywood.isNotEmpty ||
+          hindiDubbed.isNotEmpty ||
+          anime.isNotEmpty ||
+          pakistaniDramas.isNotEmpty;
 
       if (anyFresh) {
+        var usedCache = false;
         List<Movie> pickOrCache(List<Movie> fresh, String cacheKey) {
           if (fresh.isNotEmpty) return fresh;
-          return cachedFeed?[cacheKey] ?? <Movie>[];
+          final cached = cachedFeed?[cacheKey] ?? <Movie>[];
+          if (cached.isNotEmpty) usedCache = true;
+          return cached;
         }
 
         final resolvedLatest = pickOrCache(latestMovies, 'latest');
-        final heroSource = resolvedLatest.isNotEmpty ? resolvedLatest : pickOrCache(movies, 'trending');
+        // Prefer a fresh hero source over a cached one.
+        final heroFromLatest =
+            latestMovies.isNotEmpty ||
+            (resolvedLatest.isNotEmpty && movies.isEmpty);
+        final heroSource =
+            heroFromLatest ? resolvedLatest : pickOrCache(movies, 'trending');
+        // Hero is only as fresh as the list it was built from: a
+        // hero derived from cached latest/trending must not be
+        // saved (or reported) as fresh (finding 59).
+        final heroFresh = heroFromLatest
+            ? latestMovies.isNotEmpty
+            : movies.isNotEmpty;
 
         final feed = {
           'hero': selectTop5LatestMovies(heroSource),
@@ -239,10 +339,12 @@ class ApiService {
           'pakistani_dramas': pickOrCache(pakistaniDramas, 'pakistani_dramas'),
         };
 
-        lastFeedSource = 'fresh';
+        // Partially cached feed is reported as cache so the stale
+        // banner shows instead of presenting old rows as live.
+        lastFeedSource = usedCache ? 'cache' : 'fresh';
         final freshKeys = <String>{
           if (latestMovies.isNotEmpty) 'latest',
-          if (latestMovies.isNotEmpty || movies.isNotEmpty) 'hero',
+          if (heroFresh) 'hero',
           if (movies.isNotEmpty) 'trending',
           if (tvShows.isNotEmpty) 'series',
           if (bollywood.isNotEmpty) 'bollywood',
