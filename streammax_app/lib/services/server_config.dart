@@ -296,7 +296,7 @@ class ServerConfig {
         label: 'HD Hindi Multi',
         kind: 'embed',
         orderEnglish: 180,
-        orderHindi: 30,
+        orderHindi: 95,
         movieUrlTemplate: 'https://nxsha.space/embed/movie/{tmdb}?lang=hi',
         tvUrlTemplate: 'https://nxsha.space/embed/tv/{tmdb}/{season}/{episode}?lang=hi',
       ),

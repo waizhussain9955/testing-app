@@ -32,8 +32,8 @@ void main() {
   );
   check(
     ids(parsed.ordered(hindi: true)) ==
-        'play4u,hdhub4u,nxsha,screenscape,viduki2,moviebox,vidlink,bingeapi,streamflix,xxiku,netmirror,smashy,vidfast,vidsrc-sh,videasy,embedmaster,viduki1,vidcore,vidup,vidsrc-pm,2embed,vidsrc-buzz',
-    'hindi pool play4u first, hdhub4u second, nxsha third',
+        'play4u,hdhub4u,screenscape,viduki2,moviebox,vidlink,bingeapi,streamflix,nxsha,xxiku,netmirror,smashy,vidfast,vidsrc-sh,videasy,embedmaster,viduki1,vidcore,vidup,vidsrc-pm,2embed,vidsrc-buzz',
+    'hindi pool play4u first, hdhub4u second, nxsha demoted to pool',
   );
   check(
     ids(ServerConfig.defaults.ordered(hindi: false)) ==

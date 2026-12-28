@@ -363,11 +363,11 @@
       "consecutiveSlow": 0,
       "healthNote": "ok: HTTP 200 (manual recheck 2026-12-28; first fail was checker false positive: hidden PAGE NOT FOUND in page code, player page itself fine)",
       "orderEnglish": 180,
-      "orderHindi": 30,
+      "orderHindi": 95,
       "quality": "1080p HD",
       "movieUrlTemplate": "https://nxsha.space/embed/movie/{tmdb}?lang=hi",
       "tvUrlTemplate": "https://nxsha.space/embed/tv/{tmdb}/{season}/{episode}?lang=hi",
-      "notes": "Hindi audio (lang=hi), Hindi #3, never top-2: 18+ ad and wrong-movie risk (title guard + ad cleanup apply).",
+      "notes": "Hindi audio (lang=hi). Demoted to hidden fallback pool 2026-12-28: repeated fake-captcha/18+ ads and wrong-movie risk on phone, despite Hindi dubbed coverage. Auto-fallback only.",
       "consecutiveInconclusive": 0
     },
     {

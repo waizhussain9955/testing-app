@@ -50,7 +50,7 @@ Visible best 5 (when available for the title):
 | Mode | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
 | English | VidLink HD | HD Multi (BingeAPI) | HD StreamFlix | HD Player (XXIKU) | HD VidSrc (vidsrc.sh, provisional) |
-| Hindi | HD Hindi (Play4u, availability-checked) | HDHub4u Hindi Watch (when a watch page resolves) | HD Hindi Multi (Nxsha, never top-2) | HD Hindi Dub (ScreenScape, IMDb id needed) | Multi Language (Viduki2) |
+| Hindi | HD Hindi (Play4u, availability-checked) | HDHub4u Hindi Watch (when a watch page resolves) | HD Hindi Dub (ScreenScape, IMDb id needed) | Multi Language (Viduki2) | MovieBox (guarded, when a stream resolves) |
 
 Hidden fallback pool, in order:
 
@@ -59,9 +59,10 @@ Hidden fallback pool, in order:
   (VidSrc.pm), VidFast HD (slow, proven), MovieBox (when a stream
   resolves), HD Smashy (slow), HD 2Embed, NetMirror, HDHub4u,
   Nxsha, ScreenScape, Viduki2, HD Hindi (Play4u) last.
-- Hindi: MovieBox (guarded), VidLink, BingeAPI, StreamFlix,
-  XXIKU, NetMirror, Smashy, VidFast last-ish, then the English
-  backups.
+- Hindi: VidLink, BingeAPI, StreamFlix, Nxsha (demoted
+  2026-12-28: repeated fake-captcha/18+ ads and wrong-movie
+  risk on phone; Hindi coverage kept as fallback only), XXIKU,
+  NetMirror, Smashy, VidFast last-ish, then the English backups.
 - VidSrc Buzz sits at English order 15 but is only ever added
   for the one Urdu title (TMDB 233732).
 

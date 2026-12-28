@@ -1658,7 +1658,24 @@ class _PlayerScreenState extends State<PlayerScreen>
               low.indexOf('use chrome') !== -1 ||
               low.indexOf('switch to chrome') !== -1 ||
               low.indexOf('playback not supported in this browser') !== -1;
+          // Provider-internal dead ends and ad gates that survive
+          // ad cleanup: only a failure if they persist across
+          // checks (~6s) with no playing video, so a provider
+          // still trying its own mirrors gets its chance first.
+          var deadEnd =
+              low.indexOf('playback unavailable') !== -1 ||
+              low.indexOf('unavailable on every server') !== -1 ||
+              low.indexOf('checking the security of connection') !== -1 ||
+              low.indexOf("i'm not a robot") !== -1 ||
+              (low.indexOf('confirm that you') !== -1 &&
+                  low.indexOf('over 18') !== -1);
+          if (deadEnd) {
+            window.__smDeadEndSeen = (window.__smDeadEndSeen || 0) + 1;
+          } else {
+            window.__smDeadEndSeen = 0;
+          }
           if (hasCaptcha || browserBlocked ||
+              window.__smDeadEndSeen >= 3 ||
               low.indexOf("we couldn't find this content") !== -1 ||
               low.indexOf('please check back another time') !== -1 ||
               low.indexOf('video not found') !== -1 ||

@@ -391,6 +391,20 @@ class AdBlockerService {
           'confirm your age to continue',
           'verify your age to continue',
           'spin to win',
+          // Fake captcha / security-check cards (Nxsha screenshots
+          // 2026-12-28): an ad overlay, not a real verification the
+          // user must complete to watch.
+          'checking the security of connection',
+          'needs to check the security',
+          "i'm not a robot",
+          'im not a robot',
+          'confirm that you are over 18',
+          "confirm that you're over 18",
+          'click "allow" to view',
+          'click allow to view the site',
+          'you are lucky today',
+          'spin and win',
+          'huge prize',
           'you won',
           'claim now',
           '18+ only',
@@ -471,7 +485,30 @@ class AdBlockerService {
                 if (ptxt.length > 420) break;
                 card = parent;
               }
-              if (card.parentElement) card.parentElement.removeChild(card);
+              var cardParent = card.parentElement;
+              if (cardParent) {
+                cardParent.removeChild(card);
+                // Dim backdrop that came with the card: a sibling
+                // layer covering the screen with no video, frame or
+                // controls of its own. Player wrappers hold at
+                // least one of those, so they never match.
+                var sibs = cardParent.children;
+                for (var sb = 0; sb < sibs.length; sb++) {
+                  var sib = sibs[sb];
+                  if (!sib.querySelector) continue;
+                  if (sib.querySelector(
+                      'video, iframe, button, select, input, textarea')) {
+                    continue;
+                  }
+                  if ((sib.textContent || '').trim().length > 30) continue;
+                  var sr = sib.getBoundingClientRect();
+                  if (sr.width >= (window.innerWidth || 0) * 0.85 &&
+                      sr.height >= (window.innerHeight || 0) * 0.85) {
+                    sib.style.pointerEvents = 'none';
+                    sib.style.display = 'none';
+                  }
+                }
+              }
             }
             var frames = document.querySelectorAll('iframe');
             for (var f = 0; f < frames.length; f++) {
@@ -501,7 +538,18 @@ class AdBlockerService {
                         Math.abs(rect.height - 600) <= 4) ||
                     (Math.abs(rect.width - 300) <= 4 &&
                         Math.abs(rect.height - 600) <= 4);
-                if ((tiny || bannerSize) && isUntrustedUrl(src)) bad = true;
+                // Modal ad frame: fixed/absolute, half the screen or
+                // wider, untrusted host. A real nested player sits
+                // in normal flow (static) or on a trusted host.
+                var fpos = '';
+                try {
+                  fpos = window.getComputedStyle(fr).position || '';
+                } catch(e) {}
+                var modalAd = (fpos === 'fixed' || fpos === 'absolute') &&
+                    rect.width >= (window.innerWidth || 0) * 0.5 &&
+                    rect.height >= 150;
+                if ((tiny || bannerSize || modalAd) &&
+                    isUntrustedUrl(src)) bad = true;
               }
               if (bad && fr.parentElement) {
                 fr.parentElement.removeChild(fr);
