@@ -168,6 +168,7 @@ class StreamResolverService {
       isTv: isTv,
       season: season,
       episode: episode,
+      isHindiAudio: isHindiAudio,
     );
 
     return (
@@ -211,6 +212,7 @@ class StreamResolverService {
     int season = 1,
     int episode = 1,
     bool probeEmbeds = true,
+    bool isHindiAudio = false,
   }) async {
     if (servers.isEmpty) return servers;
     await ServerFailureMemory.ensureLoaded()
@@ -270,19 +272,39 @@ class StreamResolverService {
         if (deadIds.isNotEmpty) {
           kept = kept.where((s) => !deadIds.contains(s.configId)).toList();
         }
-        // Confirmed-ok first (stable, config order inside each
-        // group). Non-probed servers are availability-gated
-        // providers / Play4u, already confirmed for this title.
+        // Confirmed-ok first, but ONLY inside the language band
+        // (Finding 36): in English mode the Hindi tail (orderEnglish
+        // >= 170, Play4u 200 last) must never jump to Server 1 just
+        // because English embeds were inconclusive; in Hindi mode
+        // Hindi-priority servers (orderHindi <= 110) must not be
+        // pushed behind English embeds. Non-probed servers are
+        // availability-gated providers / Play4u, already confirmed.
         final probedIds =
             embedServers.map((s) => s.configId).whereType<String>().toSet();
         bool isConfirmed(StreamServer s) =>
             s.configId == null ||
             !probedIds.contains(s.configId) ||
             confirmedIds.contains(s.configId);
-        kept = [
-          ...kept.where(isConfirmed),
-          ...kept.where((s) => !isConfirmed(s)),
+        int band(StreamServer s) {
+          final entry =
+              s.configId == null ? null : config.byId(s.configId!);
+          if (entry == null) return 0;
+          if (isHindiAudio) return entry.orderHindi <= 110 ? 0 : 1;
+          return entry.orderEnglish >= 170 ? 1 : 0;
+        }
+
+        final indexed = [
+          for (var i = 0; i < kept.length; i++) (i, kept[i]),
         ];
+        indexed.sort((a, b) {
+          final byBand = band(a.$2).compareTo(band(b.$2));
+          if (byBand != 0) return byBand;
+          final byConfirmed = (isConfirmed(a.$2) ? 0 : 1)
+              .compareTo(isConfirmed(b.$2) ? 0 : 1);
+          if (byConfirmed != 0) return byConfirmed;
+          return a.$1.compareTo(b.$1);
+        });
+        kept = [for (final e in indexed) e.$2];
       }
     }
 

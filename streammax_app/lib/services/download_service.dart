@@ -328,6 +328,11 @@ class DownloadService {
 
   final Map<String, _ActiveDownloadTask> _activeTasks = {};
 
+  /// Keys currently inside [_prepareDownload] (Finding 38): reserved
+  /// synchronously before any await so a double-tap / auto-resume
+  /// race can never start the same download twice.
+  final Set<String> _preparingKeys = {};
+
   /// Optional directory override for deterministic unit testing without path_provider platform channel.
   Directory? testDownloadDirectory;
 
@@ -1008,6 +1013,49 @@ class DownloadService {
     int? episode,
     String? episodeTitle,
   }) async {
+    final itemKey =
+        DownloadItem.keyFor(movie.id, season: season, episode: episode);
+    // Finding 38: synchronous reservation BEFORE any await. A second
+    // call for the same title/episode is blocked immediately, even
+    // while the first is still on the Wi-Fi check.
+    if (_preparingKeys.contains(itemKey) ||
+        _activeTasks.containsKey(itemKey)) {
+      return (
+        item: null,
+        blocked: const DownloadResult(
+          outcome: DownloadOutcome.alreadyInProgress,
+          message: 'Download is already in progress.',
+        ),
+      );
+    }
+    _preparingKeys.add(itemKey);
+    try {
+      return await _prepareDownloadInner(
+        movie,
+        downloadUrl: downloadUrl,
+        customTitle: customTitle,
+        customSize: customSize,
+        ignoreWifiCheck: ignoreWifiCheck,
+        season: season,
+        episode: episode,
+        episodeTitle: episodeTitle,
+      );
+    } finally {
+      _preparingKeys.remove(itemKey);
+    }
+  }
+
+  Future<({DownloadItem? item, DownloadResult? blocked})>
+      _prepareDownloadInner(
+    Movie movie, {
+    String? downloadUrl,
+    String? customTitle,
+    String? customSize,
+    bool ignoreWifiCheck = false,
+    int? season,
+    int? episode,
+    String? episodeTitle,
+  }) async {
     final isEpisode = season != null && episode != null;
     final itemKey =
         DownloadItem.keyFor(movie.id, season: season, episode: episode);
@@ -1081,6 +1129,11 @@ class DownloadService {
             sourceUrl: downloadUrl,
           );
 
+    // Finding 40: a fresh URL supplied on retry/resume replaces the
+    // saved (possibly expired) one instead of being ignored.
+    if (downloadUrl != null && downloadUrl.isNotEmpty) {
+      item.sourceUrl = downloadUrl;
+    }
     if (!items.contains(item)) {
       downloadsNotifier.value = [...items, item];
     } else {
@@ -1154,6 +1207,7 @@ class DownloadService {
     int? episode,
     String? episodeTitle,
     bool isHindiAudio = false,
+    bool freshRetryUsed = false,
   }) async {
     final prepared = await _prepareDownload(
       movie,
@@ -1332,7 +1386,8 @@ class DownloadService {
       }
 
       return _downloadDirectFile(
-          item, task, saveDir, cleanVideoSource, refererHeader);
+          item, task, saveDir, cleanVideoSource, refererHeader,
+          allowFreshRetry: !freshRetryUsed);
     } catch (e) {
       final aborted = await _abortIfRequested(item, task);
       if (aborted != null) return aborted;
@@ -1359,8 +1414,9 @@ class DownloadService {
     _ActiveDownloadTask task,
     Directory saveDir,
     String cleanUrl,
-    String? refererHeader,
-  ) async {
+    String? refererHeader, {
+    bool allowFreshRetry = true,
+  }) async {
     final itemKey = item.key;
     try {
       final uri = Uri.parse(cleanUrl);
@@ -1416,6 +1472,31 @@ class DownloadService {
       final contentType = response.headers['content-type'];
       if (!isValidMediaResponse(response.statusCode, contentType)) {
         client.close();
+        // Finding 40: saved signed link expired (403/404/410) —
+        // discard it and resolve a fresh source once instead of
+        // failing on the same dead link forever.
+        if (allowFreshRetry &&
+            (response.statusCode == 403 ||
+                response.statusCode == 404 ||
+                response.statusCode == 410) &&
+            !task.cancelRequested &&
+            !task.pauseRequested) {
+          if (identical(_activeTasks[itemKey], task)) {
+            _activeTasks.remove(itemKey);
+          }
+          item.sourceUrl = null;
+          item.status = DownloadStatus.paused;
+          item.speed = 'Link expired, finding fresh source...';
+          _notify();
+          await _saveToStorage();
+          return startDownload(
+            item.movie,
+            season: item.seasonNumber,
+            episode: item.episodeNumber,
+            episodeTitle: item.episodeTitle,
+            freshRetryUsed: true,
+          );
+        }
         _activeTasks.remove(itemKey);
         item.status = DownloadStatus.failed;
         item.isCompleted = false;
@@ -1523,6 +1604,12 @@ class DownloadService {
       var wifiCheckInFlight = false;
 
       final completer = Completer<DownloadResult>();
+      // Finding 39: file-write errors (storage full) must fail the
+      // download, never produce a Completed corrupt file.
+      Object? writeError;
+      sink.done.then((_) {}, onError: (Object e) {
+        writeError = e;
+      });
 
       task.subscription = response.stream.listen(
         (chunk) {
@@ -1569,7 +1656,7 @@ class DownloadService {
           }
         },
         onDone: () async {
-          await _closeTaskHandles(itemKey, task);
+          final closeError = await _closeTaskHandles(itemKey, task);
           if (task.cancelRequested) {
             await _safeDeleteFile(partFile);
             if (!completer.isCompleted) {
@@ -1595,17 +1682,33 @@ class DownloadService {
             return;
           }
 
-          // Integrity validation: verify non-empty and exact byte length if server provided Content-Length
-          final lengthOk = receivedBytes > 0 &&
-              (expectedTotalBytes <= 0 || receivedBytes == expectedTotalBytes);
+          // Integrity validation (Finding 39): compare the ACTUAL
+          // bytes on disk, not only the network counter, and treat
+          // any write/close error as failure. The .part is kept so
+          // the user can resume after freeing storage.
+          final actualBytes =
+              partFile.existsSync() ? partFile.lengthSync() : 0;
+          final lengthOk = writeError == null &&
+              closeError == null &&
+              actualBytes > 0 &&
+              actualBytes == receivedBytes &&
+              (expectedTotalBytes <= 0 ||
+                  actualBytes == expectedTotalBytes);
 
           if (!lengthOk || !partFile.existsSync()) {
-            await _safeDeleteFile(partFile);
+            if (writeError == null && closeError == null) {
+              await _safeDeleteFile(partFile);
+              await _safeDeleteFile(partMetaFile);
+            }
             item.status = DownloadStatus.failed;
             item.isCompleted = false;
             item.progress = 0.0;
-            item.speed = 'Corrupted / Incomplete';
-            item.errorMessage = 'File integrity check failed.';
+            item.speed = (writeError != null || closeError != null)
+                ? 'Low Storage'
+                : 'Corrupted / Incomplete';
+            item.errorMessage = (writeError != null || closeError != null)
+                ? 'Storage full or write failed. Free space and resume.'
+                : 'File integrity check failed.';
             _notify();
             await _saveToStorage();
             if (!completer.isCompleted) {
@@ -2421,13 +2524,23 @@ class DownloadService {
     );
   }
 
-  Future<void> _closeTaskHandles(String itemKey, _ActiveDownloadTask task) async {
+  /// Returns the flush/close error, if any (Finding 39: storage-full
+  /// write failures must not be swallowed). Callers that do not care
+  /// may ignore the result.
+  Future<Object?> _closeTaskHandles(
+      String itemKey, _ActiveDownloadTask task) async {
+    Object? error;
     try {
       await task.sink?.flush();
       await task.sink?.close();
-    } catch (_) {}
+    } catch (e) {
+      error = e;
+    }
     task.client?.close();
-    _activeTasks.remove(itemKey);
+    if (identical(_activeTasks[itemKey], task)) {
+      _activeTasks.remove(itemKey);
+    }
+    return error;
   }
 
   static Future<void> _safeDeleteFile(File f) async {
@@ -2506,7 +2619,16 @@ class DownloadService {
     final epTitle = item.episodeTitle;
     final freshUrl =
         (src != null && src.contains('hakunaymatata.com')) ? null : src;
-    await removeDownload(movieId, season: epSeason, episode: epNumber);
+    // Finding 40: retry must NOT delete the .part — reset the record
+    // to paused and resume from the downloaded bytes. Deletion is
+    // only for Cancel/Remove.
+    if (!item.isActive) {
+      item.status = DownloadStatus.paused;
+      item.errorMessage = null;
+      item.speed = 'Paused';
+      _notify();
+      await _saveToStorage();
+    }
     return startDownload(
       movie,
       downloadUrl: freshUrl,

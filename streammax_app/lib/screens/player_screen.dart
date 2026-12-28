@@ -659,6 +659,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         season: _progressSeason ?? widget.seasonNumber ?? 1,
         episode: _progressEpisode ?? widget.episodeNumber ?? 1,
         probeEmbeds: false,
+        isHindiAudio: _isHindiAudio,
       );
       final filtered = await StreamResolverService.filterServersForTitle(
         movie: widget.movie,
@@ -666,6 +667,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         isTv: widget.movie.mediaType == 'tv',
         season: _progressSeason ?? widget.seasonNumber ?? 1,
         episode: _progressEpisode ?? widget.episodeNumber ?? 1,
+        isHindiAudio: _isHindiAudio,
       ).timeout(const Duration(seconds: 4),
           onTimeout: () => memoryFiltered);
       if (!mounted) return;

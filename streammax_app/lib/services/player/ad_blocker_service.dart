@@ -1,3 +1,5 @@
+import '../server_config_service.dart';
+
 /// Strict WebView navigation & ad-blocking guard for [PlayerScreen].
 ///
 /// Validates URLs via [Uri.tryParse] and enforces exact domain/subdomain
@@ -11,8 +13,12 @@ class AdBlockerService {
     'vidsrc.sh',
     'videasy.org',
     'vidsrc.buzz',
-    // 2026-12-28 scorecard additions (vidzee/vidsrc.cc/
-    // multiembed disabled, their hosts removed).
+    // Disabled-but-known hosts stay trusted (Finding 37) so a
+    // servers.json re-enable works without an app update.
+    'vidzee.wtf',
+    'vidsrc.cc',
+    'multiembed.mov',
+    // 2026-12-28 scorecard additions.
     'bingeapi.st',
     'streamflix.one',
     'xxiku.com',
@@ -183,6 +189,22 @@ class AdBlockerService {
   ];
 
   /// Returns true when [rawUrl] matches a known malicious scheme, ad network keyword,
+  /// Static list plus hosts derived from the current remote
+  /// servers.json (Finding 37): a server enabled or rotated by
+  /// config alone must be trusted immediately, no APK needed.
+  static Set<String> get effectiveTrustedDomains {
+    final domains = {...trustedDomains};
+    for (final entry in ServerConfigService.current.servers) {
+      if (!entry.isVisible) continue;
+      for (final template in [entry.movieUrlTemplate, entry.tvUrlTemplate]) {
+        if (template == null || template.isEmpty) continue;
+        final host = Uri.tryParse(template)?.host.toLowerCase();
+        if (host != null && host.isNotEmpty) domains.add(host);
+      }
+    }
+    return domains;
+  }
+
   /// or executable `.apk` drop and must never load even inside an iframe.
   static bool isExplicitlyBlockedUrl(String rawUrl) {
     final trimmed = rawUrl.trim();
@@ -257,7 +279,7 @@ class AdBlockerService {
       return true;
     }
 
-    for (final domain in trustedDomains) {
+    for (final domain in effectiveTrustedDomains) {
       if (host == domain || host.endsWith('.$domain')) {
         return true;
       }
@@ -319,7 +341,7 @@ class AdBlockerService {
         lockFn('confirm', function() { return false; });
         lockFn('prompt', function() { return null; });
 
-        var smTrusted = ${trustedDomains.map((d) => "'$d'").toList()};
+        var smTrusted = ${effectiveTrustedDomains.map((d) => "'$d'").toList()};
         var isUntrustedUrl = function(raw) {
           try {
             var parsed = new URL(raw, window.location.href);
