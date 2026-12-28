@@ -10,6 +10,21 @@ class AdBlockerService {
     'vidlink.pro',
     'vidfast.vc',
     'nxsha.space',
+    // 2026-12-29 Server Test round: these played on Abdul's phone
+    // but carried ads. Their own hosts must be trusted or the JS
+    // guard blocks their player links and can remove their own
+    // player frame as an untrusted modal; the ads they inject
+    // come from other hosts and stay blocked below.
+    'nxsha.app',
+    'vidqueen.st',
+    'vidgold.net',
+    'catflix.mov',
+    'hexa.su',
+    'cinemaos.tech',
+    'vidmeth.pro',
+    // Cloudflare Turnstile (VidQueen/VidGold load it): a captcha
+    // frame the player waits on, never an ad to remove.
+    'challenges.cloudflare.com',
     'vidsrc.sh',
     'videasy.org',
     'vidsrc.buzz',
@@ -157,6 +172,57 @@ class AdBlockerService {
     'tsyndicate',
     'adexchangeclear',
     'vignette',
+    // More pop/push/native networks used by embed mirrors
+    // (2026-12-29 nine-server ad round).
+    'juicyads',
+    'trafficstars',
+    'clickaine',
+    'clickadilla',
+    'rollerads',
+    'pushhouse',
+    'popmyads',
+    'adpop',
+    'bidvertiser',
+    'infolinks',
+    'yllix',
+    'adnxs',
+    'criteo',
+    'pubmatic',
+    'openx',
+    'smartadserver',
+    'adsrvr',
+    'rubiconproject',
+    'casalemedia',
+    'sovrn',
+    'triplelift',
+    'zemanta',
+    'contentad',
+    'dable',
+    'plista',
+    'adform',
+    'amazon-adsystem',
+    'adroll',
+    'nap5k',
+    'onclkds',
+    'propu',
+    // Betting / casino / adult click-through hosts.
+    '22bet',
+    '4rabet',
+    'betwinner',
+    'megapari',
+    'betway',
+    'dafabet',
+    'fun88',
+    'roobet',
+    'stake.',
+    'chaturbate',
+    'livejasmin',
+    'bongacams',
+    'camsoda',
+    'myfreecams',
+    'streamate',
+    'adultfriendfinder',
+    'onlyfans',
   ];
 
   /// Exact redirector / link-shortener hosts that only ever appear in
@@ -246,6 +312,22 @@ class AdBlockerService {
     // or stream CDN path never contains these markers.
     if (path.contains('popunder') || path.endsWith('/pop.js')) {
       return true;
+    }
+    // Popunder / onclick / video-ad loader paths on rotating
+    // hosts. A real player or stream path never carries these.
+    for (final marker in const [
+      '/onclick',
+      '/popads',
+      '/adsterra',
+      '/monetag',
+      '/propellerads',
+      '/vast',
+      '/vpaid',
+      '/inpagepush',
+      '/social-bar',
+      '/socialbar',
+    ]) {
+      if (path.contains(marker)) return true;
     }
     return false;
   }
@@ -430,7 +512,36 @@ class AdBlockerService {
           'you won',
           'claim now',
           '18+ only',
-          'adults only'
+          'adults only',
+          // Fake player / download / install cards and social-bar
+          // copy seen across embed mirrors (2026-12-29 round).
+          'your video is ready',
+          'video is ready to play',
+          'continue to video',
+          'watch in hd',
+          'download now',
+          'install now',
+          'download apk',
+          'update your player',
+          'your player is out of date',
+          'flash player is out of date',
+          'virus detected',
+          'your phone is infected',
+          'your device is infected',
+          'clean now',
+          'free spins',
+          'welcome bonus',
+          'bet now',
+          'hot singles',
+          'meet singles',
+          'skip ad',
+          'ad will end in',
+          'your ad will end',
+          'close ad',
+          'get the app',
+          'install the app',
+          'advertisement',
+          'sponsored'
         ];
         var adHostMarks = [
           'adsterra', 'ad-maven', 'admaven', 'unlockr', 'doubleclick',
@@ -440,12 +551,25 @@ class AdBlockerService {
           'taboola', 'outbrain', 'revcontent', 'galaksion', 'pushnami',
           'notix', 'highperformanceformat', 'effectivegatecpm',
           'profitableratecpm', 'onclickads', 'bit.ly', 'cutt.ly',
-          'ouo.io', 'linkvertise', 'lootlinks'
+          'ouo.io', 'linkvertise', 'lootlinks', 'juicyads',
+          'trafficstars', 'clickaine', 'clickadilla', 'rollerads',
+          'pushhouse', 'popmyads', 'bidvertiser', 'infolinks',
+          'adnxs', 'criteo', 'pubmatic', 'openx', 'smartadserver',
+          'adsrvr', 'rubiconproject', 'sovrn', 'zemanta',
+          'contentad', 'adform', 'amazon-adsystem', 'nap5k',
+          'onclkds', '22bet', '4rabet', 'betwinner', 'megapari',
+          'chaturbate', 'livejasmin', 'bongacams', 'camsoda'
         ];
         var adMarkerRe =
-          /(^|[-_ ])(ad|ads|advert|advertisement|banner|popunder|popup|push-notification)([-_ ]|\$)/i;
+          /(^|[-_ ])(ad|ads|advert|advertisement|banner|popunder|popup|push-notification|interstitial|preroll|pre-roll|midroll|vast|vpaid|social-bar|socialbar|inpage|promo|sponsored)([-_ ]|\$)/i;
         var hasAdMarker = function(el) {
           try {
+            if (el.hasAttribute &&
+                (el.hasAttribute('data-ad') ||
+                 el.hasAttribute('data-ad-slot') ||
+                 el.hasAttribute('data-ad-client') ||
+                 el.hasAttribute('data-google-query-id') ||
+                 el.hasAttribute('data-ad-format'))) return true;
             return adMarkerRe.test(el.id || '') ||
                 adMarkerRe.test(
                     (typeof el.className === 'string') ? el.className : '');
@@ -456,6 +580,107 @@ class AdBlockerService {
         var holdsPlayer = function(el) {
           return !!(el.querySelector &&
               el.querySelector('video, button, select, input, textarea'));
+        };
+        var computedPosZ = function(el) {
+          var out = { pos: '', z: 0, opacity: 1, bg: '' };
+          try {
+            var cs = window.getComputedStyle(el);
+            out.pos = cs.position || '';
+            out.z = parseInt(cs.zIndex || '0', 10) || 0;
+            out.opacity = parseFloat(cs.opacity || '1');
+            if (isNaN(out.opacity)) out.opacity = 1;
+            out.bg = cs.backgroundColor || '';
+          } catch(e) {}
+          return out;
+        };
+        var isTransparentBg = function(bg) {
+          return !bg || bg === 'transparent' ||
+              bg === 'rgba(0, 0, 0, 0)' || bg === 'rgba(0,0,0,0)';
+        };
+        // Pure first-click catcher: a fixed/absolute layer over the
+        // whole screen with no video, frame, controls, icon or
+        // real text of its own. Stylesheet-positioned layers count
+        // too (computed style), not only inline-styled ones; a
+        // legitimate tap-to-play layer sits inside the player
+        // container at a modest z-index, so a high z, an ad marker,
+        // an untrusted link or a transparent body-level layer is
+        // required before anything is hidden.
+        var isPureClickCatcher = function(el) {
+          try {
+            if (!el || !el.querySelector || el === document.body) {
+              return false;
+            }
+            if (el.querySelector(
+                'video, iframe, button, select, input, textarea, svg, img')) {
+              return false;
+            }
+            if ((el.textContent || '').trim().length > 40) return false;
+            var vw = window.innerWidth || 0;
+            var vh = window.innerHeight || 0;
+            if (!vw || !vh) return false;
+            var r = el.getBoundingClientRect();
+            if (r.width < vw * 0.85 || r.height < vh * 0.85) {
+              return false;
+            }
+            var pz = computedPosZ(el);
+            if (pz.pos !== 'fixed' && pz.pos !== 'absolute') {
+              return false;
+            }
+            var anchorBad = el.tagName === 'A' &&
+                isUntrustedUrl(el.getAttribute('href') || '');
+            var bodyLevel = el.parentElement === document.body;
+            return pz.z >= 1000 || hasAdMarker(el) || anchorBad ||
+                (bodyLevel && (pz.opacity < 0.1 ||
+                    isTransparentBg(pz.bg)));
+          } catch(e) { return false; }
+        };
+        // Fake play / fake continue overlay: fixed, very high z,
+        // most of the screen, at most one button, short play-style
+        // text, and an ad signal beyond the word play itself (ad
+        // marker, untrusted link, or download/continue wording).
+        // A real big-play overlay has no such signal and a real
+        // control bar has several buttons and a time readout, so
+        // both stay untouched. The video/frame itself is never
+        // inside a match.
+        var fakePlayRe =
+          /play|watch|continue|start|download/i;
+        var fakePlayAdRe =
+          /download|continue to|watch in hd|video is ready|install/i;
+        var isFakePlayOverlay = function(el) {
+          try {
+            if (!el || !el.querySelector || el === document.body) {
+              return false;
+            }
+            if (el.querySelector(
+                'video, iframe, select, input, textarea')) {
+              return false;
+            }
+            var buttons = el.querySelectorAll('button');
+            if (buttons.length > 1) return false;
+            var txt = (el.textContent || '').trim();
+            if (txt.length > 80) return false;
+            if (/\\d+:\\d+/.test(txt)) return false;
+            var vw = window.innerWidth || 0;
+            var vh = window.innerHeight || 0;
+            if (!vw || !vh) return false;
+            var r = el.getBoundingClientRect();
+            if (r.width < vw * 0.5 || r.height < vh * 0.4) {
+              return false;
+            }
+            var pz = computedPosZ(el);
+            if (pz.pos !== 'fixed' || pz.z < 9999) return false;
+            var anchorBad = el.tagName === 'A' &&
+                isUntrustedUrl(el.getAttribute('href') || '');
+            var innerLink = el.querySelector('a[href]');
+            var innerBad = !!(innerLink &&
+                isUntrustedUrl(innerLink.getAttribute('href') || ''));
+            var adSignal = hasAdMarker(el) || anchorBad || innerBad ||
+                fakePlayAdRe.test(txt);
+            if (!adSignal) return false;
+            return fakePlayRe.test(txt) ||
+                !!(el.querySelector('img, svg') &&
+                    (anchorBad || innerBad || hasAdMarker(el)));
+          } catch(e) { return false; }
         };
         var normalizeViewport = function() {
           try {
@@ -478,8 +703,57 @@ class AdBlockerService {
             // desktop/zoomed viewport made the picture shake and
             // zoom on rotation.
             normalizeViewport();
+            // One-time cosmetic sheet for known ad-network slots
+            // and click-through anchors. Specific network names
+            // only; no broad [class*=ad] rule that could hide a
+            // player control.
+            if (!window.__smAdCss && document.head) {
+              window.__smAdCss = true;
+              var smStyle = document.createElement('style');
+              smStyle.textContent =
+                'ins.adsbygoogle, .adsbygoogle,' +
+                'div[id^="google_ads"], iframe[id^="google_ads"],' +
+                '[id*="taboola"], [class*="taboola"],' +
+                '[id*="outbrain"], [class*="outbrain"],' +
+                '[id*="mgid"], [class*="mgid"],' +
+                '[id*="adskeeper"], [class*="adskeeper"],' +
+                'a[href*="adsterra"], a[href*="monetag"],' +
+                'a[href*="popads"], a[href*="hilltopads"],' +
+                'a[href*="clickadu"], a[href*="exoclick"],' +
+                'a[href*="juicyads"], a[href*="trafficjunky"],' +
+                'a[href*="trafficstars"], a[href*="propellerads"],' +
+                'a[href*="onclickads"], a[href*="effectivegatecpm"],' +
+                'a[href*="highperformanceformat"],' +
+                'a[href*="profitableratecpm"],' +
+                'a[href*="revenuecpmgate"], a[href*="smartlink"],' +
+                'a[href*="linkvertise"], a[href*="lootlinks"]' +
+                '{display:none !important;}';
+              document.head.appendChild(smStyle);
+            }
+            // Meta-refresh redirect to an untrusted host and a
+            // base target that forces every link into a new window
+            // are ad exits, not player behaviour.
+            var metas = document.querySelectorAll(
+                'meta[http-equiv="refresh" i]');
+            for (var mi = 0; mi < metas.length; mi++) {
+              var mcontent =
+                  metas[mi].getAttribute('content') || '';
+              var murl = mcontent.split(';').slice(1).join(';')
+                  .replace(/^\\s*url\\s*=\\s*/i, '')
+                  .replace(/^['"]|['"]\\s*\$/g, '');
+              if (murl && isUntrustedUrl(murl)) {
+                metas[mi].parentElement &&
+                    metas[mi].parentElement.removeChild(metas[mi]);
+              }
+            }
+            var bases = document.querySelectorAll('base[target]');
+            for (var bi = 0; bi < bases.length; bi++) {
+              bases[bi].removeAttribute('target');
+            }
             var genericPhrases = [
-              'you won', 'claim now', '18+ only', 'adults only'
+              'you won', 'claim now', '18+ only', 'adults only',
+              'advertisement', 'sponsored', 'get the app',
+              'install the app', 'download now', 'watch in hd'
             ];
             var nodes = document.querySelectorAll('div, section, aside');
             for (var i = 0; i < nodes.length; i++) {
@@ -623,6 +897,20 @@ class AdBlockerService {
                         Math.abs(rect.height - 90) <= 4) ||
                     (Math.abs(rect.width - 320) <= 4 &&
                         Math.abs(rect.height - 50) <= 4) ||
+                    (Math.abs(rect.width - 320) <= 4 &&
+                        Math.abs(rect.height - 100) <= 4) ||
+                    (Math.abs(rect.width - 300) <= 4 &&
+                        Math.abs(rect.height - 100) <= 4) ||
+                    (Math.abs(rect.width - 300) <= 4 &&
+                        Math.abs(rect.height - 50) <= 4) ||
+                    (Math.abs(rect.width - 336) <= 4 &&
+                        Math.abs(rect.height - 280) <= 4) ||
+                    (Math.abs(rect.width - 250) <= 4 &&
+                        Math.abs(rect.height - 250) <= 4) ||
+                    (Math.abs(rect.width - 970) <= 4 &&
+                        Math.abs(rect.height - 90) <= 4) ||
+                    (Math.abs(rect.width - 970) <= 4 &&
+                        Math.abs(rect.height - 250) <= 4) ||
                     (Math.abs(rect.width - 468) <= 4 &&
                         Math.abs(rect.height - 60) <= 4) ||
                     (Math.abs(rect.width - 160) <= 4 &&
@@ -639,14 +927,47 @@ class AdBlockerService {
                 // Modal shape alone is not proof of an ad (that is
                 // exactly how inset:0 players look): require an
                 // ad marker on the frame as a second signal.
+                var fz = 0;
+                try {
+                  fz = parseInt(
+                      window.getComputedStyle(fr).zIndex || '0', 10) || 0;
+                } catch(e) {}
                 var modalAd = (fpos === 'fixed' || fpos === 'absolute') &&
                     rect.width >= (window.innerWidth || 0) * 0.5 &&
-                    rect.height >= 150 && hasAdMarker(fr);
+                    rect.height >= 150 &&
+                    (hasAdMarker(fr) || fz >= 9999);
+                // Sticky banner/social bar frame glued to the top
+                // or bottom edge. A player frame is tall, so a
+                // short wide untrusted frame at an edge is a bar.
+                var stickyFrame =
+                    rect.width >= (window.innerWidth || 0) * 0.7 &&
+                    rect.height >= 30 && rect.height <= 160 &&
+                    (rect.top <= 5 ||
+                        rect.bottom >= (window.innerHeight || 0) - 5) &&
+                    (fpos === 'fixed' || fpos === 'absolute' ||
+                        hasAdMarker(fr));
                 var isPlayerFrame = fr === biggestFrame ||
                     frames.length === 1;
                 if ((bannerSize ||
-                        (!isPlayerFrame && (tiny || modalAd))) &&
+                        (!isPlayerFrame &&
+                            (tiny || modalAd || stickyFrame))) &&
                     isUntrustedUrl(src)) bad = true;
+              }
+              if (!bad && !src) {
+                // srcdoc / about:blank modal frame: no host to
+                // trust, so shape plus an ad signal decides. The
+                // biggest/sole frame (the player) is exempt.
+                var srect = fr.getBoundingClientRect();
+                var spz = computedPosZ(fr);
+                var sIsPlayer = fr === biggestFrame ||
+                    frames.length === 1;
+                if (!sIsPlayer &&
+                    (spz.pos === 'fixed' || spz.pos === 'absolute') &&
+                    srect.width >= (window.innerWidth || 0) * 0.5 &&
+                    srect.height >= 150 &&
+                    (hasAdMarker(fr) || spz.z >= 9999)) {
+                  bad = true;
+                }
               }
               if (bad && fr.parentElement) {
                 fr.parentElement.removeChild(fr);
@@ -711,11 +1032,15 @@ class AdBlockerService {
               gel.style.pointerEvents = 'none';
               gel.style.display = 'none';
             }
-            // First-click click-catcher overlays and sticky banners.
-            // Only inline-positioned or ad-marked candidates are even
-            // measured, and anything holding the video, a nested
-            // player iframe or real controls (play, quality, subtitle
-            // buttons) is left exactly as it is.
+            // First-click click-catcher overlays, fake play layers
+            // and sticky banners/social bars. Inline-positioned,
+            // ad-marked, untrusted-link and body-level candidates
+            // are measured (body-level catches stylesheet-positioned
+            // layers ad scripts append last). Anything holding the
+            // video, a nested player iframe or real controls (play,
+            // quality, subtitle buttons) is left exactly as it is,
+            // except the fake-play shape, which allows one button
+            // and demands an ad signal of its own.
             var vw = window.innerWidth || 0;
             var vh = window.innerHeight || 0;
             if (vw > 0 && vh > 0) {
@@ -731,30 +1056,46 @@ class AdBlockerService {
                 var marked = hasAdMarker(cand);
                 var anchorBad = cand.tagName === 'A' &&
                     isUntrustedUrl(cand.getAttribute('href') || '');
-                if (!inlinePos && !marked && !anchorBad) continue;
-                if (cand.querySelector &&
-                    cand.querySelector(
-                        'video, iframe, button, select, input, textarea, svg')) {
+                var bodyLevel = cand.parentElement === document.body;
+                if (!inlinePos && !marked && !anchorBad && !bodyLevel) {
                   continue;
                 }
+                if (cand.querySelector &&
+                    cand.querySelector(
+                        'video, iframe, select, input, textarea')) {
+                  continue;
+                }
+                var candButtons = cand.querySelectorAll
+                    ? cand.querySelectorAll('button').length : 0;
                 var r = cand.getBoundingClientRect();
                 if (r.width <= 0 || r.height <= 0) continue;
-                var z = parseInt(
-                    (cand.style && cand.style.zIndex) || '0', 10) || 0;
+                var cpz = computedPosZ(cand);
+                var z = cpz.z;
                 var coversScreen =
                     r.width >= vw * 0.85 && r.height >= vh * 0.85;
                 var stickyBar = r.width >= vw * 0.7 &&
                     r.height >= 30 && r.height <= 280 &&
-                    (r.top <= 5 || r.bottom >= vh - 5);
+                    (r.top <= 5 || r.bottom >= vh - 5) &&
+                    (cpz.pos === 'fixed' || cpz.pos === 'absolute' ||
+                        marked || anchorBad);
                 var txtLen = (cand.textContent || '').length;
-                if (coversScreen && txtLen <= 120 &&
-                    (z >= 10000 || marked || anchorBad)) {
-                  // Invisible popunder layer over the player: the tap
-                  // must reach the video, not the ad.
+                if (isPureClickCatcher(cand) ||
+                    isFakePlayOverlay(cand)) {
+                  // Invisible popunder layer or fake play overlay
+                  // over the player: the tap must reach the video,
+                  // not the ad.
                   cand.setAttribute('data-sm-blocked', '1');
                   cand.style.pointerEvents = 'none';
                   cand.style.display = 'none';
-                } else if (r.width >= 70 && r.width <= 300 &&
+                } else if (candButtons === 0 && coversScreen &&
+                    txtLen <= 120 &&
+                    !(cand.querySelector &&
+                        cand.querySelector('svg')) &&
+                    (z >= 10000 || marked || anchorBad)) {
+                  cand.setAttribute('data-sm-blocked', '1');
+                  cand.style.pointerEvents = 'none';
+                  cand.style.display = 'none';
+                } else if (candButtons === 0 && r.width >= 70 && r.width <= 300 &&
                     r.height >= 70 && r.height <= 300 &&
                     Math.abs(r.width - r.height) <= r.width * 0.35 &&
                     r.bottom >= vh - 40 &&
@@ -771,13 +1112,30 @@ class AdBlockerService {
                   cand.setAttribute('data-sm-blocked', '1');
                   cand.style.pointerEvents = 'none';
                   cand.style.display = 'none';
-                } else if (stickyBar && (marked || anchorBad ||
+                } else if (candButtons === 0 && stickyBar &&
+                    (marked || anchorBad ||
                     (cand.querySelector &&
                      cand.querySelector('a[href]') &&
                      isUntrustedUrl(
                          cand.querySelector('a[href]')
                              .getAttribute('href') || '')))) {
+                  // Sticky banner / social bar at an edge. Real
+                  // player control bars hold buttons (excluded
+                  // above); this shape needs an ad marker or an
+                  // untrusted link of its own.
                   cand.setAttribute('data-sm-blocked', '1');
+                  cand.style.pointerEvents = 'none';
+                  cand.style.display = 'none';
+                } else if (candButtons === 0 && anchorBad &&
+                    cand.querySelector &&
+                    cand.querySelector('img') &&
+                    r.width >= vw * 0.5 && r.height >= 60 &&
+                    r.height <= 400) {
+                  // Wide image ad card linking off-site (native
+                  // banner shape). Trusted server links and small
+                  // footer links stay.
+                  cand.setAttribute('data-sm-blocked', '1');
+                  cand.style.pointerEvents = 'none';
                   cand.style.display = 'none';
                 }
               }
@@ -827,7 +1185,39 @@ class AdBlockerService {
 
         if (!window.__smAdClickGuard) {
           window.__smAdClickGuard = true;
+          // A catcher injected (or style-flipped visible) between
+          // cleanup scans must not take the tap: absorb the press
+          // in capture phase, hide the layer, and let the next tap
+          // reach the player. Pointer/touch are covered because
+          // popunder layers often fire on press, not on click.
+          // Only the pure-catcher / fake-play shapes absorb; real
+          // controls, links and the video are never touched here.
+          var absorbOverlayPress = function(e) {
+            try {
+              var node = e.target;
+              for (var depth = 0; node && depth < 6; depth++) {
+                if (node === document.body ||
+                    node === document.documentElement) break;
+                if (isPureClickCatcher(node) ||
+                    isFakePlayOverlay(node)) {
+                  node.setAttribute('data-sm-blocked', '1');
+                  node.style.pointerEvents = 'none';
+                  node.style.display = 'none';
+                  e.preventDefault();
+                  e.stopPropagation();
+                  return true;
+                }
+                node = node.parentElement;
+              }
+            } catch(err) {}
+            return false;
+          };
+          document.addEventListener('pointerdown',
+              absorbOverlayPress, true);
+          document.addEventListener('touchstart',
+              absorbOverlayPress, true);
           document.addEventListener('click', function(e) {
+            if (absorbOverlayPress(e)) return false;
             var target = e.target;
             while (target && target.tagName !== 'A' &&
                    target.tagName !== 'AREA') {
