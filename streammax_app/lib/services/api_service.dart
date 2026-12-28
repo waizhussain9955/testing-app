@@ -11,6 +11,12 @@ class ApiService {
   static const String tmdbApiKey = '15d2ea6d0dc1d476efbca3eba2b9bbfb';
 
   static const String _kHomeFeedCacheKey = 'streammax_home_feed_cache_v2';
+  static const String _kHomeFeedCacheAtKey = 'streammax_home_feed_cache_at';
+
+  /// Where the last [getHomeFeed] result came from: 'fresh', 'cache'
+  /// or 'sample'. Home uses this for its offline/saved banner instead
+  /// of presenting cached/sample data as the live catalogue.
+  static String lastFeedSource = 'fresh';
 
   // In-memory query cache for instant search responses
   static final Map<String, List<Movie>> _searchCache = {};
@@ -19,6 +25,12 @@ class ApiService {
   static Future<Map<String, List<Movie>>?> getCachedHomeFeed() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final cachedAt = prefs.getInt(_kHomeFeedCacheAtKey);
+      if (cachedAt != null &&
+          DateTime.now().millisecondsSinceEpoch - cachedAt >
+              const Duration(hours: 24).inMilliseconds) {
+        return null;
+      }
       final raw = prefs.getString(_kHomeFeedCacheKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = json.decode(raw) as Map<String, dynamic>;
@@ -41,14 +53,28 @@ class ApiService {
   }
 
   /// Saves fresh feed to disk for offline browsing
-  static Future<void> _saveHomeFeedToCache(Map<String, List<Movie>> feed) async {
+  /// Saves only [freshKeys] categories, merging into the existing
+  /// cache: a category filled from cache must not be re-saved as if
+  /// fresh (that kept dead categories alive forever).
+  static Future<void> _saveHomeFeedToCache(
+      Map<String, List<Movie>> feed, Set<String> freshKeys) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final Map<String, dynamic> serializable = {};
-      feed.forEach((key, list) {
-        serializable[key] = list.map((m) => m.toJson()).toList();
-      });
+      final existingRaw = prefs.getString(_kHomeFeedCacheKey);
+      if (existingRaw != null && existingRaw.isNotEmpty) {
+        final decoded = json.decode(existingRaw);
+        if (decoded is Map<String, dynamic>) serializable.addAll(decoded);
+      }
+      for (final key in freshKeys) {
+        final list = feed[key];
+        if (list != null && list.isNotEmpty) {
+          serializable[key] = list.map((m) => m.toJson()).toList();
+        }
+      }
       await prefs.setString(_kHomeFeedCacheKey, json.encode(serializable));
+      await prefs.setInt(
+          _kHomeFeedCacheAtKey, DateTime.now().millisecondsSinceEpoch);
     } catch (e) {
       debugPrint('[ApiService] Cache save error: $e');
     }
@@ -109,7 +135,11 @@ class ApiService {
   static Future<Map<String, List<Movie>>> getHomeFeed({bool isOfflineOnly = false}) async {
     if (isOfflineOnly) {
       final cached = await getCachedHomeFeed();
-      if (cached != null) return cached;
+      if (cached != null) {
+        lastFeedSource = 'cache';
+        return cached;
+      }
+      lastFeedSource = 'sample';
       return _buildSampleFeed();
     }
 
@@ -202,7 +232,21 @@ class ApiService {
           'pakistani_dramas': pickOrCache(pakistaniDramas, 'pakistani_dramas'),
         };
 
-        _saveHomeFeedToCache(feed);
+        lastFeedSource = 'fresh';
+        final freshKeys = <String>{
+          if (latestMovies.isNotEmpty) 'latest',
+          if (latestMovies.isNotEmpty || movies.isNotEmpty) 'hero',
+          if (movies.isNotEmpty) 'trending',
+          if (tvShows.isNotEmpty) 'series',
+          if (bollywood.isNotEmpty) 'bollywood',
+          if (topRated.isNotEmpty) 'topRated',
+          if (actionMovies.isNotEmpty) 'action',
+          if (hollywood.isNotEmpty) 'hollywood',
+          if (hindiDubbed.isNotEmpty) 'hindiDubbed',
+          if (anime.isNotEmpty) 'anime',
+          if (pakistaniDramas.isNotEmpty) 'pakistani_dramas',
+        };
+        _saveHomeFeedToCache(feed, freshKeys);
         return feed;
       }
     } catch (e) {
@@ -210,9 +254,11 @@ class ApiService {
     }
 
     if (cachedFeed != null) {
+      lastFeedSource = 'cache';
       return cachedFeed;
     }
 
+    lastFeedSource = 'sample';
     return _buildSampleFeed();
   }
 

@@ -81,6 +81,28 @@ class UpdateService {
 
     if (info != null && info.versionCode > currentVersionCode) {
       _showUpdateDialog(context, info);
+    } else if (info == null && !silent) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Row(
+            children: [
+              Icon(Icons.wifi_off_rounded, color: Colors.amber, size: 20),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Update check failed. Internet check karke dobara try karein.',
+                  style: TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: const Color(0xFF1B2230),
+          behavior: SnackBarBehavior.floating,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      );
     } else if (!silent) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

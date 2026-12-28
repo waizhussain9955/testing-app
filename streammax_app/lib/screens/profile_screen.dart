@@ -39,7 +39,7 @@ class ProfileTab extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Native Google Cast SDK media routing is not bundled in this APK. You can stream smoothly on your Smart TV using Android Wireless Display / Screen Cast.',
+                'Google Cast is available inside the player (cast icon) for direct streams. For embed servers, use Android Wireless Display / Screen Cast below.',
                 style: TextStyle(color: Color(0xFFB0B7C3), fontSize: 13, height: 1.45),
               ),
               const SizedBox(height: 18),
@@ -470,7 +470,7 @@ class ProfileTab extends StatelessWidget {
           _buildSettingTile(
             Icons.cast_rounded,
             'Cast to Smart TV',
-            'Open Wireless Display / Android Screen Cast',
+            'Player mein cast icon, ya Wireless Display',
             onTap: () => _openCastSheet(context),
           ),
           ValueListenableBuilder<String>(

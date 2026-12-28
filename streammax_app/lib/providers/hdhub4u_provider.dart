@@ -74,7 +74,7 @@ class HdHub4uProvider implements ContentProvider {
   /// One in-flight fetch is shared by concurrent searches.
   static List<String>? _cachedPostUrls;
   static DateTime? _cacheFetchedAt;
-  static Future<List<String>>? _inFlightFetch;
+  static Future<({List<String> urls, bool complete})>? _inFlightFetch;
   static const _cacheTtl = Duration(minutes: 60);
 
   /// Warms the sitemap cache in the background (fire-and-forget). Call it
@@ -93,11 +93,12 @@ class HdHub4uProvider implements ContentProvider {
     }
     _inFlightFetch ??= _fetchPostUrls();
     try {
-      final urls = await _inFlightFetch!;
-      // Only cache a healthy sitemap. Caching an empty/partial result
-      // (audit finding 32) hid every title for the whole 60-minute TTL
-      // after one bad network moment; a small result retries next time.
-      if (urls.length >= 1000) {
+      final fetched = await _inFlightFetch!;
+      final urls = fetched.urls;
+      // Only cache a complete, healthy sitemap. Caching an
+      // empty/partial result (audit finding 32) hid titles for the
+      // whole 60-minute TTL after one bad network moment.
+      if (fetched.complete && urls.length >= 1000) {
         _cachedPostUrls = urls;
         _cacheFetchedAt = DateTime.now();
       }
@@ -109,7 +110,7 @@ class HdHub4uProvider implements ContentProvider {
 
   /// Reads the sitemap list from the index (do NOT hardcode 1/2/3),
   /// downloads every post sitemap in parallel and returns all `loc` URLs.
-  static Future<List<String>> _fetchPostUrls() async {
+  static Future<({List<String> urls, bool complete})> _fetchPostUrls() async {
     List<String> sitemapUrls = [];
     try {
       final indexRes = await http
@@ -145,7 +146,8 @@ class HdHub4uProvider implements ContentProvider {
         urls.add(m.group(1)!);
       }
     }
-    return urls.toList();
+    final complete = bodies.isNotEmpty && bodies.every((b) => b.isNotEmpty);
+    return (urls: urls.toList(), complete: complete);
   }
 
   @override

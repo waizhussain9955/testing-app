@@ -45,6 +45,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     // Media waiting for a Cast session to connect.
     private var pendingCast: Map<String, Any?>? = null
+    private var pendingCastResult: MethodChannel.Result? = null
     private var castListener: SessionManagerListener<CastSession>? = null
 
     private var audioChannel: MethodChannel? = null
@@ -249,13 +250,16 @@ class MainActivity : FlutterFragmentActivity() {
                         val castContext = CastContext.getSharedInstance(this)
                         val session = castContext.sessionManager.currentCastSession
                         if (session != null && session.isConnected) {
-                            loadCastMedia(session, media)
-                            result.success("playing")
+                            // Only claim success when the receiver
+                            // actually accepts the media load.
+                            loadCastMedia(session, media) { ok ->
+                                result.success(if (ok) "playing" else "error:load_failed")
+                            }
                         } else {
                             pendingCast = media
+                            pendingCastResult = result
                             ensureCastListener(castContext)
                             showCastPicker()
-                            result.success("picker")
                         }
                     } catch (e: Exception) {
                         result.success("error:${e.message}")
@@ -347,16 +351,32 @@ class MainActivity : FlutterFragmentActivity() {
         if (castListener != null) return
         val listener = object : SessionManagerListener<CastSession> {
             override fun onSessionStarted(session: CastSession, sessionId: String) {
-                pendingCast?.let { loadCastMedia(session, it) }
+                val media = pendingCast
+                val result = pendingCastResult
                 pendingCast = null
+                pendingCastResult = null
+                if (media != null) {
+                    loadCastMedia(session, media) { ok ->
+                        result?.success(if (ok) "playing" else "error:load_failed")
+                    }
+                }
             }
             override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
-                pendingCast?.let { loadCastMedia(session, it) }
+                val media = pendingCast
+                val result = pendingCastResult
                 pendingCast = null
+                pendingCastResult = null
+                if (media != null) {
+                    loadCastMedia(session, media) { ok ->
+                        result?.success(if (ok) "playing" else "error:load_failed")
+                    }
+                }
             }
             override fun onSessionStarting(session: CastSession) {}
             override fun onSessionStartFailed(session: CastSession, error: Int) {
                 pendingCast = null
+                pendingCastResult?.success("error:session_failed")
+                pendingCastResult = null
             }
             override fun onSessionEnding(session: CastSession) {}
             override fun onSessionEnded(session: CastSession, error: Int) {}
@@ -383,8 +403,15 @@ class MainActivity : FlutterFragmentActivity() {
         dialog.show(supportFragmentManager, "cast_picker")
     }
 
-    private fun loadCastMedia(session: CastSession, media: Map<String, Any?>) {
-        val url = media["url"] as? String ?: return
+    private fun loadCastMedia(
+        session: CastSession,
+        media: Map<String, Any?>,
+        onResult: (Boolean) -> Unit
+    ) {
+        val url = media["url"] as? String ?: run {
+            onResult(false)
+            return
+        }
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
             putString(MediaMetadata.KEY_TITLE, media["title"] as? String ?: "StreamMax")
             (media["poster"] as? String)?.let {
@@ -401,7 +428,14 @@ class MainActivity : FlutterFragmentActivity() {
             .setAutoplay(true)
             .setCurrentTime(media["positionMs"] as? Long ?: 0L)
             .build()
-        session.remoteMediaClient?.load(request)
+        val client = session.remoteMediaClient
+        if (client == null) {
+            onResult(false)
+            return
+        }
+        client.load(request).setResultCallback { result ->
+            onResult(result.status.isSuccess)
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {

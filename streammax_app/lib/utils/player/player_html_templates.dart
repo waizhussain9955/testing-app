@@ -527,15 +527,16 @@ class PlayerHtmlTemplates {
     }
 
     window.selectAudioByLang = function(prefix) {
-      if (!hls || !hls.audioTracks) return;
+      if (!hls || !hls.audioTracks) return false;
       var p = (prefix || '').toLowerCase();
       for (var i = 0; i < hls.audioTracks.length; i++) {
         var n = ((hls.audioTracks[i].name || '') + ' ' + (hls.audioTracks[i].lang || '')).toLowerCase();
         if (n.includes(p)) {
           selectAudio(i);
-          return;
+          return true;
         }
       }
+      return false;
     };
 
     function tryStartPlay() {

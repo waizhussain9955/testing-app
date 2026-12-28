@@ -2559,10 +2559,18 @@ class DownloadService {
           DownloadItem.fileBaseFor(movieId, season: season, episode: episode);
       await _safeDeleteFile(File('${saveDir.path}/$base.mp4.part'));
       await _safeDeleteFile(File('${saveDir.path}/$base.mkv.part'));
+      await _safeDeleteFile(File('${saveDir.path}/$base.mp4.part.meta'));
+      await _safeDeleteFile(File('${saveDir.path}/$base.mkv.part.meta'));
+      // Failed HLS items have no localPath, but their segments folder
+      // still exists: always remove it or storage leaks invisibly.
+      await _safeDeleteDir(Directory('${saveDir.path}/${base}_hls'));
     } catch (_) {}
 
     downloadsNotifier.value =
         items.where((item) => item.key != key).toList();
+    // _notify syncs the foreground service: removing the last active
+    // download must stop its ongoing notification.
+    _notify();
     await _saveToStorage();
   }
 }

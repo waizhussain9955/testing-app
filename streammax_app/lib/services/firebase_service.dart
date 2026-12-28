@@ -32,6 +32,21 @@ class FirebaseService {
   FirebaseAnalytics? _analytics;
   FirebaseAnalytics? get analytics => _analytics;
 
+  /// Set by main(): receives notification data on tap so the app can
+  /// open the title instead of always landing on Home.
+  void Function(Map<String, dynamic> data)? onNotificationTap;
+
+  /// Flips true when Analytics is ready, so the app can attach the
+  /// observer even if Firebase init outlived the launch timeout.
+  final ValueNotifier<bool> analyticsReady = ValueNotifier<bool>(false);
+
+  /// Must be called before runApp so background messages are handled
+  /// even when the app was killed.
+  static void registerBackgroundHandler() {
+    FirebaseMessaging.onBackgroundMessage(
+        _firebaseMessagingBackgroundHandler);
+  }
+
   Future<void> init() async {
     try {
       // 1. Initialize Firebase Core
@@ -53,6 +68,7 @@ class FirebaseService {
   Future<void> _setupAnalytics() async {
     try {
       _analytics = FirebaseAnalytics.instance;
+      analyticsReady.value = true;
       await _analytics?.setAnalyticsCollectionEnabled(true);
 
       // Persistent Device User ID in SharedPreferences
@@ -162,8 +178,7 @@ class FirebaseService {
     try {
       _messaging = FirebaseMessaging.instance;
 
-      // Register background handler
-      FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+      // Background handler is registered in main() before runApp.
 
       // Request notification permission (Android 13+ & iOS)
       final settings = await _messaging?.requestPermission(
@@ -198,7 +213,10 @@ class FirebaseService {
       // Handle user tapping on notification to open app
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
         debugPrint('[FCM] Notification opened: ${message.data}');
+        onNotificationTap?.call(message.data);
       });
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial != null) onNotificationTap?.call(initial.data);
 
       // Get device registration token
       // ignore: deprecated_member_use

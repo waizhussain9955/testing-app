@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding, AppLifecycleState;
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,6 +27,8 @@ class AdsService {
   DateTime? _rewardedInterstitialLoadedAt;
   bool _loadingRI = false;
   DateTime? _lastShownRI;
+  /// One full-screen ad at a time across all formats.
+  bool _fullScreenAdShowing = false;
   AppOpenAd? _appOpen;
   DateTime? _appOpenLoadedAt;
   bool _loadingAO = false;
@@ -85,6 +88,10 @@ class AdsService {
     final capped = _lastShown != null &&
         now.difference(_lastShown!) < const Duration(minutes: 5);
     final ad = _rewarded;
+    if (_fullScreenAdShowing) {
+      then();
+      return;
+    }
     if (ad == null || capped || _isStale(_rewardedLoadedAt)) {
       if (ad != null && _isStale(_rewardedLoadedAt)) {
         ad.dispose();
@@ -97,10 +104,12 @@ class AdsService {
     }
     _rewarded = null;
     _rewardedLoadedAt = null;
+    _fullScreenAdShowing = true;
     var done = false;
     void finish() {
       if (done) return;
       done = true;
+      _fullScreenAdShowing = false;
       ad.dispose();
       preloadRewarded();
       then();
@@ -162,6 +171,7 @@ extension AdsServiceFormats on AdsService {
         now.difference(_lastShownRI!) < const Duration(minutes: 10)) {
       return;
     }
+    if (_fullScreenAdShowing) return;
     final ad = _rewardedInterstitial;
     if (ad == null || AdsService._isStale(_rewardedInterstitialLoadedAt)) {
       if (ad != null) {
@@ -174,16 +184,19 @@ extension AdsServiceFormats on AdsService {
     }
     _rewardedInterstitial = null;
     _rewardedInterstitialLoadedAt = null;
+    _fullScreenAdShowing = true;
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (_) {
         _lastShownRI = DateTime.now();
         _saveCap('ad_last_rewarded_interstitial', _lastShownRI!);
       },
       onAdDismissedFullScreenContent: (ad) {
+        _fullScreenAdShowing = false;
         ad.dispose();
         preloadRewardedInterstitial();
       },
       onAdFailedToShowFullScreenContent: (ad, _) {
+        _fullScreenAdShowing = false;
         ad.dispose();
         preloadRewardedInterstitial();
       },
@@ -213,6 +226,11 @@ extension AdsServiceFormats on AdsService {
 
   /// App-open ad, at most once per 30 minutes.
   void maybeShowAppOpen() {
+    if (_fullScreenAdShowing) return;
+    if (WidgetsBinding.instance.lifecycleState !=
+        AppLifecycleState.resumed) {
+      return;
+    }
     final now = DateTime.now();
     if (_lastShownAO != null &&
         now.difference(_lastShownAO!) < const Duration(minutes: 30)) {
@@ -238,16 +256,19 @@ extension AdsServiceFormats on AdsService {
     }
     _appOpen = null;
     _appOpenLoadedAt = null;
+    _fullScreenAdShowing = true;
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (_) {
         _lastShownAO = DateTime.now();
         _saveCap('ad_last_app_open', _lastShownAO!);
       },
       onAdDismissedFullScreenContent: (ad) {
+        _fullScreenAdShowing = false;
         ad.dispose();
         preloadAppOpen();
       },
       onAdFailedToShowFullScreenContent: (ad, _) {
+        _fullScreenAdShowing = false;
         ad.dispose();
         preloadAppOpen();
       },

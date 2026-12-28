@@ -136,23 +136,28 @@ class WatchEntry {
         'originalLanguage': originalLanguage,
       };
 
+  static double _softDouble(Object? v) =>
+      v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0.0;
+  static int _softInt(Object? v) =>
+      v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
+  static int? _softIntOrNull(Object? v) =>
+      v == null ? null : (v is num ? v.toInt() : int.tryParse(v.toString()));
+
   factory WatchEntry.fromJson(Map<String, dynamic> json) {
     return WatchEntry(
-      movieId: (json['movieId'] as num?)?.toInt() ?? 0,
+      movieId: _softInt(json['movieId']),
       title: json['title']?.toString() ?? 'Untitled',
       posterUrl: json['posterUrl']?.toString(),
       backdropUrl: json['backdropUrl']?.toString(),
       mediaType: json['mediaType']?.toString() ?? 'movie',
       year: json['year']?.toString() ?? '',
-      rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
-      season: (json['season'] as num?)?.toInt(),
-      episode: (json['episode'] as num?)?.toInt(),
+      rating: _softDouble(json['rating']),
+      season: _softIntOrNull(json['season']),
+      episode: _softIntOrNull(json['episode']),
       episodeTitle: json['episodeTitle']?.toString(),
-      positionSeconds:
-          (json['positionSeconds'] as num?)?.toDouble() ?? 0.0,
-      durationSeconds:
-          (json['durationSeconds'] as num?)?.toDouble() ?? 0.0,
-      updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+      positionSeconds: _softDouble(json['positionSeconds']),
+      durationSeconds: _softDouble(json['durationSeconds']),
+      updatedAt: _softInt(json['updatedAt']),
       isHindiDubbed: json['isHindiDubbed'] == true,
       originalLanguage: json['originalLanguage']?.toString() ?? 'en',
     );
@@ -212,8 +217,11 @@ class WatchHistoryService {
       final entries = <WatchEntry>[];
       for (final item in decoded) {
         if (item is Map) {
-          entries.add(
-              WatchEntry.fromJson(Map<String, dynamic>.from(item)));
+          // One corrupt/legacy entry must not wipe the whole history.
+          try {
+            entries.add(
+                WatchEntry.fromJson(Map<String, dynamic>.from(item)));
+          } catch (_) {}
         }
       }
       entries.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));

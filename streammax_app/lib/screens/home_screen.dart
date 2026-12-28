@@ -75,7 +75,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         _applyFeed(feed);
         setState(() {
-          _isOffline = false;
+          _isOffline = ApiService.lastFeedSource != 'fresh';
           _isLoading = false;
         });
       }

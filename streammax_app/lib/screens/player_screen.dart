@@ -424,6 +424,15 @@ class _PlayerScreenState extends State<PlayerScreen>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       _saveProgressNow(force: true);
+      _progressTimer?.cancel();
+      // Pause the actual media: some WebView builds keep audio/video
+      // running in the background, draining data and moving the
+      // resume point past what the user watched.
+      _webController.runJavaScript(
+        "document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});",
+      ).catchError((_) {});
+    } else if (state == AppLifecycleState.resumed) {
+      _startProgressPolling();
     }
   }
 
@@ -909,8 +918,24 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// Only direct .m3u8/.mp4 streams can be cast; embed/iframe servers
   /// whose video cannot be reached show a clear "nahi play hogi"
   /// message instead of failing silently.
+  bool _isCasting = false;
+
   Future<void> _castToTv() async {
     final messenger = ScaffoldMessenger.of(context);
+    if (_isCasting) {
+      try {
+        const channel = MethodChannel('com.waiz.streammax/cast');
+        await channel.invokeMethod<bool>('stop');
+      } catch (_) {}
+      if (mounted) setState(() => _isCasting = false);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Cast band kar diya'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
     messenger.showSnackBar(
       const SnackBar(
         content: Text('TV ke liye stream check ho raha hai...'),
@@ -963,11 +988,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         'positionMs': (_lastKnownPositionSeconds * 1000).round(),
       });
       if (!mounted) return;
+      if (result == 'playing') {
+        setState(() => _isCasting = true);
+      }
       messenger.showSnackBar(
         SnackBar(
           content: Text(result == 'playing'
               ? 'TV par play ho raha hai'
-              : 'TV select karo, video wahan chalegi'),
+              : 'Cast nahi ho saka. TV aur phone ek hi Wi-Fi par hon, ya doosra server try karo.'),
           duration: const Duration(seconds: 3),
         ),
       );
@@ -1574,10 +1602,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     _switchEpisode(ep, hindiDownload: true);
   }
 
+  int _episodeSwitchSeq = 0;
+
   Future<void> _switchEpisode(Episode ep,
       {bool hindiDownload = false}) async {
+    final switchSeq = ++_episodeSwitchSeq;
     // Save the outgoing episode's progress before switching identity.
     await _pollAndSaveProgress();
+    if (!mounted || switchSeq != _episodeSwitchSeq) return;
     _saveProgressNow(force: true);
     _progressSeason = ep.seasonNumber;
     _progressEpisode = ep.episodeNumber;
@@ -1591,6 +1623,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _lastKnownDurationSeconds = 0;
     _lastSavedPositionSeconds = -1;
     await _loadResumePosition();
+    if (!mounted || switchSeq != _episodeSwitchSeq) return;
     _activeLoadToken++;
     _loadWatchdogTimer?.cancel();
     setState(() {
@@ -1614,7 +1647,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       isHindiAudio: _isHindiAudio,
     );
 
-    if (!mounted) return;
+    // A newer switch superseded this one: never apply its servers
+    // under the newer episode's title/progress identity.
+    if (!mounted || switchSeq != _episodeSwitchSeq) return;
     var startIndex = 0;
     setState(() {
       _currentServers = resolved.servers;
@@ -1679,6 +1714,31 @@ class _PlayerScreenState extends State<PlayerScreen>
     _brightnessHudTimer = Timer(const Duration(milliseconds: 1600), () {
       if (mounted) setState(() => _showBrightnessHud = false);
     });
+  }
+
+  Future<void> _selectSpanishAudio() async {
+    var ok = false;
+    try {
+      final raw = await _webController.runJavaScriptReturningResult(
+        'window.selectAudioByLang ? window.selectAudioByLang("spa") : false',
+      );
+      ok = raw == true || raw.toString() == 'true';
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xF0131720),
+        content: Text(
+          ok
+              ? 'Spanish audio track selected'
+              : 'Is server par Spanish track nahi hai',
+          style: const TextStyle(
+              color: Colors.white, fontWeight: FontWeight.w600),
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _changeAudioLanguage(bool isHindi) async {
@@ -1904,11 +1964,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               isHindiAudio: _isHindiAudio,
                               isNativeHindiMovie: widget.movie.isHindi,
                               onChangeLanguage: _changeAudioLanguage,
-                              onSelectSpanish: () => _webController
-                                  .runJavaScript(
-                                    'if(window.selectAudioByLang) window.selectAudioByLang("spa");',
-                                  )
-                                  .catchError((_) {}),
+                              onSelectSpanish: _selectSpanishAudio,
                             );
                           } else if (val == 'volume') {
                             showVolumeBrightnessSheet(
@@ -2072,11 +2128,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         isHindiAudio: _isHindiAudio,
                         isNativeHindiMovie: widget.movie.isHindi,
                         onChangeLanguage: _changeAudioLanguage,
-                        onSelectSpanish: () => _webController
-                            .runJavaScript(
-                              'if(window.selectAudioByLang) window.selectAudioByLang("spa");',
-                            )
-                            .catchError((_) {}),
+                        onSelectSpanish: _selectSpanishAudio,
                       ),
                       onEpisodesTap: () => showEpisodeSelectionSheet(
                         context: context,

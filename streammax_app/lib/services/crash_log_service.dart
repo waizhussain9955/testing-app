@@ -15,14 +15,24 @@ class CrashLogService {
     }
   }
 
+  static const int _maxBytes = 64 * 1024;
+
   static Future<void> record(Object error, StackTrace? stack) async {
     try {
       final f = await _file();
       if (f == null) return;
-      await f.writeAsString(
-        '${DateTime.now()}\n$error\n${stack ?? ''}\n',
-        mode: FileMode.append,
-      );
+      var entry = '${DateTime.now()}\n$error\n${stack ?? ''}\n';
+      if (entry.length > 8000) entry = entry.substring(0, 8000);
+      // Rotate: keep only the newest half once the cap is hit, so a
+      // repeating error cannot grow the file without bound.
+      if (await f.exists() && await f.length() > _maxBytes) {
+        final old = await f.readAsString();
+        final keep = old.length > _maxBytes ~/ 2
+            ? old.substring(old.length - _maxBytes ~/ 2)
+            : old;
+        await f.writeAsString(keep);
+      }
+      await f.writeAsString(entry, mode: FileMode.append);
     } catch (_) {}
   }
 

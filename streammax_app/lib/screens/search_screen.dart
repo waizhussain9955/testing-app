@@ -162,7 +162,12 @@ class _SearchScreenState extends State<SearchScreen> {
 
   List<Movie> _getFilteredResults() {
     var list = _results;
-    if (_selectedCategory == 'Movies') {
+    if (_selectedCategory == 'In Hindi') {
+      list = list
+          .where((m) =>
+              m.isHindi || m.isHindiDubbed || m.prefersHindiDubByDefault)
+          .toList();
+    } else if (_selectedCategory == 'Movies') {
       list = list.where((m) => m.mediaType == 'movie').toList();
     } else if (_selectedCategory == 'TV Series') {
       list = list.where((m) => m.mediaType == 'tv').toList();
@@ -409,7 +414,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         itemBuilder: (context, idx) {
                           final movie = displayResults[idx];
                           final isTv = movie.mediaType == 'tv';
-                          final showHindiTag = _isHindiFilter || movie.isHindi || movie.isHindiDubbed;
+                          final showHindiTag = movie.isHindi || movie.isHindiDubbed;
 
                           return GestureDetector(
                             onTap: () {

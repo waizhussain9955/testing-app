@@ -279,20 +279,25 @@ class NetMirrorService {
       String? targetEpisodeId;
 
       if (isTv) {
+        // Digit-boundary matching: S1 must not match S10, E1 not E10.
+        bool hasToken(String str, String token) =>
+            RegExp('(^|[^0-9])${RegExp.escape(token)}([^0-9]|\$)')
+                .hasMatch(str);
+
         bool matchesSeasonInfo(List info) {
-          final sStr = 's$season';
           return info.any((i) {
             final str = i.toString().toLowerCase();
-            return str == sStr || str.contains(sStr) || str.contains('season $season');
+            return hasToken(str, 's$season') ||
+                hasToken(str, 'season $season');
           });
         }
 
         bool matchesEpInfo(int? epNum, List info) {
-          if (epNum == episode) return true;
-          final epStr = 'e$episode';
+          if (epNum != null) return epNum == episode;
           return info.any((i) {
             final str = i.toString().toLowerCase();
-            return str == epStr || str.startsWith('$epStr:') || str.contains(epStr);
+            return hasToken(str, 'e$episode') ||
+                hasToken(str, 'episode $episode');
           });
         }
 
@@ -314,7 +319,8 @@ class NetMirrorService {
           Map<String, dynamic>? seasonObj;
           for (final s in seasons) {
             final sLabel = (s['s'] ?? '').toString().toLowerCase();
-            if (sLabel.contains('season $season') || sLabel.contains('s$season')) {
+            if (hasToken(sLabel, 'season $season') ||
+                hasToken(sLabel, 's$season')) {
               seasonObj = s;
               break;
             }

@@ -6,6 +6,8 @@ import 'screens/home_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/player_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/movie_detail_screen.dart';
+import 'models/movie.dart';
 import 'services/download_service.dart';
 import 'services/update_service.dart';
 import 'services/firebase_service.dart';
@@ -15,8 +17,45 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'services/ads_service.dart';
 import 'services/crash_log_service.dart';
 
+final GlobalKey<NavigatorState> rootNavigatorKey =
+    GlobalKey<NavigatorState>();
+
+void _openNotificationTitle(Map<String, dynamic> data) {
+  final id = int.tryParse(
+      (data['movie_id'] ?? data['tmdb_id'] ?? data['id'] ?? '').toString());
+  if (id == null || id <= 0) return;
+  final mediaType =
+      (data['media_type'] ?? data['mediaType'] ?? 'movie').toString();
+  final title = (data['movie_title'] ?? data['title'] ?? 'StreamMax')
+      .toString();
+  final movie = Movie(
+    id: id,
+    title: title,
+    rating: 0,
+    year: (data['year'] ?? '').toString(),
+    mediaType: mediaType == 'tv' ? 'tv' : 'movie',
+    posterUrl: data['poster']?.toString(),
+    isHindiDubbed: data['hindi']?.toString() == 'true',
+  );
+  // Navigator may not be mounted yet on cold start: retry briefly.
+  void tryPush(int attempt) {
+    final nav = rootNavigatorKey.currentState;
+    if (nav != null) {
+      nav.push(MaterialPageRoute(
+          builder: (_) => MovieDetailScreen(movie: movie)));
+    } else if (attempt < 20) {
+      Future.delayed(const Duration(milliseconds: 500),
+          () => tryPush(attempt + 1));
+    }
+  }
+
+  tryPush(0);
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FirebaseService.registerBackgroundHandler();
+  FirebaseService().onNotificationTap = _openNotificationTitle;
   CrashLogService.install();
   await SettingsService().init();
   // Server list config from GitHub (servers.json). Fire-and-forget:
@@ -56,13 +95,18 @@ class StreamMaxApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final analytics = FirebaseService().analytics;
-    return MaterialApp(
-      title: 'StreamMax',
-      debugShowCheckedModeBanner: false,
-      navigatorObservers: [
-        if (analytics != null) FirebaseAnalyticsObserver(analytics: analytics),
-      ],
+    return ValueListenableBuilder<bool>(
+      valueListenable: FirebaseService().analyticsReady,
+      builder: (context, ready, _) {
+        final analytics = FirebaseService().analytics;
+        return MaterialApp(
+          navigatorKey: rootNavigatorKey,
+          title: 'StreamMax',
+          debugShowCheckedModeBanner: false,
+          navigatorObservers: [
+            if (ready && analytics != null)
+              FirebaseAnalyticsObserver(analytics: analytics),
+          ],
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF0A0C10),
@@ -101,7 +145,9 @@ class StreamMaxApp extends StatelessWidget {
         dividerTheme: const DividerThemeData(color: Color(0xFF202634)),
         useMaterial3: true,
       ),
-      home: const MainNavigationShell(),
+          home: const MainNavigationShell(),
+        );
+      },
     );
   }
 }

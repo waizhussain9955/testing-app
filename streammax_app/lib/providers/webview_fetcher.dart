@@ -29,6 +29,9 @@ class WebViewFetcher {
             final c = _pageFinished;
             if (c != null && !c.isCompleted) c.complete();
           },
+          onWebResourceError: (error) {
+            if (error.isForMainFrame ?? true) _loadFailed = true;
+          },
         ),
       );
   }
@@ -36,6 +39,7 @@ class WebViewFetcher {
   late final WebViewController _controller;
   Completer<void>? _pageFinished;
   bool _busy = false;
+  bool _loadFailed = false;
 
   /// The (hidden) widget the UI must mount for the controller to work.
   /// Mount it as a 1x1 box; the page itself is never shown.
@@ -62,6 +66,13 @@ class WebViewFetcher {
     try {
       // Give the mounted widget a moment to attach the platform view.
       await Future.delayed(const Duration(milliseconds: 500));
+      // Clear the previous page first so a failed/slow navigation can
+      // never return the stale DOM of an earlier search.
+      _loadFailed = false;
+      try {
+        await _controller.loadRequest(Uri.parse('about:blank'));
+        await Future.delayed(const Duration(milliseconds: 300));
+      } catch (_) {}
       _pageFinished = Completer<void>();
       await _controller.loadRequest(Uri.parse(url));
       try {
@@ -70,7 +81,22 @@ class WebViewFetcher {
         // Page never signalled finished — keep polling the DOM anyway.
       }
       final marker = siteMarker.toLowerCase();
+      final requestedHost = Uri.tryParse(url)?.host.toLowerCase() ?? '';
       while (DateTime.now().isBefore(deadline)) {
+        if (_loadFailed) return null;
+        // Only accept DOM from the requested site, not a stale page.
+        try {
+          final current = await _controller.currentUrl();
+          final currentHost =
+              Uri.tryParse(current ?? '')?.host.toLowerCase() ?? '';
+          if (requestedHost.isNotEmpty &&
+              currentHost.isNotEmpty &&
+              currentHost != requestedHost &&
+              !currentHost.endsWith('.$requestedHost')) {
+            await Future.delayed(const Duration(seconds: 1));
+            continue;
+          }
+        } catch (_) {}
         String? html;
         try {
           final result = await _controller.runJavaScriptReturningResult(

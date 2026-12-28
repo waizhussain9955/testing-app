@@ -35,6 +35,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   late bool _isHindiAudio;
   bool _isOverviewExpanded = false;
   WatchEntry? _resumeEntry;
+  bool _launchingPlayer = false;
   late final VoidCallback _historyListener;
 
   @override
@@ -112,7 +113,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
 
   Future<void> _fetchDetails() async {
     final inheritHindiDub = widget.movie.isHindiDubbed;
-    // 1. If candidate is explicitly 'tv', load TV details
+    // Trust the tapped item's mediaType. TMDB movie/TV IDs are separate
+    // namespaces: cross-fetching the other type on failure can open a
+    // completely different title with the same numeric ID. On failure
+    // keep the tapped data instead of substituting another title.
     if (_currentMovie.mediaType == 'tv') {
       final tvData = await ApiService.getTVDetails(widget.movie.id);
       final seasons = tvData['seasons'] as List<Season>? ?? [];
@@ -123,58 +127,33 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         );
         setState(() {
           _currentMovie = mergedTv;
-          _isHindiAudio = widget.initialHindiAudio || mergedTv.prefersHindiDubByDefault;
+          _isHindiAudio =
+              widget.initialHindiAudio || mergedTv.prefersHindiDubByDefault;
           _seasons = seasons;
           _selectedSeasonNumber = seasons.first.seasonNumber;
         });
         _loadEpisodes(_selectedSeasonNumber);
-        return;
       }
+      return;
     }
 
-    // 2. Try Movie Details
     final full = await ApiService.getMovieDetails(widget.movie.id);
-
-    // Verify title matches (so Money Heist ID 71446 isn't misidentified as a random movie with same ID)
     final titleMatch = full != null &&
         (full.title.toLowerCase().contains(widget.movie.title.toLowerCase()) ||
-         widget.movie.title.toLowerCase().contains(full.title.toLowerCase()));
-
+            widget.movie.title
+                .toLowerCase()
+                .contains(full.title.toLowerCase()));
     if (full != null && titleMatch && mounted) {
       final merged = full.copyWith(
         isHindiDubbed: full.isHindiDubbed || inheritHindiDub,
       );
       setState(() {
         _currentMovie = merged;
-        _isHindiAudio = widget.initialHindiAudio || merged.prefersHindiDubByDefault;
-      });
-      return;
-    }
-
-    // 3. Fallback: If movie returned null (404) or title mismatched, check TV details!
-    final tvData = await ApiService.getTVDetails(widget.movie.id);
-    final fallbackSeasons = tvData['seasons'] as List<Season>? ?? [];
-    if (fallbackSeasons.isNotEmpty && mounted) {
-      final mergedTv = (tvData['movie'] as Movie).copyWith(
-        mediaType: 'tv',
-        isHindiDubbed: inheritHindiDub,
-      );
-      setState(() {
-        _currentMovie = mergedTv;
-        _isHindiAudio = widget.initialHindiAudio || mergedTv.prefersHindiDubByDefault;
-        _seasons = fallbackSeasons;
-        _selectedSeasonNumber = fallbackSeasons.first.seasonNumber;
-      });
-      _loadEpisodes(_selectedSeasonNumber);
-    } else if (full != null && mounted) {
-      final merged = full.copyWith(
-        isHindiDubbed: full.isHindiDubbed || inheritHindiDub,
-      );
-      setState(() {
-        _currentMovie = merged;
-        _isHindiAudio = widget.initialHindiAudio || merged.prefersHindiDubByDefault;
+        _isHindiAudio =
+            widget.initialHindiAudio || merged.prefersHindiDubByDefault;
       });
     }
+    // Null/mismatch: keep tapped movie data; never substitute same-ID TV.
   }
 
   int _episodesLoadSeq = 0;
@@ -193,6 +172,18 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Future<void> _launchPlayer({int? season, int? episode, String? episodeTitle}) async {
+    // Double-tap must not stack two players / two resolve passes.
+    if (_launchingPlayer) return;
+    _launchingPlayer = true;
+    try {
+      await _launchPlayerInner(
+          season: season, episode: episode, episodeTitle: episodeTitle);
+    } finally {
+      _launchingPlayer = false;
+    }
+  }
+
+  Future<void> _launchPlayerInner({int? season, int? episode, String? episodeTitle}) async {
     final isTv = _currentMovie.mediaType == 'tv';
     final sNum = season ?? 1;
     final epNum = episode ?? 1;
