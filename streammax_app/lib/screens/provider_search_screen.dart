@@ -45,6 +45,11 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
   bool _hasSearched = false;
   late String _selectedProvider; // 'all' | 'mlsbd' | 'hdhub4u'
 
+  /// Generation guard: only the latest search may update the screen.
+  /// A slow older search (30s timeout) finishing after a newer one
+  /// must not overwrite its results or show its error.
+  int _searchSeq = 0;
+
   /// Hidden WebView that lets the MLSBD provider fetch past Cloudflare.
   /// Mounted as a 1x1 box at the bottom of this screen (see build).
   late final WebViewFetcher _webViewFetcher;
@@ -78,6 +83,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
   Future<void> _executeSearch(String query) async {
     final q = query.trim();
     if (q.isEmpty) {
+      _searchSeq++; // invalidate any search still in flight
       setState(() {
         _results = [];
         _isSearching = false;
@@ -85,16 +91,18 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
       });
       return;
     }
+    final seq = ++_searchSeq;
+    final providerId = _selectedProvider;
     setState(() {
       _isSearching = true;
       _hasSearched = true;
     });
     try {
       List<ProviderListing> res;
-      if (_selectedProvider == 'all') {
+      if (providerId == 'all') {
         res = await ProviderRegistry.searchAll(q);
       } else {
-        final provider = ProviderRegistry.byId(_selectedProvider);
+        final provider = ProviderRegistry.byId(providerId);
         res = provider == null
             ? <ProviderListing>[]
             : await provider.search(q).timeout(
@@ -105,7 +113,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
                   onTimeout: () => <ProviderListing>[],
                 );
       }
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       // Season packs in order (Season 1, 2, 3...) so a Hindi series
       // reads top-to-bottom; other listings keep their search rank.
       int seasonOf(ProviderListing l) {
@@ -124,7 +132,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
         _isSearching = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       setState(() => _isSearching = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -139,6 +147,10 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
 
   void _selectProvider(String id) {
     if (_selectedProvider == id) return;
+    // Invalidate the previous provider's in-flight search even when
+    // no new search starts (empty query), so its results cannot land
+    // under the newly selected chip.
+    _searchSeq++;
     setState(() => _selectedProvider = id);
     if (_controller.text.trim().isNotEmpty) {
       _executeSearch(_controller.text);

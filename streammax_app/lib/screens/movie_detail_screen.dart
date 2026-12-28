@@ -33,6 +33,16 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   List<Episode> _episodes = [];
   bool _isLoadingEpisodes = false;
   late bool _isHindiAudio;
+
+  /// True once the user taps the Hindi/English toggle. Details that
+  /// finish loading afterwards must not reset their choice to the
+  /// default (finding 50).
+  bool _hindiToggleTouched = false;
+
+  /// TV details fetch failed (or returned no seasons): show an error
+  /// with Retry instead of silently leaving only S1E1 (finding 47).
+  bool _tvDetailsFailed = false;
+  bool _fetchingDetails = false;
   bool _isOverviewExpanded = false;
   WatchEntry? _resumeEntry;
   bool _launchingPlayer = false;
@@ -112,48 +122,64 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Future<void> _fetchDetails() async {
-    final inheritHindiDub = widget.movie.isHindiDubbed;
-    // Trust the tapped item's mediaType. TMDB movie/TV IDs are separate
-    // namespaces: cross-fetching the other type on failure can open a
-    // completely different title with the same numeric ID. On failure
-    // keep the tapped data instead of substituting another title.
-    if (_currentMovie.mediaType == 'tv') {
-      final tvData = await ApiService.getTVDetails(widget.movie.id);
-      final seasons = tvData['seasons'] as List<Season>? ?? [];
-      if (seasons.isNotEmpty && mounted) {
-        final mergedTv = (tvData['movie'] as Movie).copyWith(
-          mediaType: 'tv',
-          isHindiDubbed: inheritHindiDub,
+    if (_fetchingDetails) return;
+    _fetchingDetails = true;
+    try {
+      final inheritHindiDub = widget.movie.isHindiDubbed;
+      // Trust the tapped item's mediaType. TMDB movie/TV IDs are separate
+      // namespaces: cross-fetching the other type on failure can open a
+      // completely different title with the same numeric ID. On failure
+      // keep the tapped data instead of substituting another title.
+      if (_currentMovie.mediaType == 'tv') {
+        final tvData = await ApiService.getTVDetails(widget.movie.id);
+        final seasons = tvData['seasons'] as List<Season>? ?? [];
+        if (!mounted) return;
+        if (seasons.isNotEmpty && tvData['error'] != true) {
+          final mergedTv = (tvData['movie'] as Movie).copyWith(
+            mediaType: 'tv',
+            isHindiDubbed: inheritHindiDub,
+          );
+          setState(() {
+            _currentMovie = mergedTv;
+            if (!_hindiToggleTouched) {
+              _isHindiAudio =
+                  widget.initialHindiAudio || mergedTv.prefersHindiDubByDefault;
+            }
+            _seasons = seasons;
+            _selectedSeasonNumber = seasons.first.seasonNumber;
+            _tvDetailsFailed = false;
+          });
+          _loadEpisodes(_selectedSeasonNumber);
+        } else {
+          // Failed/empty TV details: keep the tapped title, but say so
+          // and offer Retry instead of silently staying on S1E1.
+          setState(() => _tvDetailsFailed = true);
+        }
+        return;
+      }
+
+      final full = await ApiService.getMovieDetails(widget.movie.id);
+      final titleMatch = full != null &&
+          (full.title.toLowerCase().contains(widget.movie.title.toLowerCase()) ||
+              widget.movie.title
+                  .toLowerCase()
+                  .contains(full.title.toLowerCase()));
+      if (full != null && titleMatch && mounted) {
+        final merged = full.copyWith(
+          isHindiDubbed: full.isHindiDubbed || inheritHindiDub,
         );
         setState(() {
-          _currentMovie = mergedTv;
-          _isHindiAudio =
-              widget.initialHindiAudio || mergedTv.prefersHindiDubByDefault;
-          _seasons = seasons;
-          _selectedSeasonNumber = seasons.first.seasonNumber;
+          _currentMovie = merged;
+          if (!_hindiToggleTouched) {
+            _isHindiAudio =
+                widget.initialHindiAudio || merged.prefersHindiDubByDefault;
+          }
         });
-        _loadEpisodes(_selectedSeasonNumber);
       }
-      return;
+      // Null/mismatch: keep tapped movie data; never substitute same-ID TV.
+    } finally {
+      _fetchingDetails = false;
     }
-
-    final full = await ApiService.getMovieDetails(widget.movie.id);
-    final titleMatch = full != null &&
-        (full.title.toLowerCase().contains(widget.movie.title.toLowerCase()) ||
-            widget.movie.title
-                .toLowerCase()
-                .contains(full.title.toLowerCase()));
-    if (full != null && titleMatch && mounted) {
-      final merged = full.copyWith(
-        isHindiDubbed: full.isHindiDubbed || inheritHindiDub,
-      );
-      setState(() {
-        _currentMovie = merged;
-        _isHindiAudio =
-            widget.initialHindiAudio || merged.prefersHindiDubByDefault;
-      });
-    }
-    // Null/mismatch: keep tapped movie data; never substitute same-ID TV.
   }
 
   int _episodesLoadSeq = 0;
@@ -813,7 +839,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               children: [
                                 Expanded(
                                   child: GestureDetector(
-                                    onTap: () => setState(() => _isHindiAudio = false),
+                                    onTap: () => setState(() {
+                                      _hindiToggleTouched = true;
+                                      _isHindiAudio = false;
+                                    }),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(vertical: 9),
                                       decoration: BoxDecoration(
@@ -847,7 +876,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: GestureDetector(
-                                    onTap: () => setState(() => _isHindiAudio = true),
+                                    onTap: () => setState(() {
+                                      _hindiToggleTouched = true;
+                                      _isHindiAudio = true;
+                                    }),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(vertical: 9),
                                       decoration: BoxDecoration(
@@ -1354,6 +1386,39 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                     child: Padding(
                       padding: EdgeInsets.all(28.0),
                       child: CircularProgressIndicator(color: Color(0xFFE50914), strokeWidth: 3),
+                    ),
+                  ),
+                )
+              else if (_tvDetailsFailed && _seasons.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24.0),
+                    child: Column(
+                      children: [
+                        const Icon(Icons.cloud_off_rounded,
+                            color: Color(0xFF7E8695), size: 36),
+                        const SizedBox(height: 10),
+                        const Text(
+                          "Could not load seasons. Check your connection and try again.",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Color(0xFF9EA3AE)),
+                        ),
+                        const SizedBox(height: 14),
+                        ElevatedButton.icon(
+                          onPressed: _fetchingDetails
+                              ? null
+                              : () {
+                                  setState(() => _tvDetailsFailed = false);
+                                  _fetchDetails();
+                                },
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Retry'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFE50914),
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 )

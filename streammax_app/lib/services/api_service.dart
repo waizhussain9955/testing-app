@@ -350,10 +350,10 @@ class ApiService {
             Season(id: 714464, seasonNumber: 4, name: 'Season 4', episodeCount: 8),
             Season(id: 714465, seasonNumber: 5, name: 'Season 5', episodeCount: 10),
           ];
-          return {'movie': movie, 'seasons': fullMoneyHeistSeasons};
+          return {'movie': movie, 'seasons': fullMoneyHeistSeasons, 'error': false};
         }
 
-        return {'movie': movie, 'seasons': seasons};
+        return {'movie': movie, 'seasons': seasons, 'error': false};
       }
     } catch (_) {}
 
@@ -367,6 +367,10 @@ class ApiService {
         servers: generateServers(id, isTv: true, season: 1, episode: 1),
       ),
       'seasons': <Season>[],
+      // Lets the detail screen tell a failed fetch apart from a show
+      // that genuinely has no seasons, and offer Retry. The fallback
+      // movie above stays for any caller that only reads 'movie'.
+      'error': true,
     };
   }
 

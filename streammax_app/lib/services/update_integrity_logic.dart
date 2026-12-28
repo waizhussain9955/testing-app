@@ -1,0 +1,76 @@
+/// Pure integrity checks for the in-app update APK download
+/// (finding 48). Kept dependency-free so they can be unit-checked
+/// from tool/update_integrity_test.dart without Flutter.
+///
+/// The update request never sends a Range header, so a 206 Partial
+/// Content reply can only be a truncated package and must be
+/// rejected, not saved as a complete APK.
+bool isAcceptableUpdateStatus(int statusCode) => statusCode == 200;
+
+/// Whether the downloaded byte count can be trusted as complete.
+///
+/// - [expectedBytes]: exact size from version.json `file_size_bytes`
+///   when present; must match exactly.
+/// - [totalBytes]: Content-Length when the server sent one (> 0);
+///   must match exactly.
+/// - [fileSizeMb]: approximate size from version.json `file_size_mb`.
+///   Only used as a floor when the server gave no Content-Length
+///   (chunked reply whose stream may have been cut): the download
+///   must reach at least 90% of it. It is approximate in practice
+///   (56.1 vs a 56.3 MB APK), so it is never an exact check.
+bool updateSizeAcceptable({
+  required int receivedBytes,
+  required int totalBytes,
+  int? expectedBytes,
+  double? fileSizeMb,
+}) {
+  if (receivedBytes <= 0) return false;
+  if (expectedBytes != null && expectedBytes > 0) {
+    return receivedBytes == expectedBytes;
+  }
+  if (totalBytes > 0) return receivedBytes == totalBytes;
+  if (fileSizeMb != null && fileSizeMb > 0) {
+    final floorBytes = fileSizeMb * 1024 * 1024 * 0.9;
+    return receivedBytes >= floorBytes;
+  }
+  // No size information at all: the ZIP structure check below is
+  // the only guard, so do not reject on size alone.
+  return true;
+}
+
+/// An APK is a ZIP: it must start with the local-file-header
+/// signature PK\x03\x04 and end with an End Of Central Directory
+/// record (PK\x05\x06) inside the last 64 KiB + 22 bytes. A stream
+/// cut short loses the end record, so this catches truncated
+/// downloads even when no Content-Length was sent.
+///
+/// [headBytes] is the first bytes of the file, [tailBytes] the last
+/// bytes (up to 65557), [fileLength] the full size.
+bool hasApkZipStructure({
+  required List<int> headBytes,
+  required List<int> tailBytes,
+  required int fileLength,
+}) {
+  if (fileLength < 22) return false;
+  if (headBytes.length < 4 ||
+      headBytes[0] != 0x50 || // P
+      headBytes[1] != 0x4B || // K
+      headBytes[2] != 0x03 ||
+      headBytes[3] != 0x04) {
+    return false;
+  }
+  // Scan the tail backwards for the EOCD signature; the record is
+  // 22 bytes plus an optional comment of up to 65535 bytes, and it
+  // must end exactly at the end of the file.
+  for (var i = tailBytes.length - 22; i >= 0; i--) {
+    if (tailBytes[i] == 0x50 &&
+        tailBytes[i + 1] == 0x4B &&
+        tailBytes[i + 2] == 0x05 &&
+        tailBytes[i + 3] == 0x06) {
+      final commentLength = tailBytes[i + 20] | (tailBytes[i + 21] << 8);
+      final recordEndFromTailStart = i + 22 + commentLength;
+      if (recordEndFromTailStart == tailBytes.length) return true;
+    }
+  }
+  return false;
+}

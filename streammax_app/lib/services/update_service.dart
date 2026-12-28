@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'update_integrity_logic.dart';
+
 class AppUpdateInfo {
   final int versionCode;
   final String versionName;
@@ -17,6 +19,11 @@ class AppUpdateInfo {
   final bool forceUpdate;
   final double? fileSizeMb;
 
+  /// Exact APK size in bytes (version.json `file_size_bytes`) when
+  /// published; verified exactly after download. Optional so older
+  /// version.json files without it keep working.
+  final int? fileSizeBytes;
+
   AppUpdateInfo({
     required this.versionCode,
     required this.versionName,
@@ -25,6 +32,7 @@ class AppUpdateInfo {
     required this.changelog,
     this.forceUpdate = false,
     this.fileSizeMb,
+    this.fileSizeBytes,
   });
 
   factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
@@ -39,6 +47,7 @@ class AppUpdateInfo {
           [],
       forceUpdate: json['force_update'] as bool? ?? false,
       fileSizeMb: (json['file_size_mb'] as num?)?.toDouble(),
+      fileSizeBytes: (json['file_size_bytes'] as num?)?.toInt(),
     );
   }
 }
@@ -216,7 +225,9 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
           await client.send(request).timeout(const Duration(seconds: 25));
       if (_cancelRequested) throw StateError('cancelled');
 
-      if (response.statusCode != 200 && response.statusCode != 206) {
+      // No Range header is sent, so 206 Partial Content would be a
+      // truncated package, never a complete APK: reject it.
+      if (!isAcceptableUpdateStatus(response.statusCode)) {
         throw Exception('Server error: ${response.statusCode}');
       }
 
@@ -271,8 +282,31 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
       await sink.close();
       sink = null;
 
-      if (receivedBytes <= 0 || (totalBytes > 0 && receivedBytes != totalBytes)) {
+      if (!updateSizeAcceptable(
+        receivedBytes: receivedBytes,
+        totalBytes: totalBytes,
+        expectedBytes: widget.info.fileSizeBytes,
+        fileSizeMb: widget.info.fileSizeMb,
+      )) {
         throw Exception('Incomplete update package downloaded.');
+      }
+      // APK is a ZIP: a stream cut short (e.g. chunked reply with no
+      // Content-Length) loses the end-of-central-directory record.
+      // Verify head + tail before handing the file to the installer;
+      // on mismatch the finally block deletes the partial file.
+      final raf = await file.open();
+      try {
+        final length = await raf.length();
+        final head = await raf.read(4);
+        final tailLength = length < 65557 ? length : 65557;
+        await raf.setPosition(length - tailLength);
+        final tail = await raf.read(tailLength);
+        if (!hasApkZipStructure(
+            headBytes: head, tailBytes: tail, fileLength: length)) {
+          throw Exception('Incomplete update package downloaded.');
+        }
+      } finally {
+        await raf.close();
       }
       completed = true;
 

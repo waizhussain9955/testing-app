@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding, AppLifecycleState;
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -185,23 +187,40 @@ extension AdsServiceFormats on AdsService {
     _rewardedInterstitial = null;
     _rewardedInterstitialLoadedAt = null;
     _fullScreenAdShowing = true;
+    var done = false;
+    var shown = false;
+    Timer? safetyTimer;
+    void finish() {
+      if (done) return;
+      done = true;
+      safetyTimer?.cancel();
+      _fullScreenAdShowing = false;
+      ad.dispose();
+      preloadRewardedInterstitial();
+    }
+
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (_) {
+        shown = true;
         _lastShownRI = DateTime.now();
         _saveCap('ad_last_rewarded_interstitial', _lastShownRI!);
       },
-      onAdDismissedFullScreenContent: (ad) {
-        _fullScreenAdShowing = false;
-        ad.dispose();
-        preloadRewardedInterstitial();
-      },
-      onAdFailedToShowFullScreenContent: (ad, _) {
-        _fullScreenAdShowing = false;
-        ad.dispose();
-        preloadRewardedInterstitial();
-      },
+      onAdDismissedFullScreenContent: (_) => finish(),
+      onAdFailedToShowFullScreenContent: (_, __) => finish(),
     );
-    ad.show(onUserEarnedReward: (_, __) {});
+    // If show() throws/errors, or no callback ever arrives and the ad
+    // never actually appeared, release the full-screen flag instead
+    // of blocking every full-screen format for the whole session.
+    safetyTimer = Timer(const Duration(seconds: 30), () {
+      if (!shown) finish();
+    });
+    try {
+      ad.show(onUserEarnedReward: (_, __) {}).catchError((_) async {
+        finish();
+      });
+    } catch (_) {
+      finish();
+    }
   }
 
   void preloadAppOpen() {
@@ -257,22 +276,37 @@ extension AdsServiceFormats on AdsService {
     _appOpen = null;
     _appOpenLoadedAt = null;
     _fullScreenAdShowing = true;
+    var done = false;
+    var shown = false;
+    Timer? safetyTimer;
+    void finish() {
+      if (done) return;
+      done = true;
+      safetyTimer?.cancel();
+      _fullScreenAdShowing = false;
+      ad.dispose();
+      preloadAppOpen();
+    }
+
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (_) {
+        shown = true;
         _lastShownAO = DateTime.now();
         _saveCap('ad_last_app_open', _lastShownAO!);
       },
-      onAdDismissedFullScreenContent: (ad) {
-        _fullScreenAdShowing = false;
-        ad.dispose();
-        preloadAppOpen();
-      },
-      onAdFailedToShowFullScreenContent: (ad, _) {
-        _fullScreenAdShowing = false;
-        ad.dispose();
-        preloadAppOpen();
-      },
+      onAdDismissedFullScreenContent: (_) => finish(),
+      onAdFailedToShowFullScreenContent: (_, __) => finish(),
     );
-    ad.show();
+    // Same stuck-flag guard as rewarded interstitial above.
+    safetyTimer = Timer(const Duration(seconds: 30), () {
+      if (!shown) finish();
+    });
+    try {
+      ad.show().catchError((_) async {
+        finish();
+      });
+    } catch (_) {
+      finish();
+    }
   }
 }
