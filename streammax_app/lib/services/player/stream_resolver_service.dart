@@ -7,6 +7,7 @@ import '../server_failure_memory.dart';
 import '../moviebox_service.dart';
 import '../netmirror_service.dart';
 import '../../providers/hdhub4u_provider.dart';
+import 'title_identity_logic.dart';
 
 enum StreamMediaKind { hls, mp4, embed, invalid }
 
@@ -163,14 +164,14 @@ class StreamResolverService {
     // title, and embed servers whose page definitely says not-found.
     final honestServers = await filterServersForTitle(
       movie: movie,
-      servers: honestServers,
+      servers: validServers,
       isTv: isTv,
       season: season,
       episode: episode,
     );
 
     return (
-      servers: honestServers,
+      servers: validServers,
       movieBoxUrl: movieBoxUrl,
       netMirrorUrl: netMirrorUrl,
     );
@@ -178,9 +179,11 @@ class StreamResolverService {
 
   /// Hide servers that should not be offered for this title:
   /// - servers remembered as failed for this exact title/episode
-  ///   (see [ServerFailureMemory], 7-day expiry), and
+  ///   (see [ServerFailureMemory], 7-day expiry),
   /// - embed servers whose page definitely answers not-found
-  ///   (HTTP 404/410 or a visible not-found message).
+  ///   (HTTP 404/410 or a visible not-found message), and
+  /// - embed servers whose page clearly names a different title
+  ///   (wrong movie; see [TitleIdentityLogic]).
   ///
   /// Embed probes run in parallel with a short bound and fail OPEN:
   /// a timeout, 403/429/5xx or any inconclusive answer keeps the
@@ -223,7 +226,7 @@ class StreamResolverService {
       }).toList();
       if (embedServers.isNotEmpty) {
         final results = await Future.wait<bool>(
-          embedServers.map((s) => _embedDefinitelyNotFound(s.url)),
+          embedServers.map((s) => _embedProbeReject(s.url, movie.title)),
         ).timeout(
           const Duration(seconds: 3),
           onTimeout: () => List<bool>.filled(embedServers.length, false),
@@ -270,11 +273,16 @@ class StreamResolverService {
     ];
   }
 
-  /// True only on a definite not-found answer. Visible text only:
+  /// True only on a definite rejection: a not-found answer, or a
+  /// page that clearly names a different title than [expectedTitle]
+  /// (wrong movie). Visible text only for not-found markers:
   /// script/style payloads are stripped first, because some players
   /// (Nxsha) carry a hidden "PAGE NOT FOUND" boundary in their JS
-  /// bundle even when the player page itself is fine.
-  static Future<bool> _embedDefinitelyNotFound(String rawUrl) async {
+  /// bundle even when the player page itself is fine. Title
+  /// identity uses <title>/og:title/<h1> candidates and fails open
+  /// on inconclusive pages (JS shell, brand only, region block).
+  static Future<bool> _embedProbeReject(
+      String rawUrl, String expectedTitle) async {
     try {
       final res = await http.get(
         Uri.parse(rawUrl.split('#').first),
@@ -285,6 +293,12 @@ class StreamResolverService {
       ).timeout(const Duration(milliseconds: 2500));
       if (res.statusCode == 404 || res.statusCode == 410) return true;
       if (res.statusCode != 200) return false;
+      final candidates = TitleIdentityLogic.extractCandidates(res.body);
+      if (TitleIdentityLogic.verdictForCandidates(
+              expectedTitle, candidates) ==
+          TitleVerdict.mismatch) {
+        return true;
+      }
       var body = res.body.toLowerCase();
       body = body.replaceAll(
           RegExp(r'<script[\s\S]*?</script>'), ' ');

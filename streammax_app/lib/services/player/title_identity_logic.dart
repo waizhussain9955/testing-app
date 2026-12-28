@@ -1,0 +1,188 @@
+/// Pure title-identity logic (no Flutter imports, so
+/// tool/title_identity_test.dart can run it standalone).
+///
+/// Abdul's rule (2026-12-28): only show servers playing the same
+/// title. An embed page that clearly names a different movie is
+/// hidden for that title; a page that names nothing usable (JS-only
+/// shell, site brand only, region block) is inconclusive and the
+/// server stays listed — good servers must not hide on weak evidence.
+enum TitleVerdict { match, mismatch, inconclusive }
+
+class TitleIdentityLogic {
+  /// Words that carry no title identity: site brands, player chrome,
+  /// language/quality tags, and filler around the real title.
+  static const Set<String> _filler = {
+    'watch', 'watching', 'online', 'free', 'stream', 'streaming',
+    'player', 'movie', 'movies', 'film', 'full', 'hd', 'quality',
+    'hindi', 'dubbed', 'dub', 'english', 'subtitle', 'subtitles',
+    'sub', 'audio', 'dual', 'multi', 'download', 'youre', 'you',
+    'are', 'almost', 'ready', 'now', 'the', 'a', 'an',
+    // Embed site brands seen in page titles/headings.
+    'nxsha', 'vidlink', 'vidzee', 'vidsrc', 'videasy', 'smashy',
+    'smashystream', '2embed', 'multiembed', 'play4u', 'vidfast',
+    'netmirror', 'moviebox', 'hdhub4u',
+  };
+
+  static const Map<String, String> _roman = {
+    'ii': '2', 'iii': '3', 'iv': '4', 'v': '5', 'vi': '6',
+    'vii': '7', 'viii': '8', 'ix': '9', 'x': '10',
+    'one': '1', 'two': '2', 'three': '3', 'four': '4', 'five': '5',
+    'six': '6', 'seven': '7', 'eight': '8', 'nine': '9', 'ten': '10',
+  };
+
+  static String _fold(String input) {
+    var s = input.toLowerCase();
+    const fold = {
+      'ı': 'i', 'i̇': 'i', 'ş': 's', 'ğ': 'g', 'ü': 'u', 'ö': 'o',
+      'ç': 'c', 'â': 'a', 'î': 'i', 'û': 'u', 'é': 'e', 'è': 'e',
+      'á': 'a', 'à': 'a', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ñ': 'n',
+    };
+    fold.forEach((k, v) => s = s.replaceAll(k, v));
+    s = s.replaceAll(RegExp('[\u0300-\u036f]'), '');
+    return s.replaceAll('&', ' and ');
+  }
+
+  /// Identity tokens of a title: lowercased, punctuation removed,
+  /// years / language tags / site brands dropped, roman and word
+  /// numerals normalised to digits so "Part Two" == "Part 2" and
+  /// sequel numbers stay comparable.
+  static List<String> tokens(String title) {
+    final raw = _fold(title)
+        .replaceAll(RegExp(r"['’]"), '')
+        .split(RegExp(r'[^a-z0-9]+'))
+        .where((t) => t.isNotEmpty);
+    final out = <String>[];
+    var skipNextNumber = false;
+    for (final t in raw) {
+      if (t == 'season' || t == 'episode') {
+        skipNextNumber = true;
+        continue;
+      }
+      if (RegExp(r'^[se]\d{1,2}$').hasMatch(t)) continue;
+      final num = int.tryParse(t);
+      if (num != null && num >= 1900 && num <= 2099) continue;
+      if (skipNextNumber && num != null) {
+        skipNextNumber = false;
+        continue;
+      }
+      skipNextNumber = false;
+      final mapped = _roman[t] ?? t;
+      if (_filler.contains(mapped)) continue;
+      out.add(mapped);
+    }
+    return out;
+  }
+
+  static Set<String> _numbers(List<String> toks) =>
+      toks.where((t) => int.tryParse(t) != null).toSet();
+
+  /// Compare the expected catalogue title with one candidate string
+  /// taken from a server page (document title / og:title / heading).
+  ///
+  /// Mismatch is returned only on clear evidence:
+  /// - almost no token overlap with a meaningful candidate, or
+  /// - same base title but a different sequel/part number
+  ///   (Recep Ivedik 7 vs 8, Dune Part 1 vs Part 2).
+  /// A candidate that simply omits the sequel number is not a
+  /// mismatch (headings often shorten titles).
+  static TitleVerdict verdict(String expectedTitle, String candidate) {
+    final exp = tokens(expectedTitle).toSet();
+    final cand = tokens(candidate).toSet();
+    if (exp.isEmpty || cand.isEmpty) return TitleVerdict.inconclusive;
+
+    final overlap = exp.intersection(cand).length / exp.length;
+    final expNums = _numbers(exp.toList());
+    final candNums = _numbers(cand.toList());
+    final numberConflict = expNums.isNotEmpty &&
+        candNums.isNotEmpty &&
+        expNums.intersection(candNums).isEmpty;
+
+    // Shortened heading ("Dune" for "Dune: Part Two"): every
+    // candidate token belongs to the expected title.
+    if (cand.difference(exp).isEmpty && !numberConflict) {
+      return TitleVerdict.match;
+    }
+    if (overlap >= 0.6) {
+      return numberConflict
+          ? TitleVerdict.mismatch
+          : TitleVerdict.match;
+    }
+    if (overlap <= 0.34) return TitleVerdict.mismatch;
+    return TitleVerdict.inconclusive;
+  }
+
+  /// Verdict over several candidate strings from one page. Any clear
+  /// match wins (pages also carry recommendation headings); a clear
+  /// mismatch with no match anywhere is a mismatch.
+  static TitleVerdict verdictForCandidates(
+    String expectedTitle,
+    Iterable<String> candidates,
+  ) {
+    var sawMismatch = false;
+    for (final c in candidates) {
+      final v = verdict(expectedTitle, c);
+      if (v == TitleVerdict.match) return TitleVerdict.match;
+      if (v == TitleVerdict.mismatch) sawMismatch = true;
+    }
+    return sawMismatch
+        ? TitleVerdict.mismatch
+        : TitleVerdict.inconclusive;
+  }
+
+  static String _stripTags(String html) => html
+      .replaceAll(RegExp(r'<[^>]+>'), ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&nbsp;', ' ')
+      .trim();
+
+  /// Candidate title strings from an embed page: <title>, og:title
+  /// and <h1> only. <h2> is skipped on purpose — recommendation
+  /// rails use it for other titles.
+  static List<String> extractCandidates(String html) {
+    final out = <String>[];
+    final title = RegExp(r'<title[^>]*>([\s\S]*?)</title>',
+            caseSensitive: false)
+        .firstMatch(html);
+    if (title != null) out.add(_stripTags(title.group(1)!));
+    final og = RegExp(
+            r'''<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']+)["']''',
+            caseSensitive: false)
+        .firstMatch(html);
+    if (og != null) out.add(_stripTags(og.group(1)!));
+    final ogAlt = RegExp(
+            r'''<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:title["']''',
+            caseSensitive: false)
+        .firstMatch(html);
+    if (ogAlt != null) out.add(_stripTags(ogAlt.group(1)!));
+    for (final h1 in RegExp(r'<h1[^>]*>([\s\S]*?)</h1>',
+            caseSensitive: false)
+        .allMatches(html)
+        .take(3)) {
+      out.add(_stripTags(h1.group(1)!));
+    }
+    return out.where((c) => c.isNotEmpty).toList();
+  }
+
+  /// Duration as a secondary signal only. An extended cut or a
+  /// catalogue runtime error must never reject a server alone, so
+  /// this fires only on an extreme difference: more than double or
+  /// under 45% of the expected runtime AND over an hour apart
+  /// (e.g. a ~95 min title serving a 3h14m different film).
+  /// Unknown/short expected runtime never fires.
+  static bool isExtremeDurationMismatch({
+    required int? expectedRuntimeMinutes,
+    required double durationSeconds,
+  }) {
+    if (expectedRuntimeMinutes == null || expectedRuntimeMinutes < 30) {
+      return false;
+    }
+    if (durationSeconds <= 0) return false;
+    final actualMinutes = durationSeconds / 60;
+    final diff = (actualMinutes - expectedRuntimeMinutes).abs();
+    if (diff <= 60) return false;
+    final ratio = actualMinutes / expectedRuntimeMinutes;
+    return ratio > 2.0 || ratio < 0.45;
+  }
+}

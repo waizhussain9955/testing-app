@@ -14,6 +14,7 @@ import '../services/server_failure_memory.dart';
 import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
 import '../services/player/stream_resolver_service.dart';
+import '../services/player/title_identity_logic.dart';
 import '../services/player/webview_player_service.dart';
 import '../utils/player/player_html_templates.dart';
 import '../widgets/player/audio_selection_sheet.dart';
@@ -262,6 +263,14 @@ class _PlayerScreenState extends State<PlayerScreen>
           expectedRuntimeMinutes: _expectedRuntimeMinutes,
         )) {
       _rejectDummyStream(pos.duration);
+      return;
+    }
+    if (!_isOfflineMode &&
+        TitleIdentityLogic.isExtremeDurationMismatch(
+          expectedRuntimeMinutes: widget.movie.runtime,
+          durationSeconds: pos.duration,
+        )) {
+      _rejectWrongMovie();
       return;
     }
     // Don't overwrite a saved resume point with a fresh stream that is
@@ -544,6 +553,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         _rejectDummyStream(duration);
         return;
       }
+      if (duration != null &&
+          TitleIdentityLogic.isExtremeDurationMismatch(
+            expectedRuntimeMinutes: widget.movie.runtime,
+            durationSeconds: duration,
+          )) {
+        _rejectWrongMovie();
+        return;
+      }
     }
 
     if (!mounted) return;
@@ -584,6 +601,25 @@ class _PlayerScreenState extends State<PlayerScreen>
     _hasLoadedSuccessfully = false;
     _handleAutoFallback(
       'Server ne movie ki jagah ${durationSeconds.round()} second ka notice bheja, agla server try kar raha hoon.',
+      allowWhenLoaded: true,
+    );
+  }
+
+  /// The current server is playing a different title than the one
+  /// opened (page heading names another movie, or the stream
+  /// duration is wildly unlike this title's runtime). Treat it as
+  /// a server failure: remembered for this title, auto-fallback to
+  /// the next server; a user-pinned server shows the error instead
+  /// of auto-switching, same as other failures.
+  int _wrongMovieRejectedToken = -1;
+
+  void _rejectWrongMovie() {
+    if (_wrongMovieRejectedToken == _activeLoadToken) return;
+    _wrongMovieRejectedToken = _activeLoadToken;
+    _playbackStarted = false;
+    _hasLoadedSuccessfully = false;
+    _handleAutoFallback(
+      'Is server par ghalat movie chal rahi hai, agla server try kar raha hoon.',
       allowWhenLoaded: true,
     );
   }
@@ -679,6 +715,18 @@ class _PlayerScreenState extends State<PlayerScreen>
               _contentNotFound = true;
               _lastErrorReason = reason;
             });
+          }
+        } else if (msg.startsWith('PAGE_TITLE:')) {
+          if (!_isOfflineMode) {
+            final pageTitle =
+                Uri.decodeComponent(msg.substring('PAGE_TITLE:'.length));
+            final verdict = TitleIdentityLogic.verdictForCandidates(
+              widget.movie.title,
+              pageTitle.split(' | '),
+            );
+            if (verdict == TitleVerdict.mismatch) {
+              _rejectWrongMovie();
+            }
           }
         } else if (msg == 'ENTER_FULLSCREEN' && !_isLandscape) {
           _toggleOrientation();
@@ -1475,6 +1523,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         function checkContent() {
           var b = document.body ? (document.body.innerText || '') : '';
           var t = document.title || '';
+          try {
+            var h1 = document.querySelector('h1');
+            var heading = h1 ? (h1.innerText || '') : '';
+            if (window.StreamMaxBridge && (t || heading)) {
+              window.StreamMaxBridge.postMessage(
+                  'PAGE_TITLE:' + encodeURIComponent(t + ' | ' + heading));
+            }
+          } catch(e) {}
           var hasCaptcha = !!document.querySelector('.captcha-button, .g-recaptcha, .h-captcha');
           if (hasCaptcha ||
               b.includes("We Couldn't Find This Content") ||

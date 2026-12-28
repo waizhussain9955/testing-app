@@ -1,0 +1,111 @@
+import '../lib/services/player/title_identity_logic.dart';
+
+int _failures = 0;
+
+void check(String name, Object? actual, Object? expected) {
+  if (actual == expected) {
+    print('PASS $name');
+  } else {
+    _failures++;
+    print('FAIL $name: got $actual, want $expected');
+  }
+}
+
+void main() {
+  // Abdul's screenshot: Recep Ivedik 8 page serving another film.
+  check(
+    'recep vs other film heading',
+    TitleIdentityLogic.verdict(
+        'Recep Ivedik 8 - Part 1: On Tab', 'Jawan (2023) Hindi Dubbed'),
+    TitleVerdict.mismatch,
+  );
+  check(
+    'same title with year and hindi suffix',
+    TitleIdentityLogic.verdict('Minnal Murali',
+        'Watch Minnal Murali (2021) Hindi Dubbed Online Free'),
+    TitleVerdict.match,
+  );
+  check(
+    'endgame heading',
+    TitleIdentityLogic.verdict(
+        'Avengers: Endgame', 'Watch Avengers: Endgame'),
+    TitleVerdict.match,
+  );
+  check(
+    'sequel number mismatch',
+    TitleIdentityLogic.verdict('Recep Ivedik 8', 'Recep Ivedik 7'),
+    TitleVerdict.mismatch,
+  );
+  check(
+    'part mismatch',
+    TitleIdentityLogic.verdict('Dune: Part Two', 'Dune Part 1'),
+    TitleVerdict.mismatch,
+  );
+  check(
+    'part word equals digit',
+    TitleIdentityLogic.verdict('Dune: Part Two', 'Dune: Part 2 (2024)'),
+    TitleVerdict.match,
+  );
+  check(
+    'omitted sequel number is not mismatch',
+    TitleIdentityLogic.verdict('Dune: Part Two', 'Dune'),
+    TitleVerdict.match,
+  );
+  check(
+    'site brand only is inconclusive',
+    TitleIdentityLogic.verdict('Minnal Murali', 'Nxsha'),
+    TitleVerdict.inconclusive,
+  );
+  check(
+    'almost ready shell is inconclusive',
+    TitleIdentityLogic.verdict('Avengers: Endgame', 'Almost Ready'),
+    TitleVerdict.inconclusive,
+  );
+  check(
+    'punctuation and case variant',
+    TitleIdentityLogic.verdict(
+        'Spider-Man: No Way Home', 'spider man no way home'),
+    TitleVerdict.match,
+  );
+  check(
+    'turkish diacritics',
+    TitleIdentityLogic.verdict('Recep İvedik 8', 'Recep Ivedik 8'),
+    TitleVerdict.match,
+  );
+  check(
+    'candidates any match wins',
+    TitleIdentityLogic.verdictForCandidates(
+        'Minnal Murali', ['Nxsha', 'Watch Minnal Murali']),
+    TitleVerdict.match,
+  );
+  check(
+    'extract candidates',
+    TitleIdentityLogic.extractCandidates(
+            '<title>Watch Minnal Murali | Nxsha</title><h1>Minnal Murali</h1>')
+        .length,
+    2,
+  );
+  check(
+    'extreme duration wrong film',
+    TitleIdentityLogic.isExtremeDurationMismatch(
+        expectedRuntimeMinutes: 95, durationSeconds: 3 * 3600 + 14 * 60),
+    true,
+  );
+  check(
+    'extended cut not rejected',
+    TitleIdentityLogic.isExtremeDurationMismatch(
+        expectedRuntimeMinutes: 120, durationSeconds: 150 * 60),
+    false,
+  );
+  check(
+    'unknown runtime not rejected',
+    TitleIdentityLogic.isExtremeDurationMismatch(
+        expectedRuntimeMinutes: null, durationSeconds: 3 * 3600),
+    false,
+  );
+
+  if (_failures > 0) {
+    throw StateError('$_failures title identity checks failed');
+  }
+  print('All title identity checks passed');
+}
