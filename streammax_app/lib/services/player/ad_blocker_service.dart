@@ -370,7 +370,18 @@ class AdBlockerService {
           'click allow to continue',
           'subscribe to notifications',
           'congratulations you won',
-          'claim your prize'
+          'claim your prize',
+          'click here to see your reward',
+          'see your reward',
+          '(1) congratulations',
+          // Age-gate ad cards injected over embed players (Nxsha
+          // 18+ popup, Abdul screenshot 2026-12-28). This is the
+          // provider's ad, not the app's own parental PIN (Flutter
+          // UI, never in this DOM), so removing the card is safe.
+          'are you over 18',
+          'age-restricted content',
+          'confirm your age to continue',
+          'verify your age to continue'
         ];
         var adHostMarks = [
           'adsterra', 'ad-maven', 'admaven', 'unlockr', 'doubleclick',
@@ -504,6 +515,23 @@ class AdBlockerService {
                     (z >= 10000 || marked || anchorBad)) {
                   // Invisible popunder layer over the player: the tap
                   // must reach the video, not the ad.
+                  cand.setAttribute('data-sm-blocked', '1');
+                  cand.style.pointerEvents = 'none';
+                  cand.style.display = 'none';
+                } else if (r.width >= 70 && r.width <= 300 &&
+                    r.height >= 70 && r.height <= 300 &&
+                    Math.abs(r.width - r.height) <= r.width * 0.35 &&
+                    r.bottom >= vh - 40 &&
+                    cand.querySelector &&
+                    cand.querySelector('img, canvas') &&
+                    (marked || anchorBad ||
+                     /promo|reward|gift|prize|bonus|offer/i.test(
+                         cand.innerHTML || ''))) {
+                  // Large circular promo orb floating over the player
+                  // controls (VidZee screenshot 2026-12-28). Narrow:
+                  // fixed/absolute or ad-marked candidates only, no
+                  // video/controls inside (checked above), promo
+                  // wording or an untrusted link required.
                   cand.setAttribute('data-sm-blocked', '1');
                   cand.style.pointerEvents = 'none';
                   cand.style.display = 'none';

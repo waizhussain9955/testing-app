@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import '../../models/movie.dart';
 import '../api_service.dart';
 import '../server_config_service.dart';
+import '../server_failure_memory.dart';
 import '../moviebox_service.dart';
 import '../netmirror_service.dart';
 import '../../providers/hdhub4u_provider.dart';
@@ -158,11 +159,149 @@ class StreamResolverService {
         .where((s) => detectMediaKind(s.url) != StreamMediaKind.invalid)
         .toList();
 
+    // Server-list honesty: hide servers that already failed for this
+    // title, and embed servers whose page definitely says not-found.
+    final honestServers = await filterServersForTitle(
+      movie: movie,
+      servers: honestServers,
+      isTv: isTv,
+      season: season,
+      episode: episode,
+    );
+
     return (
-      servers: validServers,
+      servers: honestServers,
       movieBoxUrl: movieBoxUrl,
       netMirrorUrl: netMirrorUrl,
     );
+  }
+
+  /// Hide servers that should not be offered for this title:
+  /// - servers remembered as failed for this exact title/episode
+  ///   (see [ServerFailureMemory], 7-day expiry), and
+  /// - embed servers whose page definitely answers not-found
+  ///   (HTTP 404/410 or a visible not-found message).
+  ///
+  /// Embed probes run in parallel with a short bound and fail OPEN:
+  /// a timeout, 403/429/5xx or any inconclusive answer keeps the
+  /// server listed, because region/bot blocks must not hide a server
+  /// that works from the user's phone. Provider/direct servers
+  /// (MovieBox, NetMirror, HDHub4u, Play4u) are already
+  /// availability-gated and are not probed here.
+  ///
+  /// The list is renumbered after filtering. It is never emptied:
+  /// if everything would be hidden, the first server stays so the
+  /// user is never trapped with no way to try.
+  static Future<List<StreamServer>> filterServersForTitle({
+    required Movie movie,
+    required List<StreamServer> servers,
+    bool isTv = false,
+    int season = 1,
+    int episode = 1,
+    bool probeEmbeds = true,
+  }) async {
+    if (servers.isEmpty) return servers;
+    await ServerFailureMemory.ensureLoaded()
+        .timeout(const Duration(seconds: 1), onTimeout: () {})
+        .catchError((_) {});
+    final mediaType = isTv ? 'tv' : 'movie';
+    var kept = servers
+        .where((s) => !ServerFailureMemory.isFailed(
+              mediaType: mediaType,
+              tmdbId: movie.id,
+              season: season,
+              episode: episode,
+              configId: s.configId,
+            ))
+        .toList();
+
+    if (probeEmbeds && kept.length > 1) {
+      final config = ServerConfigService.current;
+      final embedServers = kept.where((s) {
+        final entry = s.configId == null ? null : config.byId(s.configId!);
+        return entry != null && entry.isEmbed && entry.id != 'play4u';
+      }).toList();
+      if (embedServers.isNotEmpty) {
+        final results = await Future.wait<bool>(
+          embedServers.map((s) => _embedDefinitelyNotFound(s.url)),
+        ).timeout(
+          const Duration(seconds: 3),
+          onTimeout: () => List<bool>.filled(embedServers.length, false),
+        ).catchError(
+          (_) => List<bool>.filled(embedServers.length, false),
+        );
+        final deadIds = <String>{};
+        for (var i = 0; i < embedServers.length; i++) {
+          if (results[i] && embedServers[i].configId != null) {
+            deadIds.add(embedServers[i].configId!);
+            ServerFailureMemory.recordFailure(
+              mediaType: mediaType,
+              tmdbId: movie.id,
+              season: season,
+              episode: episode,
+              configId: embedServers[i].configId,
+            );
+          }
+        }
+        if (deadIds.isNotEmpty) {
+          kept = kept.where((s) => !deadIds.contains(s.configId)).toList();
+        }
+      }
+    }
+
+    if (kept.isEmpty) kept = [servers.first];
+    return _renumber(kept);
+  }
+
+  static List<StreamServer> _renumber(List<StreamServer> servers) {
+    final labelRe = RegExp(r'^Server \d+ \((.*)\)$');
+    return [
+      for (var i = 0; i < servers.length; i++)
+        StreamServer(
+          id: i + 1,
+          name:
+              'Server ${i + 1} (${labelRe.firstMatch(servers[i].name)?.group(1) ?? servers[i].name})',
+          quality: servers[i].quality,
+          url: servers[i].url,
+          backupUrl: servers[i].backupUrl,
+          status: servers[i].status,
+          configId: servers[i].configId,
+        ),
+    ];
+  }
+
+  /// True only on a definite not-found answer. Visible text only:
+  /// script/style payloads are stripped first, because some players
+  /// (Nxsha) carry a hidden "PAGE NOT FOUND" boundary in their JS
+  /// bundle even when the player page itself is fine.
+  static Future<bool> _embedDefinitelyNotFound(String rawUrl) async {
+    try {
+      final res = await http.get(
+        Uri.parse(rawUrl.split('#').first),
+        headers: const {
+          'User-Agent':
+              'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
+        },
+      ).timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 404 || res.statusCode == 410) return true;
+      if (res.statusCode != 200) return false;
+      var body = res.body.toLowerCase();
+      body = body.replaceAll(
+          RegExp(r'<script[\s\S]*?</script>'), ' ');
+      body = body.replaceAll(RegExp(r'<style[\s\S]*?</style>'), ' ');
+      body = body.replaceAll(RegExp(r'<[^>]+>'), ' ');
+      const markers = [
+        'media not found',
+        'video not found',
+        'content not found',
+        "we couldn't find this content",
+        'episode is not available',
+        'cannot get /',
+      ];
+      return markers.any(body.contains);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Performs a fast HEAD/GET reachability check for a server URL.

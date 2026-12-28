@@ -10,6 +10,7 @@ import '../services/download_service.dart';
 import '../services/firebase_service.dart';
 import '../services/moviebox_service.dart';
 import '../services/server_config_service.dart';
+import '../services/server_failure_memory.dart';
 import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
 import '../services/player/stream_resolver_service.dart';
@@ -547,6 +548,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     if (!mounted) return;
     _loadWatchdogTimer?.cancel();
+    _clearCurrentServerFailure();
     if ((widget.autoDownloadOnPlay && !_autoDownloadDone) ||
         _pendingAutoDownload) {
       _autoDownloadDone = true;
@@ -586,6 +588,63 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  /// First open goes through widget.servers, not the resolver, so
+  /// apply the same server-list honesty filter here before loading:
+  /// remembered per-title failures and definite not-found embeds are
+  /// hidden and the list is renumbered. Bounded and fail-open.
+  Future<void> _filterInitialServersThenSetup() async {
+    try {
+      final filtered = await StreamResolverService.filterServersForTitle(
+        movie: widget.movie,
+        servers: _currentServers,
+        isTv: widget.movie.mediaType == 'tv',
+        season: _progressSeason ?? widget.seasonNumber ?? 1,
+        episode: _progressEpisode ?? widget.episodeNumber ?? 1,
+      ).timeout(const Duration(seconds: 4),
+          onTimeout: () => _currentServers);
+      if (!mounted) return;
+      if (filtered.isNotEmpty) {
+        setState(() {
+          _currentServers = filtered;
+          if (_selectedServerIndex >= _currentServers.length) {
+            _selectedServerIndex = 0;
+          }
+        });
+      }
+    } catch (_) {}
+    if (mounted) _setupStreamingController();
+  }
+
+  void _rememberCurrentServerFailure({int days = 7}) {
+    if (_isOfflineMode) return;
+    if (_selectedServerIndex < 0 ||
+        _selectedServerIndex >= _currentServers.length) {
+      return;
+    }
+    ServerFailureMemory.recordFailure(
+      mediaType: widget.movie.mediaType == 'tv' ? 'tv' : 'movie',
+      tmdbId: widget.movie.id,
+      season: _progressSeason ?? widget.seasonNumber ?? 1,
+      episode: _progressEpisode ?? widget.episodeNumber ?? 1,
+      configId: _currentServers[_selectedServerIndex].configId,
+      days: days,
+    );
+  }
+
+  void _clearCurrentServerFailure() {
+    if (_selectedServerIndex < 0 ||
+        _selectedServerIndex >= _currentServers.length) {
+      return;
+    }
+    ServerFailureMemory.clearFailure(
+      mediaType: widget.movie.mediaType == 'tv' ? 'tv' : 'movie',
+      tmdbId: widget.movie.id,
+      season: _progressSeason ?? widget.seasonNumber ?? 1,
+      episode: _progressEpisode ?? widget.episodeNumber ?? 1,
+      configId: _currentServers[_selectedServerIndex].configId,
+    );
+  }
+
   void _initPlayer() {
     _webController = WebViewPlayerService.createController(
       onBridgeMessage: (msg) {
@@ -607,7 +666,15 @@ class _PlayerScreenState extends State<PlayerScreen>
               : 'Content not found on server';
           if (!_playbackStarted) {
             _handleAutoFallback(reason, allowWhenLoaded: true);
+          } else if (reason.contains('sirf awaz')) {
+            // Audio-only stream: treat as failure and move on, even
+            // though playback technically started.
+            _rememberCurrentServerFailure();
+            _playbackStarted = false;
+            _hasLoadedSuccessfully = false;
+            _handleAutoFallback(reason, allowWhenLoaded: true);
           } else {
+            _rememberCurrentServerFailure();
             setState(() {
               _contentNotFound = true;
               _lastErrorReason = reason;
@@ -624,7 +691,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_isOfflineMode) {
       _startOfflinePlayback();
     } else {
-      _setupStreamingController();
+      _filterInitialServersThenSetup();
     }
   }
 
@@ -1195,13 +1262,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     _loadWatchdogTimer = Timer(const Duration(seconds: 22), () {
       if (mounted &&
           loadToken == _activeLoadToken &&
-          !_playbackStarted &&
-          !_hasLoadedSuccessfully) {
-        setState(() {
-          _isLoading = false;
-          _contentNotFound = true;
-          _lastErrorReason ??= 'Server timed out responding';
-        });
+          !_playbackStarted) {
+        // A plain timeout can be the network, so it is remembered
+        // for 1 day only; auto-fallback instead of leaving the user
+        // stuck on a dead server (pinned server shows the error).
+        _handleAutoFallback(
+          'Server jawab nahi de raha, agla server try kar raha hoon.',
+          allowWhenLoaded: true,
+          rememberDays: 1,
+        );
       }
     });
   }
@@ -1373,6 +1442,23 @@ class _PlayerScreenState extends State<PlayerScreen>
                 }
               });
             }
+            // Audio-only / frozen-picture stream: clock advances but
+            // there is no video frame at all (videoWidth 0) for over
+            // 12 seconds. Report it as a server failure so the app
+            // auto-falls-back instead of leaving a poster + voice.
+            if (!v.paused && v.currentTime > 1 && v.videoWidth === 0) {
+              if (!v._smAudioOnlySince) v._smAudioOnlySince = Date.now();
+              if (Date.now() - v._smAudioOnlySince > 12000 &&
+                  !v._smAudioOnlyReported) {
+                v._smAudioOnlyReported = true;
+                if (window.StreamMaxBridge) {
+                  window.StreamMaxBridge.postMessage(
+                      'STREAM_ERROR:Is server par sirf awaz aa rahi hai, tasveer nahi. Agla server try kar raha hoon.');
+                }
+              }
+            } else if (v.videoWidth > 0) {
+              v._smAudioOnlySince = 0;
+            }
             if (!v.paused && v.currentTime > 0) {
               // Sound must stay ON on every server: players often start
               // muted for autoplay and never unmute themselves.
@@ -1465,7 +1551,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
-  void _handleAutoFallback(String reason, {bool allowWhenLoaded = false}) {
+  void _handleAutoFallback(String reason,
+      {bool allowWhenLoaded = false, int rememberDays = 7}) {
     // Offline playback must never fall back to online servers: with
     // Wi-Fi off that only produces a confusing internet error and ad
     // pages instead of the downloaded file.
@@ -1483,6 +1570,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     if (_playbackStarted) return;
     if (_hasLoadedSuccessfully && !allowWhenLoaded) return;
+    _rememberCurrentServerFailure(days: rememberDays);
 
     // Never auto-override a server the user explicitly selected.
     if (_userPinnedServer) {
@@ -1555,7 +1643,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           backgroundColor: const Color(0xF0131720),
           content: Text(
             auto
-                ? 'Auto-connecting: Server ${index + 1}...'
+                ? (_lastErrorReason != null &&
+                        _lastErrorReason!.isNotEmpty
+                    ? _lastErrorReason!
+                    : 'Auto-connecting: Server ${index + 1}...')
                 : 'Switched to Server ${index + 1}',
             style: const TextStyle(
               color: Colors.white,
