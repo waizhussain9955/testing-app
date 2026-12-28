@@ -104,6 +104,27 @@ void main() {
     false,
   );
 
+  check(
+    'browser block open in chrome',
+    TitleIdentityLogic.isBrowserBlocked('Please open in Chrome to watch'),
+    true,
+  );
+  check(
+    'browser block curly apostrophe',
+    TitleIdentityLogic.isBrowserBlocked('Your browser can’t play this video'),
+    true,
+  );
+  check(
+    'browser block unsupported',
+    TitleIdentityLogic.isBrowserBlocked('Unsupported browser'),
+    true,
+  );
+  check(
+    'normal player text not browser blocked',
+    TitleIdentityLogic.isBrowserBlocked('Watch Minnal Murali Hindi Dubbed'),
+    false,
+  );
+
   if (_failures > 0) {
     throw StateError('$_failures title identity checks failed');
   }

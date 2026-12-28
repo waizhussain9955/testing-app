@@ -7,6 +7,20 @@ void showServerSelectionSheet({
   required int selectedIndex,
   required ValueChanged<int> onSelectServer,
 }) {
+  // Visible cap: best 5 only, plus the selected server and any
+  // Hindi Watch pin beyond the cap. Returned index is the
+  // original pool index, not the capped-list position.
+  final visibleIndices = <int>[
+    for (var i = 0; i < servers.length && i < 5; i++) i,
+  ];
+  for (var i = 5; i < servers.length; i++) {
+    final s = servers[i];
+    if (i == selectedIndex ||
+        s.configId == 'hdhub4u' ||
+        s.url.toLowerCase().contains('hdplay4u.tv')) {
+      visibleIndices.add(i);
+    }
+  }
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -64,9 +78,8 @@ void showServerSelectionSheet({
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        ...servers.asMap().entries.map((entry) {
-                          final idx = entry.key;
-                          final s = entry.value;
+                        ...visibleIndices.map((idx) {
+                          final s = servers[idx];
                           final isSelected = idx == selectedIndex;
                           return Container(
                             margin: const EdgeInsets.only(bottom: 8),
@@ -89,7 +102,7 @@ void showServerSelectionSheet({
                                     ? const Color(0xFFE50914)
                                     : const Color(0xFF2B3244),
                                 child: Text(
-                                  '${idx + 1}',
+                                  '${visibleIndices.indexOf(idx) + 1}',
                                   style: TextStyle(
                                     color: isSelected
                                         ? Colors.white

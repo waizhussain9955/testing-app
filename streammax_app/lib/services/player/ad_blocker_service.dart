@@ -8,16 +8,24 @@ class AdBlockerService {
     'vidlink.pro',
     'vidfast.vc',
     'nxsha.space',
-    'vidzee.wtf',
     'vidsrc.sh',
     'videasy.org',
-    'vidsrc.cc',
     'vidsrc.buzz',
+    // 2026-12-28 scorecard additions (vidzee/vidsrc.cc/
+    // multiembed disabled, their hosts removed).
+    'bingeapi.st',
+    'streamflix.one',
+    'xxiku.com',
+    'embedmaster.link',
+    'viduki.net',
+    'vidcore.to',
+    'vidup.to',
+    'vidsrc.pm',
+    'screenscape.me',
     'cloudnestra.com',
     'prorcp.com',
     'videasy.net',
     'streamingnow.mov',
-    'multiembed.mov',
     '2embed.cc',
     '2embed.org',
     '2embed.skin',
@@ -381,7 +389,12 @@ class AdBlockerService {
           'are you over 18',
           'age-restricted content',
           'confirm your age to continue',
-          'verify your age to continue'
+          'verify your age to continue',
+          'spin to win',
+          'you won',
+          'claim now',
+          '18+ only',
+          'adults only'
         ];
         var adHostMarks = [
           'adsterra', 'ad-maven', 'admaven', 'unlockr', 'doubleclick',
@@ -408,8 +421,27 @@ class AdBlockerService {
           return !!(el.querySelector &&
               el.querySelector('video, button, select, input, textarea'));
         };
+        var normalizeViewport = function() {
+          try {
+            var meta = document.querySelector('meta[name="viewport"]');
+            if (!meta) {
+              meta = document.createElement('meta');
+              meta.setAttribute('name', 'viewport');
+              if (document.head) document.head.appendChild(meta);
+            }
+            var want = 'width=device-width, initial-scale=1, ' +
+                'maximum-scale=1, user-scalable=no, viewport-fit=cover';
+            if (meta.getAttribute('content') !== want) {
+              meta.setAttribute('content', want);
+            }
+          } catch(e) {}
+        };
         var cleanupAds = function() {
           try {
+            // Main-frame viewport lock: embed pages shipping a
+            // desktop/zoomed viewport made the picture shake and
+            // zoom on rotation.
+            normalizeViewport();
             var nodes = document.querySelectorAll('div, section, aside');
             for (var i = 0; i < nodes.length; i++) {
               var el = nodes[i];
@@ -474,6 +506,65 @@ class AdBlockerService {
               if (bad && fr.parentElement) {
                 fr.parentElement.removeChild(fr);
               }
+            }
+            // Basketball / spin-wheel game overlays (VidZee-style
+            // ad game over the player). Narrow: fixed/absolute,
+            // high-z or ad-marked or untrusted link/frame, holds
+            // canvas/iframe/img, game wording, and NO video and no
+            // trusted player frame inside.
+            var gameRe = /basketball|shoot|score|spin|wheel|slot/i;
+            var gameNodes = document.querySelectorAll(
+                'div, section, aside, a');
+            for (var g = 0; g < gameNodes.length; g++) {
+              var gel = gameNodes[g];
+              if (!gel.parentElement || gel === document.body) continue;
+              if (gel.getAttribute &&
+                  gel.getAttribute('data-sm-blocked')) continue;
+              if (gel.querySelector && gel.querySelector('video')) continue;
+              var gtxt = (gel.textContent || '');
+              if (gtxt.length > 500) continue;
+              if (!gameRe.test(gtxt) &&
+                  !gameRe.test(gel.innerHTML || '')) continue;
+              if (!gel.querySelector ||
+                  !gel.querySelector('canvas, iframe, img')) continue;
+              var gframe = gel.querySelector('iframe');
+              // Any trusted player frame inside protects the
+              // whole container, even beside an ad frame.
+              var gframes = gel.querySelectorAll('iframe');
+              var hasTrustedFrame = false;
+              for (var gf = 0; gf < gframes.length; gf++) {
+                var gsrc = gframes[gf].getAttribute('src') || '';
+                if (gsrc && !isUntrustedUrl(gsrc)) {
+                  hasTrustedFrame = true;
+                  break;
+                }
+              }
+              if (hasTrustedFrame) continue;
+              var gpos = gel.style &&
+                  (gel.style.position === 'fixed' ||
+                   gel.style.position === 'absolute');
+              var gz = parseInt(
+                  (gel.style && gel.style.zIndex) || '0', 10) || 0;
+              if (!gpos || gz === 0) {
+                try {
+                  var cs = window.getComputedStyle(gel);
+                  if (!gpos) {
+                    gpos = cs.position === 'fixed' ||
+                        cs.position === 'absolute';
+                  }
+                  if (gz === 0) gz = parseInt(cs.zIndex || '0', 10) || 0;
+                } catch(e) {}
+              }
+              if (!gpos) continue;
+              var guntrusted =
+                  (gel.tagName === 'A' &&
+                      isUntrustedUrl(gel.getAttribute('href') || '')) ||
+                  (gframe && isUntrustedUrl(
+                      gframe.getAttribute('src') || ''));
+              if (gz < 1000 && !hasAdMarker(gel) && !guntrusted) continue;
+              gel.setAttribute('data-sm-blocked', '1');
+              gel.style.pointerEvents = 'none';
+              gel.style.display = 'none';
             }
             // First-click click-catcher overlays and sticky banners.
             // Only inline-positioned or ad-marked candidates are even

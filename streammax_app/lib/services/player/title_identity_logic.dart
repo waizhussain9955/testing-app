@@ -20,8 +20,35 @@ class TitleIdentityLogic {
     // Embed site brands seen in page titles/headings.
     'nxsha', 'vidlink', 'vidzee', 'vidsrc', 'videasy', 'smashy',
     'smashystream', '2embed', 'multiembed', 'play4u', 'vidfast',
-    'netmirror', 'moviebox', 'hdhub4u',
+    'netmirror', 'moviebox', 'hdhub4u', 'bingeapi', 'streamflix',
+    'xxiku', 'embedmaster', 'viduki', 'vidcore', 'vidup',
+    'screenscape',
   };
+
+  /// Page text that means the embed refuses this browser/WebView
+  /// outright (it will never play here, however long the user
+  /// waits). A definite rejection, like a not-found page: the
+  /// server is hidden for the title and playback falls back.
+  static const List<String> browserBlockMarkers = [
+    'open in chrome',
+    "browser can't play",
+    'browser cannot play',
+    "can't play in this browser",
+    'cannot play in this browser',
+    'unsupported browser',
+    'your browser is not supported',
+    'use chrome',
+    'switch to chrome',
+    'playback not supported in this browser',
+  ];
+
+  /// True when [text] (visible page text, any case) carries a
+  /// browser-block message. Curly apostrophes are normalised so
+  /// "browser can’t play" matches too.
+  static bool isBrowserBlocked(String text) {
+    final lower = text.toLowerCase().replaceAll('’', "'");
+    return browserBlockMarkers.any(lower.contains);
+  }
 
   static const Map<String, String> _roman = {
     'ii': '2', 'iii': '3', 'iv': '4', 'v': '5', 'vi': '6',

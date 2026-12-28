@@ -31,6 +31,21 @@ Future<void> showDownloadServerSheet({
   /// (detail screen opens the Hindi player and auto-downloads).
   VoidCallback? onWatchOnlyTap,
 }) {
+  // Visible cap: best 5 only, plus the playing server and any
+  // Hindi Watch server beyond the cap. The index handed back is
+  // the original pool index.
+  final visibleIndices = <int>[
+    for (var i = 0; i < servers.length && i < 5; i++) i,
+  ];
+  for (var i = 5; i < servers.length; i++) {
+    final s = servers[i];
+    if (i == currentServerIndex ||
+        s.configId == 'hdhub4u' ||
+        s.url.toLowerCase().contains('hdplay4u.tv') ||
+        s.url.toLowerCase().contains('play4u.org')) {
+      visibleIndices.add(i);
+    }
+  }
   return showModalBottomSheet(
     context: context,
     backgroundColor: const Color(0xFF131720),
@@ -113,9 +128,8 @@ Future<void> showDownloadServerSheet({
                             onExtraRowTap();
                           },
                         ),
-                      ...servers.asMap().entries.map((entry) {
-                        final idx = entry.key;
-                        final s = entry.value;
+                      ...visibleIndices.map((idx) {
+                        final s = servers[idx];
                         final isPlaying = idx == currentServerIndex;
                         final isWatchOnly =
                             s.url.toLowerCase().contains('hdplay4u.tv') ||

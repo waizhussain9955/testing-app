@@ -85,6 +85,81 @@ c.apply_result(srv2, c.Result("inconclusive", "HTTP 403", 500), "2026-12-28")
 check("inconclusive keeps status and count",
       (srv2["status"], srv2["consecutiveFailures"]), ("alive", 1))
 
+# Browser-block pages are definite failures (never play in WebView).
+check("open in chrome fails",
+      c.classify(200, "<html><body>Please open in Chrome to watch</body></html>", 500).verdict,
+      "fail")
+check("unsupported browser fails",
+      c.classify(200, "<html><body>Unsupported browser</body></html>", 500).verdict,
+      "fail")
+check("browser-block words inside script do not fail",
+      c.classify(200, "<html><head><title>Watch Avengers: Endgame</title></head>"
+                      "<body><script>var x='open in chrome';</script>player</body></html>",
+                 500, expected_title=c.SAMPLE_TITLE).verdict,
+      "ok")
+
+# Sample title identity: wrong movie fails, brand-only is fine.
+check("wrong title page fails",
+      c.classify(200, "<html><head><title>Watch Jawan Hindi Dubbed</title></head>"
+                      "<body>player</body></html>",
+                 500, expected_title=c.SAMPLE_TITLE).verdict,
+      "fail")
+check("right title page ok",
+      c.classify(200, "<html><head><title>Watch Avengers: Endgame</title></head>"
+                      "<body>player</body></html>",
+                 500, expected_title=c.SAMPLE_TITLE).verdict,
+      "ok")
+check("brand-only page identity inconclusive, still ok",
+      c.classify(200, "<html><head><title>VidLink</title></head>"
+                      "<body>player shell</body></html>",
+                 500, expected_title=c.SAMPLE_TITLE).verdict,
+      "ok")
+check("tv wrong title fails",
+      c.title_identity_verdict(
+          "<title>Breaking Bad</title>", c.TV_SAMPLE_TITLE),
+      "mismatch")
+
+# TV template probed too: movie ok + tv fail = fail; both ok = ok.
+orig_http = c.http_probe
+try:
+    def fake_http(url, headers=None, data=None, method=None):
+        if "/tv/" in url or "type=tv" in url:
+            return 404, "not found", 300
+        return 200, "<title>Watch Avengers: Endgame</title>player", 300
+    c.http_probe = fake_http
+    check("tv route failure fails embed",
+          c.probe_embed({"id": "x", "kind": "embed",
+                         "movieUrlTemplate": "https://e.example/movie/{tmdb}",
+                         "tvUrlTemplate": "https://e.example/tv/{tmdb}/{season}/{episode}"}).verdict,
+          "fail")
+    def fake_http_ok(url, headers=None, data=None, method=None):
+        if "/tv/" in url:
+            return 200, "<title>Game of Thrones</title>player", 300
+        return 200, "<title>Watch Avengers: Endgame</title>player", 300
+    c.http_probe = fake_http_ok
+    check("movie+tv ok",
+          c.probe_embed({"id": "x", "kind": "embed",
+                         "movieUrlTemplate": "https://e.example/movie/{tmdb}",
+                         "tvUrlTemplate": "https://e.example/tv/{tmdb}/{season}/{episode}"}).verdict,
+          "ok")
+finally:
+    c.http_probe = orig_http
+
+# Inconclusive streak: 4 in a row demotes alive -> slow, ok resets.
+srv3 = {"id": "z", "status": "alive", "consecutiveFailures": 0}
+for _ in range(3):
+    c.apply_result(srv3, c.Result("inconclusive", "HTTP 403", 500), "2026-12-28")
+check("3 inconclusive keeps alive", srv3["status"], "alive")
+c.apply_result(srv3, c.Result("inconclusive", "HTTP 403", 500), "2026-12-28")
+check("4 inconclusive demotes to slow", srv3["status"], "slow")
+check("inconclusive streak recorded", srv3["consecutiveInconclusive"], 4)
+c.apply_result(srv3, c.Result("ok", "HTTP 200", 500), "2026-12-28")
+check("ok resets inconclusive streak", srv3["consecutiveInconclusive"], 0)
+srv4 = {"id": "w", "status": "dead", "consecutiveFailures": 2}
+for _ in range(5):
+    c.apply_result(srv4, c.Result("inconclusive", "HTTP 403", 500), "2026-12-28")
+check("inconclusive never revives dead", srv4["status"], "dead")
+
 if FAILURES:
     print("\nFAILURES:")
     for f in FAILURES:

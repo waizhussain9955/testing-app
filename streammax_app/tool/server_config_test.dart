@@ -27,13 +27,13 @@ void main() {
   check(parsed != null, 'shipped servers.json parses');
   check(
     ids(parsed!.ordered(hindi: false)) ==
-        'vidlink,vidsrc-buzz,vidzee,vidsrc-sh,videasy,vidsrc-cc,nxsha,smashy,2embed,multiembed,moviebox,netmirror,hdhub4u,vidfast,play4u',
-    'english order vidlink first, play4u last',
+        'vidlink,vidsrc-buzz,bingeapi,streamflix,xxiku,vidsrc-sh,videasy,embedmaster,viduki1,vidcore,vidup,vidsrc-pm,vidfast,moviebox,smashy,2embed,netmirror,hdhub4u,nxsha,screenscape,viduki2,play4u',
+    'english pool vidlink first, play4u last, disabled hidden',
   );
   check(
     ids(parsed.ordered(hindi: true)) ==
-        'play4u,nxsha,hdhub4u,moviebox,netmirror,smashy,vidzee,vidlink,vidsrc-sh,videasy,vidsrc-cc,2embed,multiembed,vidfast,vidsrc-buzz',
-    'hindi order play4u first, nxsha second, vidfast last',
+        'play4u,hdhub4u,nxsha,screenscape,viduki2,moviebox,vidlink,bingeapi,streamflix,xxiku,netmirror,smashy,vidfast,vidsrc-sh,videasy,embedmaster,viduki1,vidcore,vidup,vidsrc-pm,2embed,vidsrc-buzz',
+    'hindi pool play4u first, hdhub4u second, nxsha third',
   );
   check(
     ids(ServerConfig.defaults.ordered(hindi: false)) ==
@@ -98,6 +98,40 @@ void main() {
             .buildUrl(tmdbId: 1399, isTv: true, season: 1, episode: 2) ==
         'https://www.2embed.cc/embedtv/1399?s=1&e=2',
     '2embed tv query url',
+  );
+  // Scorecard-disabled servers stay in the file but hidden.
+  check(!parsed.isVisible('vidzee'), 'vidzee disabled by scorecard');
+  check(!parsed.isVisible('vidsrc-cc'), 'vidsrc-cc disabled by scorecard');
+  check(!parsed.isVisible('multiembed'), 'multiembed disabled by scorecard');
+  // ScreenScape needs an IMDb id (query template), else skipped.
+  check(
+    parsed.byId('screenscape')!.buildUrl(tmdbId: 299534) == null,
+    'screenscape without imdb is skipped',
+  );
+  check(
+    parsed
+            .byId('screenscape')!
+            .buildUrl(tmdbId: 299534, imdbId: 'tt4154796') ==
+        'https://screenscape.me/embed?type=movie&imdb=tt4154796',
+    'screenscape movie url',
+  );
+  check(
+    parsed
+            .byId('screenscape')!
+            .buildUrl(
+              tmdbId: 1399,
+              imdbId: 'tt0944947',
+              isTv: true,
+              season: 1,
+              episode: 2,
+            ) ==
+        'https://screenscape.me/embed?type=tv&imdb=tt0944947&s=1&e=2',
+    'screenscape tv url',
+  );
+  check(
+    parsed.byId('bingeapi')!.buildUrl(tmdbId: 299534) ==
+        'https://bingeapi.st/embed/movie/299534',
+    'bingeapi movie url',
   );
   check(
     parsed

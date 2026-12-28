@@ -24,6 +24,20 @@ request, and updates status fields with anti-flap rules:
 - Set "manualStatus": true on a server to pin its status by hand;
   the checker still reports it but never changes it.
 - Disabled servers ("enabled": false) are skipped entirely.
+- A visible browser-block page ("open in Chrome", "unsupported
+  browser", ...) is a failure: that embed will never play in the
+  app's WebView.
+- Embed probes check the sample title identity (Avengers:
+  Endgame movie, Game of Thrones S1E1 for the TV template): a
+  page clearly naming a different title fails (wrong movie),
+  a brand-only/JS-shell page is inconclusive on identity.
+- Both the movie and TV templates are probed; the worse verdict
+  wins, so a broken TV route cannot hide behind a working movie
+  route.
+- INCONCLUSIVE_RUNS_TO_SLOW (4) inconclusive runs in a row demote
+  an "alive" server to "slow" (pushed back, not hidden): a server
+  the checker can never confirm should not keep a top slot. A
+  clear ok/fail resets the streak.
 
 Stdlib only. Exit 0 even when servers fail (the workflow must not go
 red because a provider is down); exit 2 only for a broken config.
@@ -48,6 +62,7 @@ FAST_MS = 1500
 FAILURES_TO_DEAD = 2
 SLOW_RUNS_TO_SLOW = 2
 FAST_RUNS_TO_ALIVE = 3
+INCONCLUSIVE_RUNS_TO_SLOW = 4
 MAX_BODY_BYTES = 65536
 
 BROWSER_UA = (
@@ -66,6 +81,18 @@ SAMPLE = {
 }
 # vidsrc-buzz only carries one Urdu title in the app; sample that one.
 SAMPLE_OVERRIDES = {"vidsrc-buzz": {"tmdb": "233732"}}
+SAMPLE_TITLE = "Avengers Endgame"
+# TV template sample: a series every embed should carry.
+TV_SAMPLE = {
+    "tmdb": "1399",          # Game of Thrones
+    "imdb": "tt0944947",
+    "season": "1",
+    "episode": "1",
+    "season2": "01",
+    "episode2": "01",
+}
+TV_SAMPLE_TITLE = "Game of Thrones"
+TV_SAMPLE_OVERRIDES = {"vidsrc-buzz": {"tmdb": "233732"}}
 
 # Answers that prove nothing about Pakistan: keep previous status.
 INCONCLUSIVE_MARKERS = (
@@ -90,6 +117,20 @@ INCONCLUSIVE_CODES = {401, 403, 407, 429, 441}
 # and still gets sided after 2 failed runs.
 TRANSIENT_CODES = {502, 503, 504, 520, 521, 522, 523, 524}
 RETRY_PAUSE_S = 5
+
+# Visible page text meaning the embed refuses this browser.
+BROWSER_BLOCK_MARKERS = (
+    "open in chrome",
+    "browser can't play",
+    "browser cannot play",
+    "can't play in this browser",
+    "cannot play in this browser",
+    "unsupported browser",
+    "your browser is not supported",
+    "use chrome",
+    "switch to chrome",
+    "playback not supported in this browser",
+)
 
 # A 200 that is really a dead/parked placeholder page.
 PLACEHOLDER_MARKERS = (
@@ -150,15 +191,92 @@ def visible_text(body):
     return _SCRIPT_STYLE_RE.sub(" ", body)
 
 
-def classify(status, body, latency, ok_markers=()):
+_TITLE_FILLER = {
+    "watch", "watching", "online", "free", "stream", "streaming",
+    "player", "movie", "movies", "film", "full", "hd", "quality",
+    "hindi", "dubbed", "dub", "english", "subtitle", "subtitles",
+    "sub", "audio", "dual", "multi", "download", "youre", "you",
+    "are", "almost", "ready", "now", "the", "a", "an",
+    "nxsha", "vidlink", "vidzee", "vidsrc", "videasy", "smashy",
+    "smashystream", "2embed", "multiembed", "play4u", "vidfast",
+    "netmirror", "moviebox", "hdhub4u", "bingeapi", "streamflix",
+    "xxiku", "embedmaster", "viduki", "vidcore", "vidup",
+    "screenscape",
+}
+
+
+def _title_tokens(title):
+    toks = []
+    skip_next_number = False
+    for tok in re.split(r"[^a-z0-9]+", title.lower().replace("'", "")):
+        if not tok:
+            continue
+        if tok in ("season", "episode"):
+            skip_next_number = True
+            continue
+        if re.fullmatch(r"[se]\d{1,2}", tok):
+            continue
+        if tok.isdigit() and 1900 <= int(tok) <= 2099:
+            continue
+        if skip_next_number and tok.isdigit():
+            skip_next_number = False
+            continue
+        skip_next_number = False
+        if tok not in _TITLE_FILLER:
+            toks.append(tok)
+    return set(toks)
+
+
+def title_identity_verdict(body, expected_title):
+    """'match' / 'mismatch' / 'inconclusive' for a sample page.
+
+    Candidates are <title>, og:title and <h1> only, mirroring the
+    app. Any clear match wins; a clear mismatch with no match is a
+    wrong-movie page. Brand-only / JS-shell pages are inconclusive.
+    """
+    candidates = []
+    m = re.search(r"<title[^>]*>(.*?)</title>", body, re.I | re.S)
+    if m:
+        candidates.append(m.group(1))
+    m = re.search(
+        r'<meta[^>]+(?:property|name)=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']',
+        body, re.I)
+    if m:
+        candidates.append(m.group(1))
+    candidates += re.findall(r"<h1[^>]*>(.*?)</h1>", body, re.I | re.S)[:3]
+    expected = _title_tokens(expected_title)
+    if not expected:
+        return "inconclusive"
+    saw_mismatch = False
+    for cand in candidates:
+        cand = re.sub(r"<[^>]+>", " ", cand)
+        toks = _title_tokens(cand)
+        if not toks:
+            continue
+        if toks <= expected:
+            return "match"
+        overlap = len(expected & toks) / len(expected)
+        if overlap >= 0.6:
+            return "match"
+        if overlap <= 0.34:
+            saw_mismatch = True
+    return "mismatch" if saw_mismatch else "inconclusive"
+
+
+def classify(status, body, latency, ok_markers=(), expected_title=None):
     """Shared verdict logic for one HTTP response."""
     text = body.lower()
     if status in INCONCLUSIVE_CODES or any(m in text for m in INCONCLUSIVE_MARKERS):
         return Result("inconclusive", f"HTTP {status} (region/bot/token block?)", latency)
     if status >= 400:
         return Result("fail", f"HTTP {status}", latency)
-    if any(m in visible_text(body).lower() for m in PLACEHOLDER_MARKERS):
+    visible = visible_text(body).lower().replace("\u2019", "'")
+    if any(m in visible for m in BROWSER_BLOCK_MARKERS):
+        return Result("fail", f"HTTP {status} browser-block page", latency)
+    if any(m in visible for m in PLACEHOLDER_MARKERS):
         return Result("fail", f"HTTP {status} placeholder/not-found page", latency)
+    if expected_title and title_identity_verdict(body, expected_title) == "mismatch":
+        return Result("fail", f"HTTP {status} wrong title page", latency)
     if ok_markers and not any(m.lower() in text for m in ok_markers):
         return Result("fail", f"HTTP {status} but expected content missing", latency)
     if len(body.strip()) < 20:
@@ -166,18 +284,48 @@ def classify(status, body, latency, ok_markers=()):
     return Result("ok", f"HTTP {status}", latency)
 
 
-def probe_embed(server):
-    sample = {**SAMPLE, **SAMPLE_OVERRIDES.get(server["id"], {})}
-    template = server.get("movieUrlTemplate") or ""
-    if not template:
-        return Result("inconclusive", "no movieUrlTemplate to check")
+def _fill(template, sample):
     url = template
     for key, value in sample.items():
         url = url.replace("{" + key + "}", value)
+    return url
+
+
+def probe_embed(server):
+    sid = server["id"]
+    template = server.get("movieUrlTemplate") or ""
+    if not template:
+        return Result("inconclusive", "no movieUrlTemplate to check")
+    sample = {**SAMPLE, **SAMPLE_OVERRIDES.get(sid, {})}
+    url = _fill(template, sample)
     if "{" in url:
         return Result("inconclusive", f"unfilled placeholder in {url}")
+    # Buzz carries one Urdu title whose name we do not sample;
+    # identity-checking it against Endgame would false-fail it.
+    expected = None if sid in SAMPLE_OVERRIDES else SAMPLE_TITLE
     status, body, latency = http_probe(url)
-    return classify(status, body, latency)
+    movie = classify(status, body, latency, expected_title=expected)
+    if movie.verdict == "fail":
+        return movie
+    tv_template = server.get("tvUrlTemplate") or ""
+    if not tv_template:
+        return movie
+    tv_sample = {**TV_SAMPLE, **TV_SAMPLE_OVERRIDES.get(sid, {})}
+    tv_url = _fill(tv_template, tv_sample)
+    if "{" in tv_url:
+        return movie
+    tv_expected = None if sid in TV_SAMPLE_OVERRIDES else TV_SAMPLE_TITLE
+    status, body, tv_latency = http_probe(tv_url)
+    tv = classify(status, body, tv_latency, expected_title=tv_expected)
+    worst_latency = max(x for x in (movie.latency_ms, tv.latency_ms)
+                        if x is not None)
+    if tv.verdict == "fail":
+        return Result("fail", f"tv: {tv.detail}", worst_latency)
+    if "inconclusive" in (movie.verdict, tv.verdict):
+        detail = movie.detail if movie.verdict == "inconclusive" \
+            else f"tv: {tv.detail}"
+        return Result("inconclusive", detail, worst_latency)
+    return Result("ok", f"{movie.detail} movie+tv", worst_latency)
 
 
 def probe_moviebox():
@@ -245,12 +393,12 @@ def _probe_once(server):
 
 def _transient_code(result):
     """HTTP code if this failure is a transient 5xx, else None."""
-    if result.verdict != "fail" or not result.detail.startswith("HTTP "):
+    if result.verdict != "fail":
         return None
-    try:
-        code = int(result.detail.split()[1])
-    except (IndexError, ValueError):
+    m = re.search(r"HTTP (\d+)", result.detail)
+    if not m:
         return None
+    code = int(m.group(1))
     return code if code in TRANSIENT_CODES else None
 
 
@@ -286,9 +434,20 @@ def apply_result(server, result, today):
         return "manual status pinned, unchanged"
 
     if result.verdict == "inconclusive":
-        # Region/bot/token blocks say nothing about Pakistan.
-        return "inconclusive, status kept"
+        # Region/bot/token blocks say nothing about Pakistan, so
+        # never dead from here. But a server the checker can never
+        # confirm should not keep a top slot forever: after
+        # INCONCLUSIVE_RUNS_TO_SLOW in a row, demote alive -> slow
+        # (pushed back, still shown, revives on a clear ok).
+        streak = int(server.get("consecutiveInconclusive") or 0) + 1
+        server["consecutiveInconclusive"] = streak
+        if streak >= INCONCLUSIVE_RUNS_TO_SLOW and old_status == "alive":
+            server["status"] = "slow"
+            return (f"inconclusive x{streak}, alive -> slow "
+                    f"(unconfirmed too long)")
+        return f"inconclusive x{streak}, status kept"
 
+    server["consecutiveInconclusive"] = 0
     if result.verdict == "fail":
         failures += 1
         fast = 0

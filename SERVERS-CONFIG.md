@@ -15,12 +15,11 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
 - **Server is slow/lagging:** `"status": "slow"` (pushed further back)
 - **Change order:** smaller number = earlier.
   `orderEnglish` is for English mode, `orderHindi` for Hindi mode.
-  Current plan: English = VidLink, VidZee, VidSrc, Videasy,
-  VidSrc 2, HD Hindi Multi (Nxsha), Smashy, 2Embed, MultiEmbed,
-  MovieBox, NetMirror, HDHub4u, VidFast, HD Hindi last.
-  Hindi = HD Hindi (Play4u) first, HD Hindi Multi (Nxsha),
-  HDHub4u, MovieBox, NetMirror, Smashy, VidZee, VidLink,
-  VidSrc, Videasy, VidSrc 2, 2Embed, MultiEmbed, VidFast last.
+  Only the **best 5** servers show in the app (server sheet,
+  download sheet, failover banner); the rest of the pool stays
+  hidden and is used by auto-fallback when a visible server
+  fails. The playing server and the Game of Thrones Hindi pin
+  always stay visible even beyond the cap.
 - **Change a label:** edit `"label"` (Hindi label: `"labelHindi"`).
 - **Add a new backup embed server:** copy an embed block, give it a
   new `id`, label, order numbers and URL templates. Placeholders:
@@ -33,9 +32,51 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
   resolved inside the app; only their label/order/on-off come from
   this file. New providers still need app code.
 - HD Hindi (Play4u) and HDHub4u only show when the movie is actually
-  available there, whatever the order says.
+  available there, whatever the order says. ScreenScape only shows
+  when an IMDb id is known for the title. VidSrc Buzz only shows
+  for the one Urdu title (TMDB 233732) it is kept for.
+- A server that fails for one title (not-found page, wrong movie,
+  browser-block page, timeout) is hidden for that title and
+  playback auto-falls-back through the hidden pool; it comes back
+  after the failure memory expires (1 day for a timeout, 7 days
+  for a definite failure) or as soon as it plays successfully.
 - Keep the JSON valid: commas between blocks, quotes around text.
   If in doubt, change one thing at a time and open the app to check.
+
+## Lineup (2026-12-28 scorecard)
+
+Visible best 5 (when available for the title):
+
+| Mode | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| English | VidLink HD | HD Multi (BingeAPI) | HD StreamFlix | HD Player (XXIKU) | HD VidSrc (vidsrc.sh, provisional) |
+| Hindi | HD Hindi (Play4u, availability-checked) | HDHub4u Hindi Watch (when a watch page resolves) | HD Hindi Multi (Nxsha, never top-2) | HD Hindi Dub (ScreenScape, IMDb id needed) | Multi Language (Viduki2) |
+
+Hidden fallback pool, in order:
+
+- English: HD Videasy, HD Backup (EmbedMaster, slow), HD Multi 2
+  (Viduki1), HD Core (VidCore), HD Up (VidUp), HD Prime
+  (VidSrc.pm), VidFast HD (slow, proven), MovieBox (when a stream
+  resolves), HD Smashy (slow), HD 2Embed, NetMirror, HDHub4u,
+  Nxsha, ScreenScape, Viduki2, HD Hindi (Play4u) last.
+- Hindi: MovieBox (guarded), VidLink, BingeAPI, StreamFlix,
+  XXIKU, NetMirror, Smashy, VidFast last-ish, then the English
+  backups.
+- VidSrc Buzz sits at English order 15 but is only ever added
+  for the one Urdu title (TMDB 233732).
+
+Disabled by the scorecard (`enabled: false`, kept in the file so
+they can be re-enabled if they recover):
+
+- **VidZee** — HTTP 520 plus fetching/basketball/error on phone.
+- **VidSrc.cc** — timeout on all cloud checks.
+- **MultiEmbed** — Cloudflare bot-wall plus redirects.
+
+New candidates added 2026-12-28 (cloud exact-title check, no ad
+scripts seen; phone test pending): BingeAPI, StreamFlix, XXIKU,
+EmbedMaster (slow/ads backup rank), Viduki1, Viduki2 (Hindi
+test), VidCore, VidUp, VidSrc.pm. ScreenScape is a Hindi
+candidate with an inconclusive cloud check.
 
 ## Automatic health check (Phase 2)
 
@@ -51,8 +92,14 @@ GitHub checks every server by itself **every 6 hours**
   so one quick answer cannot promote a lagging server (VidFast).
 - Some servers block GitHub's cloud machines by region while
   working fine in Pakistan. Those answers are treated as
-  **"cannot tell"** — the status is left exactly as it was, never
-  marked dead from a region block.
+  **"cannot tell"** — never marked dead from a region block. But
+  4 "cannot tell" runs in a row demote a server to **slow**
+  (pushed back, still shown) so an unconfirmable server does not
+  keep a top slot forever; a clear answer resets the streak.
+- The checker probes both the movie and TV templates (Avengers:
+  Endgame + Game of Thrones S1E1) and checks the page really
+  names that title; a wrong-movie page or a visible
+  "open in Chrome" / browser-block page counts as a failure.
 - A momentary server error (like Cloudflare 520) is checked once
   more after a short pause before it counts as a failure, and
   "page not found" words hidden inside a player page's code do not

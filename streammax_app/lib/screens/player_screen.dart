@@ -84,6 +84,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isLandscape = false;
   bool _isHindiAudio = false;
   int _fallbackAttempts = 0;
+
+  /// Config ids already tried in this auto-fallback chain, so
+  /// fallback walks the hidden pool once instead of wrapping
+  /// around and retrying a server that just failed.
+  final Set<String> _triedConfigIds = <String>{};
   bool _userPinnedServer = false;
   int _activeLoadToken = 0;
   String? _activeStreamCleanUrl;
@@ -629,20 +634,52 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// remembered per-title failures and definite not-found embeds are
   /// hidden and the list is renumbered. Bounded and fail-open.
   Future<void> _filterInitialServersThenSetup() async {
+    // Special initial selections (GOT Hindi, Money Heist Hindi)
+    // must survive the re-ranking filter; a plain open should
+    // start on the best confirmed server after filtering.
+    final preserveSelection =
+        widget.movie.id == 1399 || widget.movie.id == 71446;
+    final selectedKey = _selectedServerIndex >= 0 &&
+            _selectedServerIndex < _currentServers.length
+        ? (_currentServers[_selectedServerIndex].configId ??
+            _currentServers[_selectedServerIndex].url)
+        : null;
+    final hadGotPin = _currentServers.any(
+        (s) => s.configId == 'hdhub4u' || _isHindiWatchServer(s.url));
     try {
-      final filtered = await StreamResolverService.filterServersForTitle(
+      // Memory filter first (fast, no probes): if the probe pass
+      // below times out, the list shown is this memory-filtered
+      // pool (sheet still capped at 5), never the raw list with
+      // known-failed servers back in it.
+      final memoryFiltered =
+          await StreamResolverService.filterServersForTitle(
         movie: widget.movie,
         servers: _currentServers,
         isTv: widget.movie.mediaType == 'tv',
         season: _progressSeason ?? widget.seasonNumber ?? 1,
         episode: _progressEpisode ?? widget.episodeNumber ?? 1,
+        probeEmbeds: false,
+      );
+      final filtered = await StreamResolverService.filterServersForTitle(
+        movie: widget.movie,
+        servers: memoryFiltered,
+        isTv: widget.movie.mediaType == 'tv',
+        season: _progressSeason ?? widget.seasonNumber ?? 1,
+        episode: _progressEpisode ?? widget.episodeNumber ?? 1,
       ).timeout(const Duration(seconds: 4),
-          onTimeout: () => _currentServers);
+          onTimeout: () => memoryFiltered);
       if (!mounted) return;
       if (filtered.isNotEmpty) {
         setState(() {
           _currentServers = filtered;
-          if (_selectedServerIndex >= _currentServers.length) {
+          if (hadGotPin) {
+            _ensureGotHindiServer(widget.seasonNumber ?? 1);
+          }
+          if (preserveSelection && selectedKey != null) {
+            final idx = _currentServers.indexWhere(
+                (s) => (s.configId ?? s.url) == selectedKey);
+            _selectedServerIndex = idx >= 0 ? idx : 0;
+          } else if (_selectedServerIndex >= _currentServers.length) {
             _selectedServerIndex = 0;
           }
         });
@@ -652,7 +689,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _rememberCurrentServerFailure({int days = 7}) {
-    if (_isOfflineMode) return;
+    // days <= 0 means do not remember at all (a user-pinned
+    // server that merely timed out: the network, not the server,
+    // may be at fault, and the user chose this server).
+    if (_isOfflineMode || days <= 0) return;
     if (_selectedServerIndex < 0 ||
         _selectedServerIndex >= _currentServers.length) {
       return;
@@ -688,7 +728,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (msg == 'PLAYBACK_STARTED') {
           _onPlaybackStarted();
         } else if (msg == 'EMBED_CONTAINER_READY') {
-          _loadWatchdogTimer?.cancel();
+          // Container ready is not playback: the 14s
+          // playback-started watchdog keeps running until
+          // PLAYBACK_STARTED, a switch, or dispose.
           setState(() {
             _hasLoadedSuccessfully = true;
             _contentNotFound = false;
@@ -957,6 +999,56 @@ class _PlayerScreenState extends State<PlayerScreen>
       _selectedServerIndex < _currentServers.length &&
       _isHindiWatchServer(_currentServers[_selectedServerIndex].url);
 
+  /// Visible server cap: only the best 5 servers are shown in the
+  /// server sheet, download sheet and failover banner. The full
+  /// pool stays in [_currentServers] for auto-fallback. The
+  /// active server is always shown even when fallback reached it
+  /// beyond the cap, and the GOT Hindi pin stays visible too.
+  static const int _visibleServerCap = 5;
+
+  List<int> get _visibleServerIndices {
+    final indices = <int>[];
+    for (var i = 0;
+        i < _currentServers.length && indices.length < _visibleServerCap;
+        i++) {
+      indices.add(i);
+    }
+    void addExtra(int idx) {
+      if (idx >= 0 && idx < _currentServers.length && !indices.contains(idx)) {
+        indices.add(idx);
+      }
+    }
+
+    addExtra(_selectedServerIndex);
+    if (widget.movie.id == 1399) {
+      addExtra(_currentServers.indexWhere(
+          (s) => s.configId == 'hdhub4u' || _isHindiWatchServer(s.url)));
+    }
+    return indices;
+  }
+
+  List<StreamServer> get _visibleServers =>
+      [for (final i in _visibleServerIndices) _currentServers[i]];
+
+  int get _visibleSelectedIndex {
+    final idx = _visibleServerIndices.indexOf(_selectedServerIndex);
+    return idx < 0 ? 0 : idx;
+  }
+
+  void _openServerSheet() {
+    final indices = _visibleServerIndices;
+    showServerSelectionSheet(
+      context: context,
+      servers: [for (final i in indices) _currentServers[i]],
+      selectedIndex: _visibleSelectedIndex,
+      onSelectServer: (visibleIdx) {
+        if (visibleIdx >= 0 && visibleIdx < indices.length) {
+          _switchServer(indices[visibleIdx]);
+        }
+      },
+    );
+  }
+
   String _withStreamReferer(String url) {
     if (url.contains('/range/') && !url.contains('#referer=')) {
       final host = _currentIsHindiWatchServer &&
@@ -1156,10 +1248,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _downloadCurrentServer() async {
     if (_isOfflineMode || _currentServers.isEmpty) return;
     final currentIndex = _selectedServerIndex;
+    final visibleIndices = _visibleServerIndices;
     await showDownloadServerSheet(
       context: context,
-      servers: _currentServers,
-      currentServerIndex: currentIndex,
+      servers: [for (final i in visibleIndices) _currentServers[i]],
+      currentServerIndex: _visibleSelectedIndex,
       extraRowTitle: widget.movie.id == 1399
           ? '🇮🇳 Hindi — All Seasons Full Episodes'
           : null,
@@ -1178,8 +1271,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
               )
           : null,
-      onSelectServer: (server, index) async {
+      onSelectServer: (server, visibleIndex) async {
         if (!mounted) return;
+        // Sheet index is into the capped visible list; map back
+        // to the full-pool index (-1 stays Auto).
+        final index = visibleIndex < 0
+            ? -1
+            : (visibleIndex < visibleIndices.length
+                ? visibleIndices[visibleIndex]
+                : visibleIndex);
         // Hindi Watch server tapped while another server is playing:
         // there is no live Hindi stream to capture yet. Switch to the
         // Hindi server and auto-download once playback starts.
@@ -1307,17 +1407,21 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _startWatchdogTimer() {
     _loadWatchdogTimer?.cancel();
     final loadToken = _activeLoadToken;
-    _loadWatchdogTimer = Timer(const Duration(seconds: 22), () {
+    _loadWatchdogTimer = Timer(const Duration(seconds: 14), () {
       if (mounted &&
           loadToken == _activeLoadToken &&
           !_playbackStarted) {
-        // A plain timeout can be the network, so it is remembered
-        // for 1 day only; auto-fallback instead of leaving the user
-        // stuck on a dead server (pinned server shows the error).
+        // Playback-started watchdog: page-finished / container
+        // ready do not cancel it, only real playback does. A
+        // plain timeout can be the network, so auto-fallback
+        // remembers it for 1 day only; a user-pinned server shows
+        // the error and the timeout is not remembered at all
+        // (rememberDays 0), while a definite failure on a pinned
+        // server still remembers 7 days via the default.
         _handleAutoFallback(
           'Server jawab nahi de raha, agla server try kar raha hoon.',
           allowWhenLoaded: true,
-          rememberDays: 1,
+          rememberDays: _userPinnedServer ? 0 : 1,
         );
       }
     });
@@ -1352,7 +1456,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         },
         onPageFinished: (url) {
           if (!mounted || url == 'about:blank') return;
-          _loadWatchdogTimer?.cancel();
+          // Page finished is not playback either: watchdog stays
+          // armed until PLAYBACK_STARTED / switch / dispose.
           setState(() {
             _isLoading = false;
             _hasLoadedSuccessfully = true;
@@ -1520,9 +1625,19 @@ class _PlayerScreenState extends State<PlayerScreen>
         }
         setInterval(monitorPlay, 2000);
 
+        var contentTimer = null;
         function checkContent() {
+          // Stop once real playback is running.
+          var vids = document.querySelectorAll('video');
+          for (var vi = 0; vi < vids.length; vi++) {
+            if (!vids[vi].paused && vids[vi].currentTime > 0.5) {
+              if (contentTimer) { clearInterval(contentTimer); contentTimer = null; }
+              return;
+            }
+          }
           var b = document.body ? (document.body.innerText || '') : '';
           var t = document.title || '';
+          var low = (b + ' ' + t).toLowerCase().replace(/’/g, "'");
           try {
             var h1 = document.querySelector('h1');
             var heading = h1 ? (h1.innerText || '') : '';
@@ -1532,26 +1647,43 @@ class _PlayerScreenState extends State<PlayerScreen>
             }
           } catch(e) {}
           var hasCaptcha = !!document.querySelector('.captcha-button, .g-recaptcha, .h-captcha');
-          if (hasCaptcha ||
-              b.includes("We Couldn't Find This Content") ||
-              b.includes("Please check back another time") ||
-              b.includes("Video not found") ||
-              b.includes("404 Not Found") ||
-              b.includes("Cannot GET /") ||
-              b.includes("Episode Is Not Available") ||
-              b.includes("Media not found") ||
-              t.includes("Media not found")) {
-            if (window.StreamMaxBridge) {
+          var browserBlocked =
+              low.indexOf('open in chrome') !== -1 ||
+              low.indexOf("browser can't play") !== -1 ||
+              low.indexOf('browser cannot play') !== -1 ||
+              low.indexOf("can't play in this browser") !== -1 ||
+              low.indexOf('cannot play in this browser') !== -1 ||
+              low.indexOf('unsupported browser') !== -1 ||
+              low.indexOf('your browser is not supported') !== -1 ||
+              low.indexOf('use chrome') !== -1 ||
+              low.indexOf('switch to chrome') !== -1 ||
+              low.indexOf('playback not supported in this browser') !== -1;
+          if (hasCaptcha || browserBlocked ||
+              low.indexOf("we couldn't find this content") !== -1 ||
+              low.indexOf('please check back another time') !== -1 ||
+              low.indexOf('video not found') !== -1 ||
+              low.indexOf('404 not found') !== -1 ||
+              low.indexOf('cannot get /') !== -1 ||
+              low.indexOf('episode is not available') !== -1 ||
+              low.indexOf('media not found') !== -1) {
+            if (window.StreamMaxBridge && !window.__smNotFoundSent) {
+              window.__smNotFoundSent = true;
               window.StreamMaxBridge.postMessage("CONTENT_NOT_FOUND");
             }
+            if (contentTimer) { clearInterval(contentTimer); contentTimer = null; }
           } else if (document.querySelector('iframe, video, .jwplayer, .video-js, #player')) {
-            if (window.StreamMaxBridge) {
+            if (window.StreamMaxBridge && !window.__smContainerReadySent) {
+              window.__smContainerReadySent = true;
               window.StreamMaxBridge.postMessage("EMBED_CONTAINER_READY");
             }
           }
         }
         setTimeout(checkContent, 1200);
         setTimeout(checkContent, 2800);
+        // Browser-block / not-found pages can appear late; keep
+        // checking on the 2s monitor cadence until playback starts
+        // (checkContent clears this itself once a video is playing).
+        contentTimer = setInterval(checkContent, 2000);
       } catch(e) {}
     ''').catchError((_) {});
   }
@@ -1643,7 +1775,24 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _lastErrorReason = reason;
 
-    if (_fallbackAttempts >= _currentServers.length - 1) {
+    // Mark the failed server tried and walk to the next untried
+    // one (forward first, then wrap to untried earlier entries).
+    // No blind % wrap: a server that just failed in this chain is
+    // never retried, and the chain ends when the pool is tried.
+    String triedKey(StreamServer s) => s.configId ?? s.url;
+    if (_selectedServerIndex >= 0 &&
+        _selectedServerIndex < _currentServers.length) {
+      _triedConfigIds.add(triedKey(_currentServers[_selectedServerIndex]));
+    }
+    var nextIndex = -1;
+    for (var step = 1; step <= _currentServers.length; step++) {
+      final idx = (_selectedServerIndex + step) % _currentServers.length;
+      if (!_triedConfigIds.contains(triedKey(_currentServers[idx]))) {
+        nextIndex = idx;
+        break;
+      }
+    }
+    if (nextIndex < 0) {
       _loadWatchdogTimer?.cancel();
       if (mounted) {
         setState(() {
@@ -1656,8 +1805,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     _fallbackAttempts++;
-    final nextIndex = (_selectedServerIndex + 1) % _currentServers.length;
-    if (nextIndex != _selectedServerIndex && mounted) {
+    if (mounted) {
       _switchServer(nextIndex, auto: true);
     }
   }
@@ -1678,7 +1826,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (!auto) {
         _userPinnedServer = true;
         _fallbackAttempts = 0;
+        _triedConfigIds.clear();
       }
+      final switched = _currentServers[index];
+      _triedConfigIds.add(switched.configId ?? switched.url);
     });
     _startWatchdogTimer();
     _loadActiveStream(_currentServers[index].url);
@@ -1726,6 +1877,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     _fallbackAttempts = 0;
+    _triedConfigIds.clear();
     _switchServer(_selectedServerIndex, auto: false);
   }
 
@@ -1781,6 +1933,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _playbackStarted = false;
       _userPinnedServer = false;
       _fallbackAttempts = 0;
+      _triedConfigIds.clear();
       _contentNotFound = false;
       _allMirrorsExhausted = false;
       _lastErrorReason = null;
@@ -1928,6 +2081,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _playbackStarted = false;
       _userPinnedServer = false;
       _fallbackAttempts = 0;
+      _triedConfigIds.clear();
       _contentNotFound = false;
       _allMirrorsExhausted = false;
       _lastErrorReason = null;
@@ -2069,8 +2223,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                               if (mounted) setState(() => _episodes = eps);
                             },
                             onSelectEpisode: _switchEpisode,
-                            servers: _currentServers,
-                            currentServerIndex: _selectedServerIndex,
+                            servers: _visibleServers,
+                            currentServerIndex: _visibleSelectedIndex,
                             isHindiAudio: _isHindiAudio,
                             onHindiDownloadEpisode:
                                 _downloadHindiEpisodeFromList,
@@ -2122,12 +2276,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               onBrightnessChanged: _setBrightness,
                             );
                           } else if (val == 'server') {
-                            showServerSelectionSheet(
-                              context: context,
-                              servers: _currentServers,
-                              selectedIndex: _selectedServerIndex,
-                              onSelectServer: _switchServer,
-                            );
+                            _openServerSheet();
                           } else if (val == 'download') {
                             _openProvidersSearch();
                           } else if (val == 'reload') {
@@ -2215,7 +2364,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                   ),
             body: SafeArea(
               top: false,
-              bottom: !isLandscape,
+              // Constant false: toggling bottom padding on
+              // rotation resized the WebView and shook/zoomed
+              // the picture.
+              bottom: false,
               child: Stack(
                 children: [
                   Positioned.fill(
@@ -2288,8 +2440,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                           if (mounted) setState(() => _episodes = eps);
                         },
                         onSelectEpisode: _switchEpisode,
-                        servers: _currentServers,
-                        currentServerIndex: _selectedServerIndex,
+                        servers: _visibleServers,
+                        currentServerIndex: _visibleSelectedIndex,
                         isHindiAudio: _isHindiAudio,
                         onHindiDownloadEpisode:
                             _downloadHindiEpisodeFromList,
@@ -2301,12 +2453,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         onVolumeChanged: _setVolume,
                         onBrightnessChanged: _setBrightness,
                       ),
-                      onServerTap: () => showServerSelectionSheet(
-                        context: context,
-                        servers: _currentServers,
-                        selectedIndex: _selectedServerIndex,
-                        onSelectServer: _switchServer,
-                      ),
+                      onServerTap: _openServerSheet,
                       onDownloadTap:
                           _isOfflineMode ? null : _downloadCurrentServer,
                     ),
@@ -2317,19 +2464,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                       left: 16,
                       right: 16,
                       child: PlayerFailoverBanner(
-                        currentServerIndex: _selectedServerIndex,
-                        totalServers: _currentServers.length,
+                        currentServerIndex: _visibleSelectedIndex,
+                        totalServers: _visibleServers.length,
                         errorReason: _lastErrorReason,
                         onRetry: _retryCurrentServer,
-                        onOpenServers: () => showServerSelectionSheet(
-                          context: context,
-                          servers: _currentServers,
-                          selectedIndex: _selectedServerIndex,
-                          onSelectServer: _switchServer,
-                        ),
+                        onOpenServers: _openServerSheet,
                         onSwitchNext: () {
+                          final indices = _visibleServerIndices;
+                          if (indices.isEmpty) return;
+                          final pos = indices.indexOf(_selectedServerIndex);
                           final nextIdx =
-                              (_selectedServerIndex + 1) % _currentServers.length;
+                              indices[(pos + 1) % indices.length];
                           _switchServer(nextIdx);
                         },
                       ),
@@ -2343,12 +2488,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                             'None of the streaming mirrors returned a playable source.',
                         hasServers: _currentServers.isNotEmpty && !_isOfflineMode,
                         onRetry: _retryCurrentServer,
-                        onChooseServer: () => showServerSelectionSheet(
-                          context: context,
-                          servers: _currentServers,
-                          selectedIndex: _selectedServerIndex,
-                          onSelectServer: _switchServer,
-                        ),
+                        onChooseServer: _openServerSheet,
                         onOpenProviders: _openProvidersSearch,
                       ),
                     ),

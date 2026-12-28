@@ -171,7 +171,7 @@ class StreamResolverService {
     );
 
     return (
-      servers: validServers,
+      servers: honestServers,
       movieBoxUrl: movieBoxUrl,
       netMirrorUrl: netMirrorUrl,
     );
@@ -183,7 +183,16 @@ class StreamResolverService {
   /// - embed servers whose page definitely answers not-found
   ///   (HTTP 404/410 or a visible not-found message), and
   /// - embed servers whose page clearly names a different title
-  ///   (wrong movie; see [TitleIdentityLogic]).
+  ///   (wrong movie; see [TitleIdentityLogic]), and
+  /// - embed servers whose page refuses this browser outright
+  ///   ("open in Chrome" / "unsupported browser" style messages).
+  ///
+  /// Ranking is three-state: servers confirmed OK for this title
+  /// (availability-gated providers, plus embeds whose page names
+  /// the right title) rank first in config order; inconclusive
+  /// embeds (JS shell, region/bot answer, timeout) keep their
+  /// config order behind them, so they fall below the visible
+  /// top-5 cap instead of taking a visible slot on no evidence.
   ///
   /// Embed probes run in parallel with a short bound and fail OPEN:
   /// a timeout, 403/429/5xx or any inconclusive answer keeps the
@@ -222,33 +231,58 @@ class StreamResolverService {
       final config = ServerConfigService.current;
       final embedServers = kept.where((s) {
         final entry = s.configId == null ? null : config.byId(s.configId!);
-        return entry != null && entry.isEmbed && entry.id != 'play4u';
+        return entry != null &&
+            entry.isEmbed &&
+            entry.id != 'play4u' &&
+            // One-title Urdu exception: never probe-demote the
+            // only source for that title below the visible cap.
+            entry.id != 'vidsrc-buzz';
       }).toList();
       if (embedServers.isNotEmpty) {
-        final results = await Future.wait<bool>(
-          embedServers.map((s) => _embedProbeReject(s.url, movie.title)),
+        final results = await Future.wait<_ProbeVerdict>(
+          embedServers.map((s) => _embedProbe(s.url, movie.title)),
         ).timeout(
           const Duration(seconds: 3),
-          onTimeout: () => List<bool>.filled(embedServers.length, false),
+          onTimeout: () => List<_ProbeVerdict>.filled(
+              embedServers.length, _ProbeVerdict.inconclusive),
         ).catchError(
-          (_) => List<bool>.filled(embedServers.length, false),
+          (_) => List<_ProbeVerdict>.filled(
+              embedServers.length, _ProbeVerdict.inconclusive),
         );
         final deadIds = <String>{};
+        final confirmedIds = <String>{};
         for (var i = 0; i < embedServers.length; i++) {
-          if (results[i] && embedServers[i].configId != null) {
-            deadIds.add(embedServers[i].configId!);
+          final configId = embedServers[i].configId;
+          if (configId == null) continue;
+          if (results[i] == _ProbeVerdict.reject) {
+            deadIds.add(configId);
             ServerFailureMemory.recordFailure(
               mediaType: mediaType,
               tmdbId: movie.id,
               season: season,
               episode: episode,
-              configId: embedServers[i].configId,
+              configId: configId,
             );
+          } else if (results[i] == _ProbeVerdict.ok) {
+            confirmedIds.add(configId);
           }
         }
         if (deadIds.isNotEmpty) {
           kept = kept.where((s) => !deadIds.contains(s.configId)).toList();
         }
+        // Confirmed-ok first (stable, config order inside each
+        // group). Non-probed servers are availability-gated
+        // providers / Play4u, already confirmed for this title.
+        final probedIds =
+            embedServers.map((s) => s.configId).whereType<String>().toSet();
+        bool isConfirmed(StreamServer s) =>
+            s.configId == null ||
+            !probedIds.contains(s.configId) ||
+            confirmedIds.contains(s.configId);
+        kept = [
+          ...kept.where(isConfirmed),
+          ...kept.where((s) => !isConfirmed(s)),
+        ];
       }
     }
 
@@ -273,15 +307,18 @@ class StreamResolverService {
     ];
   }
 
-  /// True only on a definite rejection: a not-found answer, or a
-  /// page that clearly names a different title than [expectedTitle]
-  /// (wrong movie). Visible text only for not-found markers:
-  /// script/style payloads are stripped first, because some players
-  /// (Nxsha) carry a hidden "PAGE NOT FOUND" boundary in their JS
-  /// bundle even when the player page itself is fine. Title
-  /// identity uses <title>/og:title/<h1> candidates and fails open
-  /// on inconclusive pages (JS shell, brand only, region block).
-  static Future<bool> _embedProbeReject(
+  /// Three-state embed probe. [_ProbeVerdict.reject] only on a
+  /// definite rejection: a not-found answer, a browser-block page
+  /// ("open in Chrome" style), or a page that clearly names a
+  /// different title than [expectedTitle] (wrong movie).
+  /// [_ProbeVerdict.ok] only when the page names the right title.
+  /// Everything else (JS shell, brand only, region/bot answer,
+  /// timeout) is inconclusive and fails open, just ranked behind
+  /// confirmed servers. Visible text only for not-found/browser
+  /// markers: script/style payloads are stripped first, because
+  /// some players (Nxsha) carry a hidden "PAGE NOT FOUND" boundary
+  /// in their JS bundle even when the player page itself is fine.
+  static Future<_ProbeVerdict> _embedProbe(
       String rawUrl, String expectedTitle) async {
     try {
       final res = await http.get(
@@ -291,13 +328,15 @@ class StreamResolverService {
               'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
         },
       ).timeout(const Duration(milliseconds: 2500));
-      if (res.statusCode == 404 || res.statusCode == 410) return true;
-      if (res.statusCode != 200) return false;
+      if (res.statusCode == 404 || res.statusCode == 410) {
+        return _ProbeVerdict.reject;
+      }
+      if (res.statusCode != 200) return _ProbeVerdict.inconclusive;
       final candidates = TitleIdentityLogic.extractCandidates(res.body);
-      if (TitleIdentityLogic.verdictForCandidates(
-              expectedTitle, candidates) ==
-          TitleVerdict.mismatch) {
-        return true;
+      final identity = TitleIdentityLogic.verdictForCandidates(
+          expectedTitle, candidates);
+      if (identity == TitleVerdict.mismatch) {
+        return _ProbeVerdict.reject;
       }
       var body = res.body.toLowerCase();
       body = body.replaceAll(
@@ -312,9 +351,15 @@ class StreamResolverService {
         'episode is not available',
         'cannot get /',
       ];
-      return markers.any(body.contains);
+      if (markers.any(body.contains) ||
+          TitleIdentityLogic.isBrowserBlocked(body)) {
+        return _ProbeVerdict.reject;
+      }
+      return identity == TitleVerdict.match
+          ? _ProbeVerdict.ok
+          : _ProbeVerdict.inconclusive;
     } catch (_) {
-      return false;
+      return _ProbeVerdict.inconclusive;
     }
   }
 
@@ -347,3 +392,7 @@ class StreamResolverService {
     }
   }
 }
+
+/// Embed probe outcome for one title (see
+/// [StreamResolverService.filterServersForTitle]).
+enum _ProbeVerdict { ok, reject, inconclusive }

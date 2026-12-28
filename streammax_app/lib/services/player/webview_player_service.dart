@@ -23,6 +23,9 @@ class WebViewPlayerService {
   }) {
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      // No pinch/double-tap zoom: embed pages were zooming and
+      // shaking the picture on rotation and stray touches.
+      ..enableZoom(false)
       ..setUserAgent(
         'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
       )
@@ -38,6 +41,10 @@ class WebViewPlayerService {
       androidCtrl.setMediaPlaybackRequiresUserGesture(false);
       androidCtrl.setAllowFileAccess(true);
       androidCtrl.setAllowContentAccess(true);
+      // Fixed text zoom + wide viewport so embed pages lay out at
+      // device width instead of a zoomed desktop width.
+      androidCtrl.setTextZoom(100);
+      androidCtrl.setUseWideViewPort(true);
     }
 
     return controller;

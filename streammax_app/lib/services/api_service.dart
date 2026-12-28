@@ -561,11 +561,14 @@ class ApiService {
   /// from servers.json via [ServerConfigService] (built-in defaults
   /// identical to the shipped file when offline/not yet fetched).
   ///
-  /// English order: VidLink first, MovieBox, NetMirror, HDHub4u,
-  /// VidFast further back (lags on Abdul's phone), HD Hindi last.
-  /// Hindi order: HD Hindi (Play4u, Abdul's best Hindi server) first
-  /// when confirmed available, HDHub4u Hindi Watch, MovieBox,
-  /// NetMirror, VidLink, VidFast last.
+  /// English pool: VidLink, BingeAPI, StreamFlix, XXIKU, VidSrc.sh
+  /// (visible best 5), then the hidden fallback pool, HD Hindi
+  /// last. Hindi pool: HD Hindi (Play4u) first when confirmed,
+  /// HDHub4u, Nxsha, ScreenScape, Viduki2 (visible best 5), then
+  /// MovieBox, VidLink and the rest of the pool. Only the best 5
+  /// show in the app; the pool is for auto-fallback. Embeds whose
+  /// template needs an IMDb id (Play4u, ScreenScape) are skipped
+  /// when no IMDb id is known (buildUrl returns null).
   ///
   /// Availability gates are unchanged: Play4u only when
   /// [hdHindiAvailable] confirmed it, HDHub4u only when a watch URL
