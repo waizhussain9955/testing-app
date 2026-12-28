@@ -6,6 +6,7 @@ import '../services/settings_service.dart';
 import '../services/update_service.dart';
 import '../services/watch_history_service.dart';
 import 'movie_detail_screen.dart';
+import 'server_test_screen.dart';
 
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
@@ -466,6 +467,17 @@ class ProfileTab extends StatelessWidget {
             'Current version: v${UpdateService.currentVersion} (Tap to check)',
             onTap: () => UpdateService().checkUpdate(context, silent: false),
             iconColor: const Color(0xFF00E676),
+          ),
+          _buildSettingTile(
+            Icons.speed_rounded,
+            'Server Test (TEST)',
+            'Naye servers phone par test karo',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const ServerTestScreen(),
+              ),
+            ),
           ),
           _buildSettingTile(
             Icons.cast_rounded,
