@@ -2230,6 +2230,7 @@ class DownloadService {
           item.sourceUrl = extracted;
           unawaited(_downloadHls(
             item,
+            task,
             saveDir,
             cleanExtracted,
             extractedReferer,

@@ -163,7 +163,7 @@ extension AdsServiceFormats on AdsService {
       return;
     }
     final ad = _rewardedInterstitial;
-    if (ad == null || _isStale(_rewardedInterstitialLoadedAt)) {
+    if (ad == null || AdsService._isStale(_rewardedInterstitialLoadedAt)) {
       if (ad != null) {
         ad.dispose();
         _rewardedInterstitial = null;
@@ -219,7 +219,7 @@ extension AdsServiceFormats on AdsService {
       return;
     }
     final ad = _appOpen;
-    if (ad != null && _isStale(_appOpenLoadedAt)) {
+    if (ad != null && AdsService._isStale(_appOpenLoadedAt)) {
       ad.dispose();
       _appOpen = null;
       _appOpenLoadedAt = null;
