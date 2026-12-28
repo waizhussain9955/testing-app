@@ -1271,6 +1271,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
               );
             }
+            // The download is captured above; do not also navigate
+            // the player away to the raw file (an in-page download
+            // prompt must never replace the playing movie). Direct
+            // MP4/HLS servers load through _loadActiveStream's HTML
+            // templates, never through this navigation path.
+            return NavigationDecision.prevent;
           }
           return NavigationDecision.navigate;
         },

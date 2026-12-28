@@ -115,7 +115,54 @@ class AdBlockerService {
     'brazzers',
     'playboy',
     'porn',
+    // Popunder / push / native ad networks seen on embed mirrors
+    // (Smashy, 2Embed, MultiEmbed style first-click popunders).
+    'popunder',
+    'popcash',
+    'adcash',
+    'adskeeper',
+    'mgid',
+    'taboola',
+    'outbrain',
+    'revcontent',
+    'adnow',
+    'galaksion',
+    'pushnami',
+    'notix',
+    'adpush',
+    'inpagepush',
+    'smartlink',
+    'highperformanceformat',
+    'effectivegatecpm',
+    'profitableratecpm',
+    'revenuecpmgate',
+    'onclickads',
+    'onclck',
+    'clksite',
+    'go2speed',
+    'tsyndicate',
+    'adexchangeclear',
+    'vignette',
   ];
+
+  /// Exact redirector / link-shortener hosts that only ever appear in
+  /// the player as an ad click-through, never as a player or CDN.
+  static const Set<String> _blockedDomains = {
+    'bit.ly',
+    'tinyurl.com',
+    'cutt.ly',
+    'ouo.io',
+    'ouo.press',
+    'shrinkme.io',
+    'adf.ly',
+    'linkvertise.com',
+    'lootlinks.co',
+    'loot-link.com',
+    'exe.io',
+    'gplinks.co',
+    'za.gl',
+    't.co',
+  };
 
   static const List<String> _blockedSchemes = [
     'whatsapp',
@@ -151,8 +198,25 @@ class AdBlockerService {
     for (final bad in _blockedHostKeywords) {
       if (host.contains(bad)) return true;
     }
+    for (final domain in _blockedDomains) {
+      if (host == domain || host.endsWith('.$domain')) return true;
+    }
 
-    if (uri.path.toLowerCase().endsWith('.apk')) return true;
+    final path = uri.path.toLowerCase();
+    // Executable / installer drops must never load, even in a subframe.
+    if (path.endsWith('.apk') ||
+        path.endsWith('.exe') ||
+        path.endsWith('.msi') ||
+        path.endsWith('.dmg') ||
+        path.endsWith('.bat') ||
+        path.endsWith('.scr')) {
+      return true;
+    }
+    // Popunder loader scripts, wherever they are hosted. A real player
+    // or stream CDN path never contains these markers.
+    if (path.contains('popunder') || path.endsWith('/pop.js')) {
+      return true;
+    }
     return false;
   }
 
@@ -212,13 +276,54 @@ class AdBlockerService {
   }
 
   /// JavaScript ad-blocker & fullscreen sync script injected into WebView.
+  ///
+  /// Runs in the main frame only (cross-origin player iframes cannot be
+  /// scripted, and no sandbox/stealth tricks are used because embed
+  /// players detect and refuse those). It therefore stops what the
+  /// main frame controls: popunders, click-catcher overlays, ad cards
+  /// and banners, notification prompts and untrusted link/form exits.
+  /// In-iframe pre-roll ads remain the navigation delegate's job.
   static String buildAdBlockScript({required bool preferHindiAudio}) {
     return '''
       (function() {
-        window.open = function() { console.log('AdBlock: Blocked window.open'); return null; };
-        window.alert = function() {};
-        window.confirm = function() { return false; };
-        window.prompt = function() { return null; };
+        // Lock the popup/dialog entry points so a later ad script
+        // cannot restore the originals. Re-injection (page-started
+        // AND page-finished) hits the non-configurable property and
+        // is caught, leaving the first lock in place.
+        var lockFn = function(name, fn) {
+          try {
+            // Accessor with an ignoring setter: an ad script trying
+            // to restore the original silently fails instead of
+            // throwing inside a strict-mode player bundle.
+            Object.defineProperty(window, name, {
+              get: function() { return fn; },
+              set: function() {},
+              configurable: false
+            });
+          } catch(e) {
+            try { window[name] = fn; } catch(_) {}
+          }
+        };
+        lockFn('open', function() {
+          console.log('AdBlock: Blocked window.open'); return null;
+        });
+        lockFn('alert', function() {});
+        lockFn('confirm', function() { return false; });
+        lockFn('prompt', function() { return null; });
+
+        var smTrusted = ${trustedDomains.map((d) => "'$d'").toList()};
+        var isUntrustedUrl = function(raw) {
+          try {
+            var parsed = new URL(raw, window.location.href);
+            if (parsed.protocol !== 'http:' &&
+                parsed.protocol !== 'https:') return true;
+            var h = (parsed.hostname || '').toLowerCase();
+            if (!h) return true;
+            return !smTrusted.some(function(d) {
+              return h === d || h.endsWith('.' + d);
+            });
+          } catch(e) { return true; }
+        };
 
         // Push-notification style ad cards ("Trending now", "A special
         // offer for you"...) are injected into the page DOM by an outside
@@ -230,11 +335,24 @@ class AdBlockerService {
             window.Notification.requestPermission = function() {
               return Promise.resolve('denied');
             };
+            try {
+              Object.defineProperty(window.Notification, 'permission', {
+                get: function() { return 'denied'; },
+                configurable: true
+              });
+            } catch(e) {}
           }
         } catch(e) {}
         try {
           if (navigator.serviceWorker) {
             navigator.serviceWorker.register = function() {
+              return Promise.reject(new Error('blocked'));
+            };
+          }
+        } catch(e) {}
+        try {
+          if (window.PushManager && window.PushManager.prototype) {
+            window.PushManager.prototype.subscribe = function() {
               return Promise.reject(new Error('blocked'));
             };
           }
@@ -245,13 +363,40 @@ class AdBlockerService {
           'a special offer for you',
           'see what everyone is checking',
           "tap to see today's best deal",
-          'tap to see todays best deal'
+          'tap to see todays best deal',
+          'allow notifications',
+          'enable notifications',
+          'turn on notifications',
+          'click allow to continue',
+          'subscribe to notifications',
+          'congratulations you won',
+          'claim your prize'
         ];
         var adHostMarks = [
           'adsterra', 'ad-maven', 'admaven', 'unlockr', 'doubleclick',
           'googlesyndication', 'googletagmanager', 'monetag',
-          'propellerads', 'popads', 'exoclick', 'hilltopads', 'clickadu'
+          'propellerads', 'popads', 'exoclick', 'hilltopads', 'clickadu',
+          'popunder', 'popcash', 'adcash', 'adskeeper', 'mgid',
+          'taboola', 'outbrain', 'revcontent', 'galaksion', 'pushnami',
+          'notix', 'highperformanceformat', 'effectivegatecpm',
+          'profitableratecpm', 'onclickads', 'bit.ly', 'cutt.ly',
+          'ouo.io', 'linkvertise', 'lootlinks'
         ];
+        var adMarkerRe =
+          /(^|[-_ ])(ad|ads|advert|advertisement|banner|popunder|popup|push-notification)([-_ ]|$)/i;
+        var hasAdMarker = function(el) {
+          try {
+            return adMarkerRe.test(el.id || '') ||
+                adMarkerRe.test(
+                    (typeof el.className === 'string') ? el.className : '');
+          } catch(e) { return false; }
+        };
+        // A container holding the video or real player controls is
+        // never removed, whatever else it also holds.
+        var holdsPlayer = function(el) {
+          return !!(el.querySelector &&
+              el.querySelector('video, button, select, input, textarea'));
+        };
         var cleanupAds = function() {
           try {
             var nodes = document.querySelectorAll('div, section, aside');
@@ -266,6 +411,10 @@ class AdBlockerService {
               var hit = false;
               for (var j = 0; j < adPhrases.length; j++) {
                 if (txt.indexOf(adPhrases[j]) !== -1) { hit = true; break; }
+              }
+              if (!hit && hasAdMarker(el) && !holdsPlayer(el) &&
+                  !(el.querySelector && el.querySelector('iframe'))) {
+                hit = true;
               }
               if (!hit) continue;
               // Remove the outermost small wrapper (the card), never a
@@ -283,14 +432,100 @@ class AdBlockerService {
             }
             var frames = document.querySelectorAll('iframe');
             for (var f = 0; f < frames.length; f++) {
-              var src = (frames[f].getAttribute('src') || '').toLowerCase();
+              var fr = frames[f];
+              var src = (fr.getAttribute('src') || '').toLowerCase();
+              var bad = false;
               for (var k = 0; k < adHostMarks.length; k++) {
-                if (src.indexOf(adHostMarks[k]) !== -1) {
-                  if (frames[f].parentElement) {
-                    frames[f].parentElement.removeChild(frames[f]);
-                  }
-                  break;
+                if (src.indexOf(adHostMarks[k]) !== -1) { bad = true; break; }
+              }
+              if (!bad && src) {
+                var rect = fr.getBoundingClientRect();
+                // Tracking-pixel iframes and standard banner sizes on
+                // an untrusted host are ads. A real nested player is
+                // neither 1px nor an exact banner size, and a trusted
+                // host is never touched here.
+                var tiny = rect.width <= 2 || rect.height <= 2;
+                var bannerSize =
+                    (Math.abs(rect.width - 300) <= 4 &&
+                        Math.abs(rect.height - 250) <= 4) ||
+                    (Math.abs(rect.width - 728) <= 4 &&
+                        Math.abs(rect.height - 90) <= 4) ||
+                    (Math.abs(rect.width - 320) <= 4 &&
+                        Math.abs(rect.height - 50) <= 4) ||
+                    (Math.abs(rect.width - 468) <= 4 &&
+                        Math.abs(rect.height - 60) <= 4) ||
+                    (Math.abs(rect.width - 160) <= 4 &&
+                        Math.abs(rect.height - 600) <= 4) ||
+                    (Math.abs(rect.width - 300) <= 4 &&
+                        Math.abs(rect.height - 600) <= 4);
+                if ((tiny || bannerSize) && isUntrustedUrl(src)) bad = true;
+              }
+              if (bad && fr.parentElement) {
+                fr.parentElement.removeChild(fr);
+              }
+            }
+            // First-click click-catcher overlays and sticky banners.
+            // Only inline-positioned or ad-marked candidates are even
+            // measured, and anything holding the video, a nested
+            // player iframe or real controls (play, quality, subtitle
+            // buttons) is left exactly as it is.
+            var vw = window.innerWidth || 0;
+            var vh = window.innerHeight || 0;
+            if (vw > 0 && vh > 0) {
+              var cands = document.querySelectorAll('div, a, span, section');
+              for (var c = 0; c < cands.length; c++) {
+                var cand = cands[c];
+                if (!cand.parentElement || cand === document.body) continue;
+                if (cand.getAttribute &&
+                    cand.getAttribute('data-sm-blocked')) continue;
+                var inlinePos = cand.style &&
+                    (cand.style.position === 'fixed' ||
+                     cand.style.position === 'absolute');
+                var marked = hasAdMarker(cand);
+                var anchorBad = cand.tagName === 'A' &&
+                    isUntrustedUrl(cand.getAttribute('href') || '');
+                if (!inlinePos && !marked && !anchorBad) continue;
+                if (cand.querySelector &&
+                    cand.querySelector(
+                        'video, iframe, button, select, input, textarea, svg')) {
+                  continue;
                 }
+                var r = cand.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) continue;
+                var z = parseInt(
+                    (cand.style && cand.style.zIndex) || '0', 10) || 0;
+                var coversScreen =
+                    r.width >= vw * 0.85 && r.height >= vh * 0.85;
+                var stickyBar = r.width >= vw * 0.7 &&
+                    r.height >= 30 && r.height <= 280 &&
+                    (r.top <= 5 || r.bottom >= vh - 5);
+                var txtLen = (cand.textContent || '').length;
+                if (coversScreen && txtLen <= 120 &&
+                    (z >= 10000 || marked || anchorBad)) {
+                  // Invisible popunder layer over the player: the tap
+                  // must reach the video, not the ad.
+                  cand.setAttribute('data-sm-blocked', '1');
+                  cand.style.pointerEvents = 'none';
+                  cand.style.display = 'none';
+                } else if (stickyBar && (marked || anchorBad ||
+                    (cand.querySelector &&
+                     cand.querySelector('a[href]') &&
+                     isUntrustedUrl(
+                         cand.querySelector('a[href]')
+                             .getAttribute('href') || '')))) {
+                  cand.setAttribute('data-sm-blocked', '1');
+                  cand.style.display = 'none';
+                }
+              }
+            }
+            // An untrusted link must not open a new window even if a
+            // synthetic click slips past the click guard below.
+            var links = document.querySelectorAll('a[target]');
+            for (var l = 0; l < links.length; l++) {
+              var t = (links[l].getAttribute('target') || '').toLowerCase();
+              if ((t === '_blank' || t === '_new') &&
+                  isUntrustedUrl(links[l].getAttribute('href') || '')) {
+                links[l].removeAttribute('target');
               }
             }
           } catch(e) {}
@@ -326,27 +561,45 @@ class AdBlockerService {
           } catch(e) {}
         }
 
-        document.addEventListener('click', function(e) {
-          var target = e.target;
-          while (target && target.tagName !== 'A') {
-            target = target.parentElement;
-          }
-          if (target && target.tagName === 'A') {
-            var href = (target.getAttribute('href') || '').trim();
-            if (!href) return;
-            try {
-              var parsed = new URL(href, window.location.href);
-              var h = (parsed.hostname || '').toLowerCase();
-              var trusted = ${trustedDomains.map((d) => "'$d'").toList()};
-              var ok = trusted.some(function(d) { return h === d || h.endsWith('.' + d); });
-              if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && !ok) {
+        if (!window.__smAdClickGuard) {
+          window.__smAdClickGuard = true;
+          document.addEventListener('click', function(e) {
+            var target = e.target;
+            while (target && target.tagName !== 'A' &&
+                   target.tagName !== 'AREA') {
+              target = target.parentElement;
+            }
+            if (target && (target.tagName === 'A' ||
+                           target.tagName === 'AREA')) {
+              var href = (target.getAttribute('href') || '').trim();
+              if (href && isUntrustedUrl(href)) {
                 e.preventDefault();
                 e.stopPropagation();
                 return false;
               }
-            } catch(_) {}
-          }
-        }, true);
+            }
+            var btn = e.target;
+            while (btn && !(btn.getAttribute &&
+                   btn.getAttribute('formaction'))) {
+              btn = btn.parentElement;
+            }
+            if (btn && isUntrustedUrl(btn.getAttribute('formaction'))) {
+              e.preventDefault();
+              e.stopPropagation();
+              return false;
+            }
+          }, true);
+          document.addEventListener('submit', function(e) {
+            var form = e.target;
+            var action = form && form.getAttribute
+                ? (form.getAttribute('action') || '') : '';
+            if (action && isUntrustedUrl(action)) {
+              e.preventDefault();
+              e.stopPropagation();
+              return false;
+            }
+          }, true);
+        }
 
         var unmuteAllMedia = function() {
           try {
