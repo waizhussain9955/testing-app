@@ -2,7 +2,6 @@ import 'legal_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import '../services/moviebox_probe_service.dart';
 import '../services/settings_service.dart';
 import '../services/update_service.dart';
 import '../services/watch_history_service.dart';
@@ -461,13 +460,6 @@ class ProfileTab extends StatelessWidget {
             iconColor: const Color(0xFF00E676),
           ),
           _buildSettingTile(
-            Icons.network_check_rounded,
-            'Server Probe (TEST)',
-            'MovieBox naya route check — Minnal Murali',
-            onTap: () => _showServerProbeDialog(context),
-            iconColor: const Color(0xFFFFC107),
-          ),
-          _buildSettingTile(
             Icons.cast_rounded,
             'Cast to Smart TV',
             'Open Wireless Display / Android Screen Cast',
@@ -567,94 +559,6 @@ class ProfileTab extends StatelessWidget {
     );
   }
 
-
-
-  /// TEST diagnostic: runs the MovieBox mobile-BFF probe from this
-  /// phone and shows a screenshot-able, copyable report.
-  Future<void> _showServerProbeDialog(BuildContext context) async {
-    var running = false;
-    var report = 'Run dabao — config, search aur play-info check hoga. '
-        'Result ka screenshot bhej dena.';
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF131720),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text(
-            'Server Probe (TEST)',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 420),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  report,
-                  style: const TextStyle(
-                    color: Color(0xFFD6DAE2),
-                    fontSize: 12,
-                    height: 1.45,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: running
-                  ? null
-                  : () async {
-                      await Clipboard.setData(ClipboardData(text: report));
-                      if (ctx.mounted) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(
-                            content: Text('Probe report copy ho gayi.'),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      }
-                    },
-              child: const Text('Copy'),
-            ),
-            TextButton(
-              onPressed: running ? null : () => Navigator.pop(ctx),
-              child: const Text('Close'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE50914),
-              ),
-              onPressed: running
-                  ? null
-                  : () async {
-                      setDialogState(() {
-                        running = true;
-                        report = 'Probe chal raha hai...';
-                      });
-                      final result = await MovieBoxProbeService.runProbe();
-                      if (ctx.mounted) {
-                        setDialogState(() {
-                          running = false;
-                          report = result;
-                        });
-                      }
-                    },
-              child: Text(
-                running ? 'Running...' : 'Run',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Future<void> _showEditProfileDialog(BuildContext context) async {
     final settings = SettingsService();
