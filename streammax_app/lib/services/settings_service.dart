@@ -134,16 +134,17 @@ class SettingsService {
     } catch (_) {}
   }
 
-  /// Queries native Android ConnectivityManager; returns true if on Wi-Fi/Ethernet
-  /// or if platform channel is unavailable (e.g. desktop/unit test).
+  /// Queries native Android ConnectivityManager. Fail-closed: when the
+  /// check itself fails we answer false, so a Wi-Fi-only download never
+  /// silently starts/continues on mobile data.
   Future<bool> isWifiConnected() async {
     try {
       final res = await _networkChannel.invokeMethod<bool>('isWifiConnected');
-      return res ?? true;
+      return res ?? false;
     } on MissingPluginException {
-      return true;
+      return false;
     } catch (_) {
-      return true;
+      return false;
     }
   }
 

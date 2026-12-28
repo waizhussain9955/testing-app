@@ -177,15 +177,19 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     }
   }
 
+  int _episodesLoadSeq = 0;
+
   Future<void> _loadEpisodes(int seasonNumber) async {
+    final seq = ++_episodesLoadSeq;
     setState(() => _isLoadingEpisodes = true);
     final eps = await ApiService.getSeasonEpisodes(_currentMovie.id, seasonNumber);
-    if (mounted) {
-      setState(() {
-        _episodes = eps;
-        _isLoadingEpisodes = false;
-      });
-    }
+    // Ignore a slow older season landing after a newer selection.
+    if (!mounted || seq != _episodesLoadSeq) return;
+    if (seasonNumber != _selectedSeasonNumber) return;
+    setState(() {
+      _episodes = eps;
+      _isLoadingEpisodes = false;
+    });
   }
 
   Future<void> _launchPlayer({int? season, int? episode, String? episodeTitle}) async {
@@ -510,11 +514,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   /// same list position is regenerated for every episode, since server
   /// URLs embed the episode number.
   Future<void> _downloadSeason() async {
+    final season = _selectedSeasonNumber;
     var eps = List<Episode>.from(_episodes);
-    if (eps.isEmpty) {
-      eps = await ApiService.getSeasonEpisodes(
-          _currentMovie.id, _selectedSeasonNumber);
-      if (mounted) setState(() => _episodes = eps);
+    // Never queue another season's list under this season's name.
+    if (eps.isEmpty || eps.any((e) => e.seasonNumber != season)) {
+      eps = await ApiService.getSeasonEpisodes(_currentMovie.id, season);
+      if (mounted && _selectedSeasonNumber == season) {
+        setState(() => _episodes = eps);
+      }
     }
     if (eps.isEmpty) {
       _showEpisodeDownloadSnack(

@@ -1368,11 +1368,25 @@ class DownloadService {
       final finalPath = '${saveDir.path}/${item.fileBase}.$ext';
       final partPath = '$finalPath.part';
       final partFile = File(partPath);
+      final partMetaFile = File('$partPath.meta');
 
       var resumeOffset = 0;
-      if (item.status == DownloadStatus.paused || partFile.existsSync()) {
-        if (partFile.existsSync()) {
-          resumeOffset = partFile.lengthSync();
+      if (partFile.existsSync()) {
+        resumeOffset = partFile.lengthSync();
+        // A .part may only resume from the SAME source it started
+        // from. If the resolver now returns a different URL/encode,
+        // appending would corrupt the file: start fresh instead.
+        var sameSource = false;
+        try {
+          if (partMetaFile.existsSync()) {
+            final meta = json.decode(await partMetaFile.readAsString());
+            sameSource = meta is Map && meta['url'] == cleanUrl;
+          }
+        } catch (_) {}
+        if (!sameSource) {
+          await _safeDeleteFile(partFile);
+          await _safeDeleteFile(partMetaFile);
+          resumeOffset = 0;
         }
       }
 
@@ -1431,9 +1445,45 @@ class DownloadService {
         if (partFile.existsSync()) await partFile.delete();
       }
 
+      // A 206 must start exactly at our resume offset; anything else
+      // would splice two files together.
+      if (response.statusCode == 206 && resumeOffset > 0) {
+        final range = response.headers['content-range'] ?? '';
+        final startMatch = RegExp(r'bytes\s+(\d+)-').firstMatch(range);
+        final rangeStart =
+            startMatch == null ? null : int.tryParse(startMatch.group(1)!);
+        if (rangeStart != resumeOffset) {
+          client.close();
+          _activeTasks.remove(itemKey);
+          await _safeDeleteFile(partFile);
+          await _safeDeleteFile(partMetaFile);
+          item.status = DownloadStatus.failed;
+          item.isCompleted = false;
+          item.speed = 'Source changed';
+          item.errorMessage =
+              'Download source changed. Tap retry to start fresh.';
+          _notify();
+          await _saveToStorage();
+          return DownloadResult(
+            outcome: DownloadOutcome.failed,
+            message: item.errorMessage!,
+          );
+        }
+      }
+
       final contentLength = response.contentLength ?? 0;
       final expectedTotalBytes =
           contentLength > 0 ? (resumeOffset + contentLength) : 0;
+
+      // Record source identity beside the .part for safe resume.
+      try {
+        await partMetaFile.writeAsString(json.encode({
+          'url': cleanUrl,
+          'totalBytes': expectedTotalBytes,
+          'etag': response.headers['etag'],
+          'lastModified': response.headers['last-modified'],
+        }));
+      } catch (_) {}
 
       // Check free storage space if expectedTotalBytes is known
       if (expectedTotalBytes > 0) {
@@ -1469,6 +1519,8 @@ class DownloadService {
       var receivedBytes = resumeOffset;
       var lastUpdate = DateTime.now();
       var bytesSinceLastUpdate = 0;
+      var lastWifiCheck = DateTime.now();
+      var wifiCheckInFlight = false;
 
       final completer = Completer<DownloadResult>();
 
@@ -1480,6 +1532,26 @@ class DownloadService {
           item.receivedBytes = receivedBytes;
 
           final now = DateTime.now();
+          // Wi-Fi-only must hold for the whole download, not just the
+          // start: if Wi-Fi drops mid-download, pause instead of
+          // silently continuing on mobile data.
+          if (SettingsService().wifiOnlyDownload &&
+              !wifiCheckInFlight &&
+              now.difference(lastWifiCheck) > const Duration(seconds: 5)) {
+            lastWifiCheck = now;
+            wifiCheckInFlight = true;
+            SettingsService().isWifiConnected().then((isWifi) {
+              wifiCheckInFlight = false;
+              if (!isWifi &&
+                  !task.cancelRequested &&
+                  !task.pauseRequested) {
+                pauseDownload(item.movie.id,
+                    season: item.seasonNumber, episode: item.episodeNumber);
+              }
+            }).catchError((_) {
+              wifiCheckInFlight = false;
+            });
+          }
           final diff = now.difference(lastUpdate).inMilliseconds;
           if (diff >= 350) {
             if (expectedTotalBytes > 0) {
@@ -1550,6 +1622,7 @@ class DownloadService {
             await finalFile.delete();
           }
           await partFile.rename(finalPath);
+          await _safeDeleteFile(partMetaFile);
 
           item.progress = 1.0;
           item.isCompleted = true;
@@ -1851,6 +1924,7 @@ class DownloadService {
       // Segments download 8-at-a-time: one-by-one over a slow CDN took
       // far too long for a full episode (1702 segments). Order on disk
       // is by index, so parallelism does not affect playback.
+      var lastHlsWifiCheck = DateTime.fromMillisecondsSinceEpoch(0);
       Future<bool> downloadSegments(
           List<String> uris, String prefix) async {
         var next = 0;
@@ -1859,6 +1933,15 @@ class DownloadService {
           while (!failed &&
               !task.cancelRequested &&
               !task.pauseRequested) {
+            if (SettingsService().wifiOnlyDownload &&
+                DateTime.now().difference(lastHlsWifiCheck) >
+                    const Duration(seconds: 5)) {
+              lastHlsWifiCheck = DateTime.now();
+              if (!await SettingsService().isWifiConnected()) {
+                task.pauseRequested = true;
+                break;
+              }
+            }
             final i = next++;
             if (i >= uris.length) return;
             final name = '${prefix}_${i.toString().padLeft(3, '0')}.ts';

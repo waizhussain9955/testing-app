@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -8,6 +9,14 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 /// Helper service managing offline loopback HTTP video streaming and WebView platform configuration.
 class WebViewPlayerService {
   HttpServer? _offlineServer;
+  String? _offlineToken;
+
+  String _newToken() {
+    final rng = Random.secure();
+    return List<int>.generate(24, (_) => rng.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
 
   static WebViewController createController({
     required void Function(String message) onBridgeMessage,
@@ -41,9 +50,19 @@ class WebViewPlayerService {
     }
 
     await stopOfflineLoopback();
+    final token = _newToken();
+    _offlineToken = token;
 
     _offlineServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _offlineServer!.listen((HttpRequest request) async {
+      // Per-session token in the path: another app on the phone that
+      // finds the port cannot fetch the file without it.
+      if (request.uri.pathSegments.isEmpty ||
+          request.uri.pathSegments.first != token) {
+        request.response.statusCode = HttpStatus.forbidden;
+        await request.response.close();
+        return;
+      }
       if (!localFile.existsSync()) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
@@ -86,7 +105,7 @@ class WebViewPlayerService {
       }
     });
 
-    return 'http://127.0.0.1:${_offlineServer!.port}/video.mp4';
+    return 'http://127.0.0.1:${_offlineServer!.port}/$token/video.mp4';
   }
 
   /// Starts a local loopback server for a downloaded HLS folder
@@ -103,12 +122,20 @@ class WebViewPlayerService {
     }
 
     await stopOfflineLoopback();
+    final token = _newToken();
+    _offlineToken = token;
 
     final basePath = dir.absolute.path;
     _offlineServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _offlineServer!.listen((HttpRequest request) async {
       try {
-        final rel = request.uri.pathSegments.join('/');
+        final segments = request.uri.pathSegments;
+        if (segments.isEmpty || segments.first != token) {
+          request.response.statusCode = HttpStatus.forbidden;
+          await request.response.close();
+          return;
+        }
+        final rel = segments.skip(1).join('/');
         if (rel.isEmpty || rel.contains('..')) {
           request.response.statusCode = HttpStatus.notFound;
           await request.response.close();
@@ -167,7 +194,7 @@ class WebViewPlayerService {
       }
     });
 
-    return 'http://127.0.0.1:${_offlineServer!.port}/$playlistFile';
+    return 'http://127.0.0.1:${_offlineServer!.port}/$token/$playlistFile';
   }
 
   Future<void> stopOfflineLoopback() async {
@@ -175,5 +202,6 @@ class WebViewPlayerService {
       await _offlineServer?.close(force: true);
     } catch (_) {}
     _offlineServer = null;
+    _offlineToken = null;
   }
 }

@@ -639,6 +639,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       // the player can fetch the playlist and every segment.
       streamUrl =
           await _webPlayerService.startOfflineHlsLoopback(file.parent);
+      if (!mounted) {
+        await _webPlayerService.stopOfflineLoopback();
+        return;
+      }
       if (streamUrl == null) {
         if (mounted) {
           setState(() {
@@ -656,6 +660,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
     } else {
       streamUrl = await _webPlayerService.startOfflineLoopback(file);
+      if (!mounted) {
+        await _webPlayerService.stopOfflineLoopback();
+        return;
+      }
       if (streamUrl == null) {
         if (mounted) {
           setState(() {

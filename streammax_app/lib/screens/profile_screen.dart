@@ -107,12 +107,12 @@ class ProfileTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Default Video Quality',
+                'Download Quality',
                 style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 6),
               const Text(
-                'Preferred playback resolution applied to compatible streams.',
+                'Preferred resolution for downloads. Playback quality is chosen by each server.',
                 style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 12),
               ),
               const SizedBox(height: 14),
@@ -124,7 +124,13 @@ class ProfileTab extends StatelessWidget {
                       ? const Color(0xFFE50914).withValues(alpha: 0.14)
                       : const Color(0xFF1A1F2C),
                   title: Text(
-                    q == 'Auto' ? 'Auto (Adaptive Bitrate)' : '$q HD',
+                    q == 'Auto'
+                        ? 'Auto (Adaptive Bitrate)'
+                        : q == '1080p'
+                            ? '1080p Full HD'
+                            : q == '720p'
+                                ? '720p HD'
+                                : '480p SD',
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: selected ? FontWeight.bold : FontWeight.w500,
@@ -471,8 +477,14 @@ class ProfileTab extends StatelessWidget {
             valueListenable: settings.defaultQualityNotifier,
             builder: (context, quality, _) => _buildSettingTile(
               Icons.high_quality_rounded,
-              'Default Video Quality',
-              quality == 'Auto' ? 'Auto (Adaptive)' : '$quality Full HD',
+              'Download Quality',
+              quality == 'Auto'
+                  ? 'Auto (Adaptive)'
+                  : quality == '1080p'
+                      ? '1080p Full HD'
+                      : quality == '720p'
+                          ? '720p HD'
+                          : '480p SD',
               onTap: () => _openProtectedAction(context, () => _showQualitySelector(context)),
             ),
           ),
