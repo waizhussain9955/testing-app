@@ -45,6 +45,13 @@ class PlayerScreen extends StatefulWidget {
   final bool initialHindiAudio;
   final List<Episode>? allEpisodes;
 
+  /// Index in [servers] to start on (details-page Server button).
+  /// The pool itself stays in ranked order, so the number tapped
+  /// on details is the number in the header/sheet (2026-12-29:
+  /// moving the tapped server to index 0 renumbered it Server 1
+  /// in the sheet while the header kept its ranked name).
+  final int initialServerIndex;
+
   /// Start downloading the playing stream as soon as playback begins
   /// (detail-screen Hindi download button: one tap, direct download).
   final bool autoDownloadOnPlay;
@@ -59,6 +66,7 @@ class PlayerScreen extends StatefulWidget {
     this.episodeNumber,
     this.initialHindiAudio = false,
     this.allEpisodes,
+    this.initialServerIndex = 0,
     this.autoDownloadOnPlay = false,
   });
 
@@ -167,8 +175,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     _audioChannel
         .invokeMethod('keepScreenOn', {'enabled': true}).catchError((_) {});
     _initSystemVolume();
-    _selectedServerIndex = 0;
     _currentServers = List.from(widget.servers);
+    _selectedServerIndex = _currentServers.isEmpty
+        ? 0
+        : widget.initialServerIndex.clamp(0, _currentServers.length - 1).toInt();
     _ensureGotHindiServer(widget.seasonNumber ?? 1);
 
     // Tapped section is the truth (2026-12-29): an English Server
@@ -843,8 +853,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       // Speed (2026-12-29): do not hold the player hostage to the
       // embed probe pass. Start loading the tapped server from the
       // memory-filtered list now; probes finish in the background
-      // and only re-order the fallback pool (selection preserved,
-      // no reload), so a slow Server 1 reaches the 9s watchdog and
+      // and only remove definite-dead servers from the fallback
+      // pool (ranked order preserved), so a slow Server 1 reaches
+      // the 9s watchdog and
       // auto-switches instead of sitting on a blank loader until
       // the user reloads.
       if (memoryFiltered.isNotEmpty && mounted) {
@@ -861,6 +872,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
         _setupStreamingController();
       }
+      final setupLoadToken = _activeLoadToken;
       final filtered = await StreamResolverService.filterServersForTitle(
         movie: widget.movie,
         servers: memoryFiltered,
@@ -871,14 +883,30 @@ class _PlayerScreenState extends State<PlayerScreen>
       ).timeout(const Duration(seconds: 2),
           onTimeout: () => memoryFiltered);
       if (!mounted) return;
-      // Playback already started on the tapped server: never swap
-      // the pool under a playing movie.
-      if (_playbackStarted) return;
+      // Playback already started (or its duration gate is running)
+      // on the tapped server: never swap the pool under it. Same
+      // when the user already switched/pinned a server or a
+      // fallback already moved us: the probe result is stale for
+      // the server now loading, and applying it would reset the
+      // selection/header to a server that is not on screen.
+      if (_playbackStarted || _playbackStartInProgress) return;
+      final currentKey = _selectedServerIndex >= 0 &&
+              _selectedServerIndex < _currentServers.length
+          ? (_currentServers[_selectedServerIndex].configId ??
+              _currentServers[_selectedServerIndex].url)
+          : null;
+      if (_activeLoadToken != setupLoadToken ||
+          _userPinnedServer ||
+          _fallbackAttempts > 0 ||
+          (selectedKey != null && currentKey != selectedKey)) {
+        return;
+      }
       if (filtered.isEmpty && _currentServers.isNotEmpty) {
         // Finding 113: every initial server was rejected/banned
         // for this title. Keeping the raw list here (the old
         // behaviour) auto-played the first rejected server;
         // empty shows the unavailable view instead.
+        _loadWatchdogTimer?.cancel();
         setState(() {
           _currentServers = [];
           _selectedServerIndex = 0;
@@ -889,6 +917,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               'Thodi dair baad dobara try karo ya Providers se dekho.';
         });
       } else if (filtered.isNotEmpty) {
+        var tappedRemoved = false;
         setState(() {
           _currentServers = filtered;
           if (hadGotPin) {
@@ -897,11 +926,20 @@ class _PlayerScreenState extends State<PlayerScreen>
           if (preserveSelection && selectedKey != null) {
             final idx = _currentServers.indexWhere(
                 (s) => (s.configId ?? s.url) == selectedKey);
+            tappedRemoved = idx < 0;
             _selectedServerIndex = idx >= 0 ? idx : 0;
           } else if (_selectedServerIndex >= _currentServers.length) {
             _selectedServerIndex = 0;
           }
         });
+        // Probe proved the tapped server dead for this title while
+        // it is still loading: load the next ranked server NOW.
+        // Swapping only the list/header left the dead server on
+        // screen until the watchdog/manual reload (Abdul:
+        // "Server 2 reload baghair nahi aata", 2026-12-29).
+        if (tappedRemoved && _streamingSetupDone) {
+          _switchServer(_selectedServerIndex, auto: true, force: true);
+        }
       }
     } catch (_) {}
     if (mounted && !_streamingSetupDone) _setupStreamingController();
@@ -996,7 +1034,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (msg == 'PLAYBACK_STARTED') {
           _onPlaybackStarted();
         } else if (msg == 'EMBED_CONTAINER_READY') {
-          // Container ready is not playback: the 14s
+          // Container ready is not playback: the 9s
           // playback-started watchdog keeps running until
           // PLAYBACK_STARTED, a switch, or dispose.
           setState(() {
@@ -2038,8 +2076,9 @@ class _PlayerScreenState extends State<PlayerScreen>
               low.indexOf('playback not supported in this browser') !== -1;
           // Provider-internal dead ends and ad gates that survive
           // ad cleanup: only a failure if they persist across
-          // checks (~6s) with no playing video, so a provider
-          // still trying its own mirrors gets its chance first.
+          // 2 checks (~3-4s) with no playing video, so a provider
+          // still trying its own mirrors gets its chance first,
+          // but an 18+ card does not sit until the 9s watchdog.
           var deadEnd =
               low.indexOf('playback unavailable') !== -1 ||
               low.indexOf('unavailable on every server') !== -1 ||
@@ -2048,11 +2087,17 @@ class _PlayerScreenState extends State<PlayerScreen>
               (low.indexOf('confirm that you') !== -1 &&
                   low.indexOf('over 18') !== -1) ||
               // 18+ age-gate ad card that survived cleanup
-              // (Nxsha screenshot 2026-12-29): persist ~6s with no
-              // playing video, then fall back instead of blank.
+              // (Server 3, Abdul 2026-12-29): persist 2 checks
+              // with no playing video, then fall back instead of
+              // leaving the card on screen.
               low.indexOf('are you over 18') !== -1 ||
               low.indexOf('age-restricted content') !== -1 ||
               low.indexOf('confirm your age to continue') !== -1 ||
+              low.indexOf('verify your age') !== -1 ||
+              low.indexOf('you must be 18') !== -1 ||
+              low.indexOf('over 18 years') !== -1 ||
+              low.indexOf('age verification') !== -1 ||
+              low.indexOf('adults only') !== -1 ||
               low.indexOf('click allow if you are not a robot') !== -1;
           if (deadEnd) {
             window.__smDeadEndSeen = (window.__smDeadEndSeen || 0) + 1;
@@ -2060,7 +2105,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             window.__smDeadEndSeen = 0;
           }
           if (hasCaptcha || browserBlocked ||
-              window.__smDeadEndSeen >= 3 ||
+              window.__smDeadEndSeen >= 2 ||
               low.indexOf("we couldn't find this content") !== -1 ||
               low.indexOf('please check back another time') !== -1 ||
               low.indexOf('video not found') !== -1 ||
@@ -2884,7 +2929,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   // Finding 105: loading sits BELOW the landscape
                   // bar and failover banner (it used to be last in
                   // the Stack, covering every control for the
-                  // whole load / 14s watchdog).
+                  // whole load / 9s watchdog).
                   if (_isLoading)
                     Positioned.fill(
                       child: PlayerLoadingView(

@@ -455,24 +455,19 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     return servers.take(5).toList();
   }
 
-  List<StreamServer> _preferredServerFirst(
+  /// Index of the tapped/default server inside the ranked pool.
+  /// The pool order itself is never changed: moving the tapped
+  /// server to the front renumbered it Server 1 in the player
+  /// sheet/header, so details Server 3 opened as "Server 1"
+  /// (Abdul phone test 2026-12-29). Fallback then walks the
+  /// ranked order from the tapped server (3 -> 4 -> 5 -> backup).
+  int _preferredServerIndex(
     List<StreamServer> servers,
-    String? preferredConfigId, {
-    required bool hindi,
-  }) {
-    if (servers.isEmpty) return servers;
-    final ordered = List<StreamServer>.from(servers);
-    if (preferredConfigId != null) {
-      final index = ordered.indexWhere((s) => s.configId == preferredConfigId);
-      if (index > 0) {
-        final selected = ordered.removeAt(index);
-        ordered.insert(0, selected);
-      }
-    }
-    // Keep each server's original ranking number: tapping
-    // Server 3 must open a player that still calls it Server 3,
-    // not renumber it to Server 1 (Abdul phone test 2026-12-29).
-    return ordered;
+    String? preferredConfigId,
+  ) {
+    if (preferredConfigId == null) return 0;
+    final index = servers.indexWhere((s) => s.configId == preferredConfigId);
+    return index >= 0 ? index : 0;
   }
 
   void _launchDetailServer(StreamServer server, {required bool hindi}) {
@@ -704,6 +699,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     }
 
     final List<StreamServer> playerServers;
+    final int initialServerIndex;
     if (useGeneratedServers) {
       // A details-page Server button must open that exact server
       // first. The rest of the same-language generated pool stays
@@ -718,11 +714,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         imdbId: _currentMovie.imdbId,
         hdHindiAvailable: languageHindi && _play4uHindiConfirmed,
       );
-      playerServers = _preferredServerFirst(
-        generated,
-        preferredConfigId,
-        hindi: languageHindi,
-      );
+      playerServers = generated;
+      initialServerIndex =
+          _preferredServerIndex(generated, preferredConfigId);
     } else {
       // Resolve fast streams in parallel (MovieBox + NetMirror +
       // live mirrors), then pin the language's Server 1 first so
@@ -737,11 +731,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       );
       final defaultConfigId = preferredConfigId ??
           _detailServers(hindi: languageHindi).firstOrNull?.configId;
-      playerServers = _preferredServerFirst(
-        resolved.servers,
-        defaultConfigId,
-        hindi: languageHindi,
-      );
+      playerServers = resolved.servers;
+      initialServerIndex =
+          _preferredServerIndex(resolved.servers, defaultConfigId);
     }
 
     if (mounted) {
@@ -755,6 +747,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             seasonNumber: isTv ? sNum : null,
             episodeNumber: isTv ? epNum : null,
             initialHindiAudio: languageHindi,
+            initialServerIndex: initialServerIndex,
             allEpisodes: isTv ? episodesToPass : null,
           ),
         ),
@@ -894,6 +887,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
               season: season,
               episode: episode,
               imdbId: _currentMovie.imdbId,
+              isHindiAudio: true,
               // Hindi server already pinned first above; do not repeat
               // HD Hindi at the end of the generated list.
               hdHindiAvailable: false,
@@ -949,6 +943,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
               season: season,
               episode: episode,
               imdbId: _currentMovie.imdbId,
+              isHindiAudio: true,
               // HD Hindi already pinned first above; no duplicate.
               hdHindiAvailable: false,
             ),

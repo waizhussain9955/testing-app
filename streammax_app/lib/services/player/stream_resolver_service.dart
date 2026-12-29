@@ -70,7 +70,7 @@ class StreamResolverService {
     // HD Hindi (Play4u) availability runs in parallel with the Hindi
     // providers below (3s bounded, session-cached), so the server list
     // is not slowed and HD Hindi only shows when the title is there.
-    final hdHindiFuture = !config.isVisible('play4u')
+    final hdHindiFuture = !isHindiAudio || !config.isVisible('play4u')
         ? Future<bool>.value(false)
         : ApiService.checkHdHindiAvailable(
       imdbId: movie.imdbId,
@@ -80,8 +80,11 @@ class StreamResolverService {
       episode: episode,
     );
 
-    final shouldCheckHindiProviders =
-        isHindiAudio || movie.prefersHindiDubByDefault;
+    // Language is the tapped section's truth: an English tap on a
+    // Hindi-default title (Endgame) must not resolve Hindi
+    // providers (slow, up to 6s) and then put Hindi Watch /
+    // Hindi MovieBox streams in the English pool (2026-12-29).
+    final shouldCheckHindiProviders = isHindiAudio;
 
     if (shouldCheckHindiProviders) {
       final results = await Future.wait<String?>([
@@ -192,12 +195,11 @@ class StreamResolverService {
   /// - embed servers whose page refuses this browser outright
   ///   ("open in Chrome" / "unsupported browser" style messages).
   ///
-  /// Ranking is three-state: servers confirmed OK for this title
-  /// (availability-gated providers, plus embeds whose page names
-  /// the right title) rank first in config order; inconclusive
-  /// embeds (JS shell, region/bot answer, timeout) keep their
-  /// config order behind them, so they fall below the visible
-  /// top-5 cap instead of taking a visible slot on no evidence.
+  /// Ranking order is the fixed config order (Hindi 5 + backup,
+  /// English 5 + backup) and is never re-sorted here: probes only
+  /// remove definite dead/wrong-title servers, so the number a
+  /// user taps on details is the number in the player. A slow
+  /// ranked server is handled by the player watchdog fallback.
   ///
   /// Embed probes run in parallel with a short bound and fail OPEN:
   /// a timeout, 403/429/5xx or any inconclusive answer keeps the
@@ -297,58 +299,15 @@ class StreamResolverService {
         if (deadIds.isNotEmpty) {
           kept = kept.where((s) => !deadIds.contains(s.configId)).toList();
         }
-        // Confirmed-ok first, but ONLY inside the language band
-        // (Finding 36): in English mode the Hindi tail (orderEnglish
-        // >= 170, Play4u 200 last) must never jump to Server 1 just
-        // because English embeds were inconclusive; in Hindi mode
-        // Hindi-priority servers (orderHindi <= 110) must not be
-        // pushed behind English embeds. Non-probed servers are
-        // availability-gated providers / Play4u, already confirmed.
-        final probedIds =
-            embedServers.map((s) => s.configId).whereType<String>().toSet();
-        bool isConfirmed(StreamServer s) =>
-            s.configId == null ||
-            !probedIds.contains(s.configId) ||
-            confirmedIds.contains(s.configId);
-        int band(StreamServer s) {
-          final entry =
-              s.configId == null ? null : config.byId(s.configId!);
-          if (entry == null) return 0;
-          if (isHindiAudio) return entry.orderHindi <= 110 ? 0 : 1;
-          return entry.orderEnglish >= 170 ? 1 : 0;
-        }
-
-        // Ranking tier lock (Abdul phone test 2026-12-29): a
-        // probe-confirmed BACKUP must never overtake the visible
-        // top-5 ranking. Nxsha/APIPlayer pages name the title, so
-        // confirmed-first promoted them to Server 3/5 ahead of
-        // inconclusive Vidrift/OllyEmbed/VidSrc.pk and renumbering
-        // hid the swap. Confirmed-first now applies only inside
-        // a tier: visible 5, then named backups, then pool.
-        int tier(StreamServer s) {
-          final entry =
-              s.configId == null ? null : config.byId(s.configId!);
-          if (entry == null) return 2;
-          final order = isHindiAudio ? entry.orderHindi : entry.orderEnglish;
-          if (order <= 50) return 0;
-          if (order <= (isHindiAudio ? 90 : 100)) return 1;
-          return 2;
-        }
-
-        final indexed = [
-          for (var i = 0; i < kept.length; i++) (i, kept[i]),
-        ];
-        indexed.sort((a, b) {
-          final byBand = band(a.$2).compareTo(band(b.$2));
-          if (byBand != 0) return byBand;
-          final byTier = tier(a.$2).compareTo(tier(b.$2));
-          if (byTier != 0) return byTier;
-          final byConfirmed = (isConfirmed(a.$2) ? 0 : 1)
-              .compareTo(isConfirmed(b.$2) ? 0 : 1);
-          if (byConfirmed != 0) return byConfirmed;
-          return a.$1.compareTo(b.$1);
-        });
-        kept = [for (final e in indexed) e.$2];
+        // Ranking order is fixed (Hindi 5 + backup, English 5 +
+        // backup): probes only REMOVE definite dead/wrong-title
+        // servers, they never re-order the pool. Confirmed-first
+        // reordering made details Server 2 open as player
+        // Server 3/4 in the sheet/header (2026-12-29 mapping
+        // audit); a slow ranked server is the watchdog's job.
+        // confirmedIds is kept for the probe verdict accounting
+        // above; order stays config ranking.
+        assert(confirmedIds.length <= embedServers.length);
       }
     }
 
@@ -361,8 +320,8 @@ class StreamResolverService {
   /// different title than the movie's title (wrong movie).
   /// [_ProbeVerdict.ok] only when the page names the right title.
   /// Everything else (JS shell, brand only, region/bot answer,
-  /// timeout) is inconclusive and fails open, just ranked behind
-  /// confirmed servers. Visible text only for not-found/browser
+  /// timeout) is inconclusive and fails open, keeping its ranked
+  /// slot. Visible text only for not-found/browser
   /// markers: script/style payloads are stripped first, because
   /// some players (Nxsha) carry a hidden "PAGE NOT FOUND" boundary
   /// in their JS bundle even when the player page itself is fine.

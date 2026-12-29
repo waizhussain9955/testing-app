@@ -262,11 +262,6 @@ class AdBlockerService {
     // whatsapp:// schemes, must never load in the player.
     'whatsapp.com',
     'whatsapp.net',
-    // WhatsApp short link (round 3 verify 2026-12-29): wa.me was
-    // the one WhatsApp escape host not yet explicitly blocked, so
-    // it could still load in a subframe / Server Test screen where
-    // only explicit blocks apply. Add-only; nothing removed.
-    'wa.me',
     't.me',
     'telegram.me',
     'telegram.org',
@@ -464,16 +459,22 @@ class AdBlockerService {
     final target = Uri.tryParse(rawUrl.trim());
     final active = Uri.tryParse(activeUrl.trim());
     if (target == null || active == null) return false;
-    if (target.host.toLowerCase() != active.host.toLowerCase()) {
-      return false;
-    }
+    // Same host OR same provider family: embed.vidsrc.pk ->
+    // vidsrc.pk/ (Server 5 homepage, 2026-12-29) escaped the
+    // exact-host check, and subframe navigation is not
+    // trusted-list gated. Parent/subdomain of the active host
+    // counts as the same provider; unrelated hosts do not.
+    final targetHost = target.host.toLowerCase();
+    final activeHost = active.host.toLowerCase();
+    final sameProvider = targetHost == activeHost ||
+        targetHost.endsWith('.$activeHost') ||
+        activeHost.endsWith('.$targetHost');
+    if (!sameProvider) return false;
     final activePath = active.path.toLowerCase();
-    final isEmbedActive = activePath.contains('/embed') ||
-        activePath.contains('/movie') ||
-        activePath.contains('/tv/') ||
-        activePath.contains('/player') ||
-        activePath.contains('/watch');
-    if (!isEmbedActive) return false;
+    // Any non-root active path is a player/title page (play4u
+    // /tt... and ollyembed /movie/... included); leaving it for
+    // the provider root/marketing pages is the escape.
+    if (activePath.isEmpty || activePath == '/') return false;
     final path = target.path.toLowerCase();
     if (path == activePath) return false;
     const marketing = {
@@ -697,14 +698,6 @@ class AdBlockerService {
           'contentad', 'adform', 'amazon-adsystem', 'nap5k',
           'onclkds', '22bet', '4rabet', 'betwinner', 'megapari',
           'pyppo', 'inkvm', 'e-captcha', 'ecaptcha',
-          // WhatsApp/Telegram + betting escapes (round 3 verify
-          // 2026-12-29): mirror the Dart blocked list in JS so the
-          // VidMeth picker-tap allowance and ad-card scans can
-          // never treat a WhatsApp/betting link as a player link.
-          'whatsapp', 'wa.me', 't.me', 'telegram',
-          '1xbet', 'melbet', 'parimatch', 'bet365', 'mostbet',
-          'linebet', '1win', 'casino', 'betway', 'dafabet',
-          'fun88', 'roobet',
           'chaturbate', 'livejasmin', 'bongacams', 'camsoda'
         ];
         var adMarkerRe =
@@ -1506,8 +1499,15 @@ class AdBlockerService {
               for (var oi = 0; oi < opts.length; oi++) {
                 var otxt = (opts[oi].textContent || '')
                     .trim().toLowerCase();
-                if ((otxt === 'hindi' || otxt === 'hindi dubbed' ||
-                     otxt === 'hindi audio') &&
+                var orect = opts[oi].getBoundingClientRect
+                    ? opts[oi].getBoundingClientRect() : null;
+                var ovisible = !!orect && orect.width > 0 &&
+                    orect.height > 0;
+                if (ovisible &&
+                    (otxt === 'hindi' || otxt === 'hindi dubbed' ||
+                     otxt === 'hindi audio' || otxt === 'hin' ||
+                     otxt.indexOf('hindi - ') === 0 ||
+                     otxt.indexOf('hindi (') === 0) &&
                     otxt.indexOf('subtitle') === -1 &&
                     otxt.indexOf('caption') === -1) {
                   window.__smHindiAudioPicked = true;
