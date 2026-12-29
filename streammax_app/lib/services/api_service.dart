@@ -32,8 +32,10 @@ class ApiService {
   };
 
   /// Where the last [getHomeFeed] result came from: 'fresh', 'cache'
-  /// or 'sample'. Home uses this for its offline/saved banner instead
-  /// of presenting cached/sample data as the live catalogue.
+  /// or 'sample'. Kept for compatibility; new callers should use
+  /// [getHomeFeedWithSource], because this shared static can be
+  /// overwritten by a concurrent request before it is read
+  /// (finding 95).
   static String lastFeedSource = 'fresh';
 
   // ── Safe parsing (finding 89) ────────────────────────────────
@@ -281,15 +283,26 @@ class ApiService {
   }
 
   /// Fetch Home Feed with isolated per-category resilience (one timeout never drops other categories)
-  static Future<Map<String, List<Movie>>> getHomeFeed({bool isOfflineOnly = false}) async {
+  static Future<Map<String, List<Movie>>> getHomeFeed(
+      {bool isOfflineOnly = false}) async {
+    final result = await getHomeFeedWithSource(isOfflineOnly: isOfflineOnly);
+    return result.feed;
+  }
+
+  /// Finding 95: same feed, but the source ('fresh' / 'cache' /
+  /// 'sample') travels with the return value instead of the shared
+  /// [lastFeedSource] static, so a concurrent refresh cannot make
+  /// this result report another request's source.
+  static Future<({Map<String, List<Movie>> feed, String source})>
+      getHomeFeedWithSource({bool isOfflineOnly = false}) async {
     if (isOfflineOnly) {
       final cached = await getCachedHomeFeed();
       if (cached != null) {
         lastFeedSource = 'cache';
-        return cached;
+        return (feed: cached, source: 'cache');
       }
       lastFeedSource = 'sample';
-      return _buildSampleFeed();
+      return (feed: _buildSampleFeed(), source: 'sample');
     }
 
     final cachedFeed = await getCachedHomeFeed();
@@ -417,7 +430,8 @@ class ApiService {
 
         // Partially cached feed is reported as cache so the stale
         // banner shows instead of presenting old rows as live.
-        lastFeedSource = usedCache ? 'cache' : 'fresh';
+        final source = usedCache ? 'cache' : 'fresh';
+        lastFeedSource = source;
         final freshKeys = <String>{
           if (latestMovies.isNotEmpty) 'latest',
           if (heroFresh) 'hero',
@@ -432,7 +446,7 @@ class ApiService {
           if (pakistaniDramas.isNotEmpty) 'pakistani_dramas',
         };
         _saveHomeFeedToCache(feed, freshKeys);
-        return feed;
+        return (feed: feed, source: source);
       }
     } catch (e) {
       debugPrint('[ApiService] Home feed fetch error: $e');
@@ -440,11 +454,11 @@ class ApiService {
 
     if (cachedFeed != null) {
       lastFeedSource = 'cache';
-      return cachedFeed;
+      return (feed: cachedFeed, source: 'cache');
     }
 
     lastFeedSource = 'sample';
-    return _buildSampleFeed();
+    return (feed: _buildSampleFeed(), source: 'sample');
   }
 
   static Map<String, List<Movie>> _buildSampleFeed() {

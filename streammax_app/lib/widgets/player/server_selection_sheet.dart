@@ -6,19 +6,31 @@ void showServerSelectionSheet({
   required List<StreamServer> servers,
   required int selectedIndex,
   required ValueChanged<int> onSelectServer,
+
+  /// Finding 92: the player already capped this list (best 5 +
+  /// selected + GOT Hindi pin). Capping again here dropped the
+  /// play4u.org pin, so an already-capped list is shown as-is.
+  bool alreadyCapped = false,
 }) {
   // Visible cap: best 5 only, plus the selected server and any
   // Hindi Watch pin beyond the cap. Returned index is the
   // original pool index, not the capped-list position.
-  final visibleIndices = <int>[
-    for (var i = 0; i < servers.length && i < 5; i++) i,
-  ];
-  for (var i = 5; i < servers.length; i++) {
-    final s = servers[i];
-    if (i == selectedIndex ||
-        s.configId == 'hdhub4u' ||
-        s.url.toLowerCase().contains('hdplay4u.tv')) {
-      visibleIndices.add(i);
+  final visibleIndices = alreadyCapped
+      ? <int>[for (var i = 0; i < servers.length; i++) i]
+      : <int>[
+          for (var i = 0; i < servers.length && i < 5; i++) i,
+        ];
+  if (!alreadyCapped) {
+    for (var i = 5; i < servers.length; i++) {
+      final s = servers[i];
+      if (i == selectedIndex ||
+          s.configId == 'hdhub4u' ||
+          s.url.toLowerCase().contains('hdplay4u.tv') ||
+          // Finding 92: same pin set as the download sheet;
+          // play4u.org (GOT HD Hindi) was missing here.
+          s.url.toLowerCase().contains('play4u.org')) {
+        visibleIndices.add(i);
+      }
     }
   }
   showModalBottomSheet(

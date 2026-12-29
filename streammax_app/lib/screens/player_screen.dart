@@ -94,6 +94,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   String? _playbackStartHandledKey;
   bool _isOfflineMode = false;
   bool _isLandscape = false;
+  // Finding 91: last orientation actually built, so a physical
+  // rotation (which never touches _isLandscape) can be detected
+  // and the flag synced to reality.
+  Orientation? _lastBuiltOrientation;
   bool _isHindiAudio = false;
   int _fallbackAttempts = 0;
 
@@ -595,7 +599,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     _brightnessHudTimer?.cancel();
     _webPlayerService.stopOfflineLoopback();
     _webController.loadRequest(Uri.parse('about:blank')).catchError((_) {});
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    // Finding 91: restore every orientation; locking the whole app
+    // to portrait here left other screens unable to rotate until
+    // restart.
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -609,9 +616,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
   }
 
-  void _toggleOrientation() {
+  /// Finding 91: explicit orientation set, never a blind toggle.
+  /// After a physical rotation the flag can disagree with the
+  /// screen, and toggling then locked landscape when the user
+  /// pressed Minimize/Back expecting portrait.
+  void _setOrientation(bool landscape) {
     setState(() {
-      _isLandscape = !_isLandscape;
+      _isLandscape = landscape;
       _controlsVisible = false;
     });
     if (_isLandscape) {
@@ -644,6 +655,13 @@ class _PlayerScreenState extends State<PlayerScreen>
         } catch(e) {}
       ''').catchError((_) {});
     }
+  }
+
+  /// Cinema button: flip from the orientation actually on screen,
+  /// not from a possibly stale flag (finding 91).
+  void _toggleOrientation() {
+    final actual = _lastBuiltOrientation == Orientation.landscape;
+    _setOrientation(!actual);
   }
 
   /// Playback-start gate. Before marking playback successful (which
@@ -981,9 +999,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             }
           }
         } else if (msg == 'ENTER_FULLSCREEN' && !_isLandscape) {
-          _toggleOrientation();
+          _setOrientation(true);
         } else if (msg == 'EXIT_FULLSCREEN' && _isLandscape) {
-          _toggleOrientation();
+          _setOrientation(false);
         }
       },
     );
@@ -1288,6 +1306,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     final indices = _visibleServerIndices;
     showServerSelectionSheet(
       context: context,
+      // Finding 92: this list is already capped (best 5 + selected
+      // + GOT Hindi pin); the sheet must not cap it a second time
+      // and drop the pin.
+      alreadyCapped: true,
       servers: [for (final i in indices) _currentServers[i]],
       selectedIndex: _visibleSelectedIndex,
       onSelectServer: (visibleIdx) {
@@ -2461,12 +2483,30 @@ class _PlayerScreenState extends State<PlayerScreen>
     return OrientationBuilder(
       builder: (context, orientation) {
         final isLandscape = orientation == Orientation.landscape;
+        // Finding 91: physical rotation changes the built
+        // orientation without touching _isLandscape. Sync the flag
+        // after this frame (no setState during build) and start
+        // the controls auto-hide timer for the rotated screen.
+        if (_lastBuiltOrientation != orientation) {
+          _lastBuiltOrientation = orientation;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (_isLandscape != isLandscape) {
+              setState(() => _isLandscape = isLandscape);
+            }
+            if (isLandscape && _controlsVisible) {
+              _resetControlsTimer();
+            }
+          });
+        }
 
         return PopScope(
           canPop: !isLandscape,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
-            if (isLandscape) _toggleOrientation();
+            // Back in landscape always returns to portrait, even
+            // when the flag was out of sync (finding 91).
+            if (isLandscape) _setOrientation(false);
           },
           child: Scaffold(
             backgroundColor: Colors.black,
@@ -2728,7 +2768,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                       volumeLevel: _volumeLevel,
                       movieBrightness: _movieBrightness,
                       controlsVisible: _controlsVisible,
-                      onMinimize: _toggleOrientation,
+                      onMinimize: () => _setOrientation(false),
                       onAudioTap: () => showAudioSelectionSheet(
                         context: context,
                         isHindiAudio: _isHindiAudio,

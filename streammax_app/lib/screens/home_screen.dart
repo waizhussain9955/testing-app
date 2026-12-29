@@ -40,6 +40,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final Map<String, int> _categoryPage = {};
   final Map<String, int> _categoryTotalPages = {};
   bool _isLoadingMoreCategory = false;
+  // Finding 95: load sequence guard. Initial load, pull-to-refresh
+  // and Retry can overlap; only the newest request may apply its
+  // feed / offline banner.
+  int _loadFeedSeq = 0;
 
   final List<Map<String, String>> _categories = [
     {'label': 'All', 'icon': '🏠'},
@@ -66,30 +70,38 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadFeed() async {
+    final seq = ++_loadFeedSeq;
+    bool isCurrent() => mounted && seq == _loadFeedSeq;
+
     // 1. Instantly display cached home feed if present (0 ms launch!)
     final cached = await ApiService.getCachedHomeFeed();
-    if (cached != null && mounted && _heroMovies.isEmpty) {
+    if (!isCurrent()) return;
+    if (cached != null && _heroMovies.isEmpty) {
       _applyFeed(cached);
-      if (mounted) setState(() => _isLoading = false);
+      setState(() => _isLoading = false);
     }
 
     // 2. Fetch fresh feed from network
     try {
-      final feed = await ApiService.getHomeFeed();
-      if (mounted) {
-        _applyFeed(feed);
-        setState(() {
-          _isOffline = ApiService.lastFeedSource != 'fresh';
-          _isLoading = false;
-        });
-      }
+      // Finding 95: source comes back with this request's feed,
+      // not from a shared static another refresh may overwrite.
+      final result = await ApiService.getHomeFeedWithSource();
+      if (!isCurrent()) return;
+      _applyFeed(result.feed);
+      setState(() {
+        _isOffline = result.source != 'fresh';
+        _isLoading = false;
+      });
     } catch (_) {
+      if (!isCurrent()) return;
       // If offline and no cache was found, load offline sample feed
       if (_heroMovies.isEmpty) {
-        final fallback = await ApiService.getHomeFeed(isOfflineOnly: true);
-        if (mounted) _applyFeed(fallback);
+        final fallback =
+            await ApiService.getHomeFeedWithSource(isOfflineOnly: true);
+        if (!isCurrent()) return;
+        _applyFeed(fallback.feed);
       }
-      if (mounted) {
+      if (isCurrent()) {
         setState(() {
           _isOffline = true;
           _isLoading = false;

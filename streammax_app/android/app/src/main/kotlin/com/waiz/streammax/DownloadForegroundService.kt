@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
 /**
@@ -100,6 +101,39 @@ class DownloadForegroundService : Service() {
         }
     }
 
+    // Finding 94: the foreground service keeps the process alive
+    // but not the CPU. Without a partial wake lock the CPU can
+    // suspend when the screen turns off and the Dart download loop
+    // stalls, even though WAKE_LOCK was already declared.
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) return
+            val powerManager =
+                getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "StreamMax:DownloadWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+                // 6-hour cap matches the dataSync FGS budget; a
+                // forgotten lock can never drain the battery forever.
+                acquire(6 * 60 * 60 * 1000L)
+            }
+        } catch (_: Exception) {
+            // Download still runs via the foreground service.
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -116,6 +150,7 @@ class DownloadForegroundService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 isRunning = false
+                releaseWakeLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -135,6 +170,7 @@ class DownloadForegroundService : Service() {
                     startForegroundCompat(notification)
                 }
                 isRunning = true
+                acquireWakeLock()
             }
             else -> {
                 // Finding 86: a null intent is a system restart after
@@ -146,6 +182,7 @@ class DownloadForegroundService : Service() {
                 // Stop cleanly instead; DownloadService resumes
                 // interrupted downloads on next app launch.
                 isRunning = false
+                releaseWakeLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -168,6 +205,7 @@ class DownloadForegroundService : Service() {
      */
     override fun onTimeout(startId: Int, fgsType: Int) {
         isRunning = false
+        releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -202,6 +240,7 @@ class DownloadForegroundService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        releaseWakeLock()
         super.onDestroy()
     }
 
