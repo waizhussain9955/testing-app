@@ -74,6 +74,25 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Finding 169: create the push channel at app start so
+        // background FCM (manifest default channel) and foreground
+        // notifications share one channel/importance.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE)
+                    as NotificationManager
+                if (manager.getNotificationChannel("streammax_push") == null) {
+                    manager.createNotificationChannel(
+                        NotificationChannel(
+                            "streammax_push",
+                            "Notifications",
+                            NotificationManager.IMPORTANCE_HIGH
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
 
         // 1. Updater channel (APK installation)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_CHANNEL).setMethodCallHandler { call, result ->
@@ -179,10 +198,27 @@ class MainActivity : FlutterFragmentActivity() {
             when (call.method) {
                 "isWifiConnected" -> {
                     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                    val net = cm?.activeNetwork
-                    val caps = if (net != null) cm.getNetworkCapabilities(net) else null
-                    val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
-                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+                    // Finding 167: scan all networks (VPN hides the
+                    // underlying Wi-Fi from activeNetwork) and require
+                    // NOT_METERED so a mobile hotspot does not count.
+                    var isWifi = false
+                    if (cm != null) {
+                        for (network in cm.allNetworks) {
+                            val caps = cm.getNetworkCapabilities(network)
+                                ?: continue
+                            val transportOk =
+                                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                            if (transportOk &&
+                                caps.hasCapability(
+                                    NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                                caps.hasCapability(
+                                    NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                                isWifi = true
+                                break
+                            }
+                        }
+                    }
                     result.success(isWifi)
                 }
                 "openCastSettings" -> {

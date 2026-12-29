@@ -1085,9 +1085,17 @@ class DownloadService {
       // offered again instead of being silently consumed.
       final agreed = await handler();
       if (agreed == null) return;
-      await prefs.setBool('battery_exemption_requested', true);
-      if (agreed) {
-        await _downloadChannel.invokeMethod('requestBatteryExemption');
+      if (!agreed) {
+        await prefs.setBool('battery_exemption_requested', true);
+        return;
+      }
+      // Finding 168: only record requested when the native dialog
+      // actually opened; failure leaves the flag unset for retry.
+      final opened = await _downloadChannel
+          .invokeMethod<bool>('requestBatteryExemption')
+          .catchError((_) => false);
+      if (opened == true) {
+        await prefs.setBool('battery_exemption_requested', true);
       }
     } catch (_) {
     } finally {
