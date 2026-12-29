@@ -90,7 +90,7 @@ class MlsbdProvider implements ContentProvider {
       dotAll: true,
     );
     for (final m in anchorRe.allMatches(html)) {
-      final rawHref = m.group(1)!;
+      final rawHref = decodeHtmlEntities(m.group(1)!);
       final href =
           rawHref.startsWith('http') ? rawHref : '$_base$rawHref';
       final text = stripHtmlTags(m.group(2)!);
@@ -132,7 +132,7 @@ class MlsbdProvider implements ContentProvider {
       dotAll: true,
     );
     for (final m in anchorRe.allMatches(html)) {
-      final href = m.group(1)!;
+      final href = decodeHtmlEntities(m.group(1)!); // Finding 216
       final text = stripHtmlTags(m.group(2)!);
       final lowerText = text.toLowerCase();
       if (href.contains('savelinks')) {

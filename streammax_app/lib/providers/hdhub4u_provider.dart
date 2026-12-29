@@ -239,7 +239,7 @@ class HdHub4uProvider implements ContentProvider {
     final ldRe =
         RegExp(r'"url":"(https://hdhub4v\.cc/[^"]+)","name":"([^"]+)"');
     for (final m in ldRe.allMatches(html)) {
-      final href = m.group(1)!;
+      final href = decodeHtmlEntities(m.group(1)!); // Finding 216
       final title = stripHtmlTags(m.group(2)!);
       if (title.isEmpty || !seen.add(href)) continue;
       results.add(ProviderListing.fromTitle(
@@ -257,7 +257,7 @@ class HdHub4uProvider implements ContentProvider {
         dotAll: true,
       );
       for (final m in anchorRe.allMatches(html)) {
-        final href = '$_base${m.group(1)!}';
+        final href = '$_base${decodeHtmlEntities(m.group(1)!)}';
         final title = stripHtmlTags(m.group(2)!);
         if (title.isEmpty || !seen.add(href)) continue;
         results.add(ProviderListing.fromTitle(
@@ -296,7 +296,7 @@ class HdHub4uProvider implements ContentProvider {
       dotAll: true,
     );
     for (final m in anchorRe.allMatches(html)) {
-      final href = m.group(1)!;
+      final href = decodeHtmlEntities(m.group(1)!); // Finding 216
       var label = stripHtmlTags(m.group(2)!).trim();
       // Per-episode rows look like: E01 - <a>Drive</a> | <a>Instant</a> |
       // <a>Watch ...</a>. The anchor text alone repeats for every episode,

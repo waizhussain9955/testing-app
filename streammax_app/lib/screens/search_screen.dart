@@ -376,11 +376,18 @@ class _SearchScreenState extends State<SearchScreen> {
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600),
                   ),
-                  const Spacer(),
-                  const Icon(Icons.sort_rounded,
-                      color: Color(0xFF7E8695), size: 14),
-                  const SizedBox(width: 4),
-                  ...['Relevance', 'Top Rated', 'Newest', 'A-Z'].map((s) {
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      reverse: true,
+                      child: Row(
+                        children: [
+                          const Icon(Icons.sort_rounded,
+                              color: Color(0xFF7E8695), size: 14),
+                          const SizedBox(width: 4),
+                          ...['Relevance', 'Top Rated', 'Newest', 'A-Z']
+                              .map((s) {
                     final selected = _sortBy == s;
                     return Padding(
                       padding: const EdgeInsets.only(left: 6),
@@ -414,7 +421,11 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                       ),
                     );
-                  }),
+                              }),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

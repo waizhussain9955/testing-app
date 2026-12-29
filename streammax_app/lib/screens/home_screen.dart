@@ -36,6 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Movie> _anime = [];
   List<Movie> _pakistaniDramas = [];
   String _selectedCategory = 'All';
+  final ScrollController _homeScroll = ScrollController(); // Finding 218
   // Finding 69: per-category pagination for the category grid.
   final Map<String, int> _categoryPage = {};
   final Map<String, int> _categoryTotalPages = {};
@@ -313,6 +314,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: const Color(0xFF131720),
         onRefresh: _loadFeed,
         child: CustomScrollView(
+          controller: _homeScroll,
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
             // ── 1. App Bar with Brand Logo & Category Tabs ──────────
@@ -355,7 +357,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       final icon = cat['icon']!;
                       final isSelected = label == _selectedCategory;
                       return GestureDetector(
-                        onTap: () => setState(() => _selectedCategory = label),
+                        onTap: () {
+                          setState(() => _selectedCategory = label);
+                          if (_homeScroll.hasClients) {
+                            _homeScroll.animateTo(0,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOut);
+                          }
+                        },
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 220),
                           curve: Curves.easeOutCubic,
@@ -1068,6 +1077,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     // Finding 161: explicit category, no title match.
                     if (category != null) {
                       setState(() => _selectedCategory = category);
+                      if (_homeScroll.hasClients) {
+                        _homeScroll.animateTo(0,
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeOut);
+                      }
                     }
                   },
                   child: Container(

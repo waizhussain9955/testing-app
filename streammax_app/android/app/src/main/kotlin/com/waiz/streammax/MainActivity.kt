@@ -122,6 +122,23 @@ class MainActivity : FlutterFragmentActivity() {
                                     null
                                 )
                             } else if (file.exists()) {
+                                // Finding 219: unknown-apps permission.
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                    !packageManager.canRequestPackageInstalls()
+                                ) {
+                                    val settingsIntent = Intent(
+                                        android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:$packageName")
+                                    ).apply {
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    }
+                                    startActivity(settingsIntent)
+                                    result.error(
+                                        "INSTALL_PERMISSION",
+                                        "Allow install from StreamMax, then tap Update again",
+                                        null
+                                    )
+                                } else {
                                 val intent = Intent(Intent.ACTION_VIEW).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
                                     val uri: Uri = FileProvider.getUriForFile(
@@ -133,6 +150,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 }
                                 startActivity(intent)
                                 result.success(true)
+                                }
                             } else {
                                 result.error("FILE_NOT_FOUND", "APK file does not exist at $filePath", null)
                             }

@@ -311,7 +311,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       final raw = await _webController.runJavaScriptReturningResult(r'''
 (function(){
   try {
-    var v = document.querySelector('video');
+    var v = (function(){var vs=document.querySelectorAll('video');var best=null,bestScore=-1;for(var i=0;i<vs.length;i++){var cand=vs[i];var r=cand.getBoundingClientRect?cand.getBoundingClientRect():{width:0,height:0};var score=(r.width*r.height)+(isFinite(cand.duration)?cand.duration:0)*1000+(!cand.paused?1e9:0);if(score>bestScore){bestScore=score;best=cand;}}return best;})();
     if (!v) return '';
     var d = isFinite(v.duration) ? v.duration : 0;
     return v.currentTime + ',' + d;
@@ -460,7 +460,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               _resumePositionSeconds < pos.duration - 5) {
             final target = _resumePositionSeconds.toStringAsFixed(1);
             await _webController.runJavaScript(
-              "try { var v = document.querySelector('video'); "
+              "try { var v = (function(){var vs=document.querySelectorAll('video');var best=null,bestScore=-1;for(var i=0;i<vs.length;i++){var cand=vs[i];var r=cand.getBoundingClientRect?cand.getBoundingClientRect():{width:0,height:0};var score=(r.width*r.height)+(isFinite(cand.duration)?cand.duration:0)*1000+(!cand.paused?1e9:0);if(score>bestScore){bestScore=score;best=cand;}}return best;})(); "
               "if (v) { v.currentTime = $target; } } catch(e) {}",
             );
             await Future<void>.delayed(const Duration(milliseconds: 700));
@@ -711,7 +711,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       _webController.runJavaScript('''
         try {
-          var v = document.querySelector('video');
+          var v = (function(){var vs=document.querySelectorAll('video');var best=null,bestScore=-1;for(var i=0;i<vs.length;i++){var cand=vs[i];var r=cand.getBoundingClientRect?cand.getBoundingClientRect():{width:0,height:0};var score=(r.width*r.height)+(isFinite(cand.duration)?cand.duration:0)*1000+(!cand.paused?1e9:0);if(score>bestScore){bestScore=score;best=cand;}}return best;})();
           if (v) { v.style.width = '100vw'; v.style.height = '100vh'; v.style.objectFit = 'contain'; }
           var fsBtn = document.querySelector('.vjs-fullscreen-control, button[title*="Fullscreen"], button[aria-label*="Fullscreen"], .jw-icon-fullscreen');
           if (fsBtn) fsBtn.click();
@@ -727,7 +727,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             if (document.exitFullscreen) document.exitFullscreen();
             else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
           }
-          var v = document.querySelector('video');
+          var v = (function(){var vs=document.querySelectorAll('video');var best=null,bestScore=-1;for(var i=0;i<vs.length;i++){var cand=vs[i];var r=cand.getBoundingClientRect?cand.getBoundingClientRect():{width:0,height:0};var score=(r.width*r.height)+(isFinite(cand.duration)?cand.duration:0)*1000+(!cand.paused?1e9:0);if(score>bestScore){bestScore=score;best=cand;}}return best;})();
           if (v) { v.style.width = '100%'; v.style.height = '100%'; v.style.objectFit = 'contain'; }
         } catch(e) {}
       ''').catchError((_) {});
@@ -2144,7 +2144,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (window.__smMonitor) return;
         window.__smMonitor = true;
         function kickstart() {
-          var v = document.querySelector('video');
+          var v = (function(){var vs=document.querySelectorAll('video');var best=null,bestScore=-1;for(var i=0;i<vs.length;i++){var cand=vs[i];var r=cand.getBoundingClientRect?cand.getBoundingClientRect():{width:0,height:0};var score=(r.width*r.height)+(isFinite(cand.duration)?cand.duration:0)*1000+(!cand.paused?1e9:0);if(score>bestScore){bestScore=score;best=cand;}}return best;})();
           if (v && v.paused && v.currentTime === 0) {
             v.muted = false;
             v.volume = 1;
