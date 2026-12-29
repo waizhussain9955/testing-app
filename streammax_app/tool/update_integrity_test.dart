@@ -101,6 +101,22 @@ void main() {
   check(parseUpdateBool('false'), false, 'string non-force');
   check(parseUpdateDouble('56.3') == 56.3, true, 'string size');
 
+  // Finding 84: fixed APK name + stale-APK recognition. The
+  // remote version_name must never reach the file path, and only
+  // our own update APKs are cleanup candidates.
+  check(kUpdateApkFileName == 'streammax_update.apk', true,
+      'fixed apk name');
+  check(isStaleUpdateApkName('streammax_update.apk'), true,
+      'fixed name stale');
+  check(isStaleUpdateApkName('StreamMax_v1.0.7.apk'), true,
+      'old versioned apk stale');
+  check(isStaleUpdateApkName('StreamMax_v../../evil.apk'), true,
+      'crafted old name still ours to delete');
+  check(isStaleUpdateApkName('movie.mp4'), false, 'movie kept');
+  check(isStaleUpdateApkName('other.apk'), false, 'foreign apk kept');
+  check(isStaleUpdateApkName('StreamMax_v1.0.7.apk.part'), false,
+      'partial suffix kept');
+
   // ignore: avoid_print
   print('update_integrity_test: all checks passed');
 }

@@ -96,7 +96,36 @@ class UpdateService {
     return null;
   }
 
+  /// Deletes downloaded update APKs from the cache updates folder
+  /// (finding 84): the fixed-name file and any old
+  /// `StreamMax_v<version>.apk` left by earlier updates. Best
+  /// effort only — a file that cannot be deleted (e.g. the
+  /// installer still holds it) is skipped, never an error.
+  /// [keepPath] spares one file (the APK about to be installed).
+  Future<void> cleanupOldUpdateApks({String? keepPath}) async {
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final updatesDir = Directory('${tempDir.path}/updates');
+      if (!updatesDir.existsSync()) return;
+      for (final entity in updatesDir.listSync()) {
+        if (entity is! File) continue;
+        if (keepPath != null && entity.path == keepPath) continue;
+        final name = entity.path.split('/').last;
+        if (!isStaleUpdateApkName(name)) continue;
+        try {
+          entity.deleteSync();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
   Future<void> checkUpdate(BuildContext context, {bool silent = false}) async {
+    // Finding 84: a previous update's APK (possibly the one that
+    // installed this very build) must not sit in cache forever.
+    // Cleaning here — the next launch's check — is safe: the
+    // installer has long finished with the file by then, unlike
+    // deleting right after launching it.
+    await cleanupOldUpdateApks();
     final info = await fetchLatestVersion();
 
     if (!context.mounted) return;
@@ -246,8 +275,11 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
       // the only path FileProvider (file_paths.xml) exposes.
       final updatesDir = Directory('${tempDir.path}/updates');
       await updatesDir.create(recursive: true);
-      final file =
-          File('${updatesDir.path}/StreamMax_v${widget.info.versionName}.apk');
+      // Finding 84: fixed file name (remote version_name never
+      // touches the path) and old versioned APKs removed first,
+      // so updates never pile up ~56 MB at a time.
+      await UpdateService().cleanupOldUpdateApks();
+      final file = File('${updatesDir.path}/$kUpdateApkFileName');
       targetFile = file;
 
       if (file.existsSync()) {

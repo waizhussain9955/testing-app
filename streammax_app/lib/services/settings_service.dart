@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'pin_lockout_logic.dart';
 
 /// Persisted user settings for playback quality, Wi-Fi-only downloads,
 /// and salted-SHA256 parental control PIN protection.
@@ -21,6 +22,12 @@ class SettingsService {
   // PIN state behind. The three legacy keys above are read only for
   // migration and removed once the record exists.
   static const String _kPinRecordKey = 'sm_parental_pin_record_v2';
+  // Finding 82: brute-force lockout state, persisted so closing
+  // the dialog (or the app) never resets the guess budget.
+  static const String _kPinFailedAttemptsKey =
+      'sm_parental_pin_failed_attempts';
+  static const String _kPinLockoutUntilKey =
+      'sm_parental_pin_lockout_until_ms';
   static const String _kProfileNameKey = 'sm_profile_name';
   static const String _kProfileColorKey = 'sm_profile_color';
 
@@ -225,6 +232,7 @@ class SettingsService {
       await prefs.remove(_kPinHashKey);
       await prefs.remove(_kPinSaltKey);
       await prefs.remove(_kParentalEnabledKey);
+      await _clearPinLockout(prefs);
       parentalEnabledNotifier.value = true;
       return true;
     } catch (_) {
@@ -232,10 +240,43 @@ class SettingsService {
     }
   }
 
+  /// How long PIN entry is currently locked out for (finding 82).
+  /// Zero when guesses are allowed. The dialog shows this so the
+  /// owner knows to wait instead of guessing into the lockout.
+  Future<Duration> pinLockoutRemaining() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return pinLockoutRemainingMs(
+        _softInt(prefs, _kPinLockoutUntilKey),
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (_) {
+      return Duration.zero;
+    }
+  }
+
+  Future<void> _clearPinLockout(SharedPreferences prefs) async {
+    try {
+      await prefs.remove(_kPinFailedAttemptsKey);
+      await prefs.remove(_kPinLockoutUntilKey);
+    } catch (_) {}
+  }
+
   /// Verifies an entered PIN against the stored salted SHA-256 hash.
+  /// Finding 82: consecutive failures are counted in prefs and earn
+  /// an escalating lockout (see pin_lockout_logic.dart); while
+  /// locked out even the correct PIN is refused, and a success
+  /// clears the count. Without this a 4-digit PIN (10,000 combos)
+  /// could simply be guessed through the open dialog.
   Future<bool> verifyParentalPin(String pin) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (pinLockoutRemainingMs(
+              _softInt(prefs, _kPinLockoutUntilKey), nowMs) >
+          Duration.zero) {
+        return false;
+      }
       final record = _readPinRecord(prefs);
       final salt =
           record?['salt'] as String? ?? _softString(prefs, _kPinSaltKey);
@@ -245,7 +286,19 @@ class SettingsService {
         return false;
       }
       final candidateHash = _hashPin(pin.trim(), salt);
-      return _constantTimeEquals(candidateHash, storedHash);
+      if (_constantTimeEquals(candidateHash, storedHash)) {
+        await _clearPinLockout(prefs);
+        return true;
+      }
+      final attempts =
+          (_softInt(prefs, _kPinFailedAttemptsKey) ?? 0) + 1;
+      await prefs.setInt(_kPinFailedAttemptsKey, attempts);
+      final wait = pinLockoutForAttempts(attempts);
+      if (wait > Duration.zero) {
+        await prefs.setInt(
+            _kPinLockoutUntilKey, nowMs + wait.inMilliseconds);
+      }
+      return false;
     } catch (_) {
       return false;
     }
@@ -279,6 +332,7 @@ class SettingsService {
           _softString(prefs, _kPinSaltKey) == null &&
           (_softBool(prefs, _kParentalEnabledKey) ?? false) == false;
       if (!cleared) return false;
+      await _clearPinLockout(prefs);
       parentalEnabledNotifier.value = false;
       return true;
     } catch (_) {

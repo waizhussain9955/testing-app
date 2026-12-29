@@ -200,8 +200,13 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
 
-    _isOfflineMode =
-        widget.localFilePath != null && File(widget.localFilePath!).existsSync();
+    // Finding 85: a localFilePath means the user asked for the
+    // downloaded file. If it has been deleted since, that is an
+    // offline error to show — never a silent switch to online
+    // streaming on the user's data. _startOfflinePlayback turns
+    // the missing file into the error view.
+    _isOfflineMode = widget.localFilePath != null &&
+        widget.localFilePath!.trim().isNotEmpty;
 
     final initialServerName = _currentServers.isNotEmpty &&
             _selectedServerIndex < _currentServers.length
@@ -994,6 +999,18 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     final file = File(localPath);
+    if (!file.existsSync()) {
+      // Finding 85: downloaded file deleted behind our back.
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _allMirrorsExhausted = true;
+          _lastErrorReason =
+              'Downloaded file missing hai. Dobara download karke dekho.';
+        });
+      }
+      return;
+    }
     final isHls = localPath.toLowerCase().endsWith('.m3u8');
     String? streamUrl;
     String html;

@@ -574,6 +574,13 @@ class RealDownloadsTab extends StatelessWidget {
                                     movie: movie,
                                     servers: movie.servers,
                                     localFilePath: item.localPath,
+                                    // Finding 85: without the episode
+                                    // identity the player assumed S1E1,
+                                    // so resume/history for an offline
+                                    // S3E7 landed on S1E1.
+                                    seasonNumber: item.seasonNumber,
+                                    episodeNumber: item.episodeNumber,
+                                    episodeTitle: item.episodeTitle,
                                   ),
                                 ),
                               );

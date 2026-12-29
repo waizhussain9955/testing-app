@@ -18,12 +18,16 @@ class ProfileTab extends StatelessWidget {
   Future<void> _openCastSheet(BuildContext context) async {
     showModalBottomSheet(
       context: context,
+      // Finding 81: landscape / large system font must scroll,
+      // not overflow and clip the options.
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF131720),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
+          child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -77,6 +81,7 @@ class ProfileTab extends StatelessWidget {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -97,12 +102,15 @@ class ProfileTab extends StatelessWidget {
     final current = SettingsService().defaultQuality;
     showModalBottomSheet(
       context: context,
+      // Finding 81: see cast sheet.
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF131720),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
+          child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -150,6 +158,7 @@ class ProfileTab extends StatelessWidget {
               }).expand((w) => [w, const SizedBox(height: 8)]),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -195,12 +204,28 @@ class ProfileTab extends StatelessWidget {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE50914)),
               onPressed: () async {
-                final valid = await SettingsService().verifyParentalPin(controller.text);
+                // Finding 82: persisted lockout after repeated
+                // wrong PINs; tell the user how long to wait
+                // instead of letting them keep guessing.
+                final settings = SettingsService();
+                var wait = await settings.pinLockoutRemaining();
+                if (!ctx.mounted) return;
+                if (wait > Duration.zero) {
+                  setDialogState(() => error =
+                      'Too many attempts. Try again in ${wait.inSeconds + 1}s');
+                  return;
+                }
+                final valid =
+                    await settings.verifyParentalPin(controller.text);
                 if (!ctx.mounted) return;
                 if (valid) {
                   Navigator.pop(ctx, true);
                 } else {
-                  setDialogState(() => error = 'Incorrect PIN');
+                  wait = await settings.pinLockoutRemaining();
+                  if (!ctx.mounted) return;
+                  setDialogState(() => error = wait > Duration.zero
+                      ? 'Too many attempts. Try again in ${wait.inSeconds + 1}s'
+                      : 'Incorrect PIN');
                 }
               },
               child: const Text('Verify', style: TextStyle(color: Colors.white)),
@@ -321,12 +346,15 @@ class ProfileTab extends StatelessWidget {
     // Already enabled -> Verify PIN to disable or reset
     showModalBottomSheet(
       context: context,
+      // Finding 81: see cast sheet.
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF131720),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
+          child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -411,6 +439,7 @@ class ProfileTab extends StatelessWidget {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -435,7 +464,14 @@ class ProfileTab extends StatelessWidget {
               valueListenable: settings.profileColorNotifier,
               builder: (context, color, __) => Column(
                 children: [
-                  GestureDetector(
+                  Semantics(
+                    // Finding 83: TalkBack must hear this is the
+                    // edit-profile button, not just a letter/icon.
+                    button: true,
+                    label: 'Edit profile',
+                    onTap: () => _showEditProfileDialog(context),
+                    child: ExcludeSemantics(
+                      child: GestureDetector(
                     onTap: () => _showEditProfileDialog(context),
                     child: Stack(
                       children: [
@@ -447,6 +483,9 @@ class ProfileTab extends StatelessWidget {
                                   size: 48, color: Colors.white)
                               : Text(
                                   name.trim()[0].toUpperCase(),
+                                  // Finding 81: fixed-radius circle;
+                                  // a 2x system font would spill out.
+                                  textScaler: const TextScaler.linear(1.0),
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 36,
@@ -465,6 +504,8 @@ class ProfileTab extends StatelessWidget {
                           ),
                         ),
                       ],
+                    ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -621,6 +662,11 @@ class ProfileTab extends StatelessWidget {
       0xFFE50914, 0xFF7B1FA2, 0xFF1976D2, 0xFF00897B,
       0xFFF57C00, 0xFFC2185B, 0xFF455A64, 0xFF6D4C41,
     ];
+    // Finding 83: spoken names for the colour swatches.
+    const colorNames = [
+      'Red', 'Purple', 'Blue', 'Teal',
+      'Orange', 'Pink', 'Blue grey', 'Brown',
+    ];
     try {
       await showDialog<void>(
       context: context,
@@ -655,20 +701,41 @@ class ProfileTab extends StatelessWidget {
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
-                children: colors
-                    .map((c) => GestureDetector(
-                          onTap: () =>
-                              setDialogState(() => selectedColor = c),
-                          child: CircleAvatar(
-                            radius: 18,
-                            backgroundColor: Color(c),
-                            child: selectedColor == c
-                                ? const Icon(Icons.check_rounded,
-                                    color: Colors.white, size: 18)
-                                : null,
+                children: colors.asMap().entries.map((entry) {
+                  final c = entry.value;
+                  final selected = selectedColor == c;
+                  // Finding 83: label + selected state for
+                  // TalkBack, and a 48dp hit area (the visible
+                  // circle stays 36dp).
+                  return Semantics(
+                    button: true,
+                    selected: selected,
+                    label: 'Avatar colour ${colorNames[entry.key]}',
+                    onTap: () =>
+                        setDialogState(() => selectedColor = c),
+                    child: ExcludeSemantics(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () =>
+                            setDialogState(() => selectedColor = c),
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Center(
+                            child: CircleAvatar(
+                              radius: 18,
+                              backgroundColor: Color(c),
+                              child: selected
+                                  ? const Icon(Icons.check_rounded,
+                                      color: Colors.white, size: 18)
+                                  : null,
+                            ),
                           ),
-                        ))
-                    .toList(),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
               ),
             ],
           ),
@@ -860,6 +927,7 @@ class ProfileTab extends StatelessWidget {
                             trailing: IconButton(
                               icon: const Icon(Icons.close_rounded,
                                   color: Color(0xFF7E8695), size: 20),
+                              tooltip: 'Remove from history',
                               onPressed: () => WatchHistoryService()
                                   .remove(entry.key),
                             ),
@@ -1094,6 +1162,7 @@ class WatchHistoryScreen extends StatelessWidget {
                       trailing: IconButton(
                         icon: const Icon(Icons.close_rounded,
                             color: Color(0xFF7E8695), size: 20),
+                        tooltip: 'Remove from history',
                         onPressed: () =>
                             WatchHistoryService().remove(entry.key),
                       ),

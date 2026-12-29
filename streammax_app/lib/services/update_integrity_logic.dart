@@ -123,3 +123,20 @@ bool hasApkZipStructure({
   }
   return false;
 }
+
+/// Fixed on-disk name for a downloaded update APK (finding 84).
+/// The remote `version_name` used to go straight into the file
+/// name unsanitised (a slash or `..` in version.json could move
+/// or break the write), and every version left its own ~56 MB
+/// APK behind forever. One fixed name plus cleanup of the old
+/// versioned names keeps at most one update APK on the phone.
+const String kUpdateApkFileName = 'streammax_update.apk';
+
+/// True for a file in the updates folder that is ours to delete:
+/// the current fixed name or an old `StreamMax_v<version>.apk`.
+/// Anything else in that folder is left alone.
+bool isStaleUpdateApkName(String fileName) {
+  final name = fileName.trim();
+  if (name == kUpdateApkFileName) return true;
+  return name.startsWith('StreamMax_v') && name.endsWith('.apk');
+}
