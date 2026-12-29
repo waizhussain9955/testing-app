@@ -390,6 +390,22 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
 /// Fully Functional Real Persistent Downloads Tab
 class RealDownloadsTab extends StatelessWidget {
+  /// Finding 103: Retry/Resume results were ignored, so a
+  /// Wi-Fi-only block (or any failure) happened silently.
+  Future<void> _retryOrResume(
+      BuildContext context, Future<DownloadResult> Function() action) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await action();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor:
+            result.isOk ? const Color(0xFF131720) : const Color(0xFFE50914),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
   const RealDownloadsTab({super.key});
 
   @override
@@ -609,7 +625,7 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.refresh_rounded, color: Colors.amber, size: 24),
                             tooltip: 'Retry Download',
-                            onPressed: () => DownloadService().retryDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber),
+                            onPressed: () => _retryOrResume(context, () => DownloadService().retryDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber)),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
@@ -625,7 +641,7 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.play_arrow_rounded, color: Color(0xFF00E676), size: 26),
                             tooltip: 'Resume Download',
-                            onPressed: () => DownloadService().resumeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber),
+                            onPressed: () => _retryOrResume(context, () => DownloadService().resumeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber)),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),

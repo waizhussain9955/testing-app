@@ -46,6 +46,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   /// default (finding 50).
   bool _hindiToggleTouched = false;
 
+  /// Finding 101: true once the resume entry's saved audio
+  /// language has been applied, so a late details merge cannot
+  /// reset it to the title default.
+  bool _hindiFromHistory = false;
+
   /// TV details fetch failed (or returned no seasons): show an error
   /// with Retry instead of silently leaving only S1E1 (finding 47).
   bool _tvDetailsFailed = false;
@@ -116,7 +121,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         entry.mediaType == _currentMovie.mediaType &&
         !entry.isFinished &&
         entry.positionSeconds >= 10;
-    setState(() => _resumeEntry = usable ? entry : null);
+    setState(() {
+      _resumeEntry = usable ? entry : null;
+      // Finding 101: the language the user actually picked last
+      // time wins over the title default (unless they already
+      // tapped the toggle on this screen). Legacy entries without
+      // the field keep the default.
+      if (usable && !_hindiToggleTouched && entry?.isHindiAudio != null) {
+        _isHindiAudio = entry!.isHindiAudio!;
+        _hindiFromHistory = true;
+      }
+    });
   }
 
   String _formatPosition(double seconds) {
@@ -130,18 +145,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Future<void> _startOver() async {
-    final entry = _resumeEntry;
-    if (entry != null) {
-      await WatchHistoryService().remove(entry.key);
-      // Also clear any older S1 E1 position so Start Over truly starts
-      // from the beginning instead of resuming episode 1 mid-way.
-      if (_currentMovie.mediaType == 'tv') {
-        await WatchHistoryService().remove(
-          WatchHistoryService.entryKey(_currentMovie.id,
-              mediaType: _currentMovie.mediaType, season: 1, episode: 1),
-        );
-      }
-    }
+    // Finding 102: clear EVERY entry for this title, not just the
+    // latest + S1E1. Any surviving older episode entry became the
+    // Resume point again as soon as S1E1 was closed early (<5s, no
+    // save) or finished.
+    await WatchHistoryService().removeAllForTitle(_currentMovie.id,
+        mediaType: _currentMovie.mediaType);
     if (!mounted) return;
     setState(() => _resumeEntry = null);
     _launchPlayer(season: 1, episode: 1);
@@ -174,7 +183,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                   : seasons.first.seasonNumber;
           setState(() {
             _currentMovie = mergedTv;
-            if (!_hindiToggleTouched) {
+            if (!_hindiToggleTouched && !_hindiFromHistory) {
               _isHindiAudio =
                   widget.initialHindiAudio || mergedTv.prefersHindiDubByDefault;
             }
@@ -234,7 +243,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           final mergedMovie = merged;
           setState(() {
             _currentMovie = mergedMovie;
-            if (!_hindiToggleTouched) {
+            if (!_hindiToggleTouched && !_hindiFromHistory) {
               _isHindiAudio = widget.initialHindiAudio ||
                   mergedMovie.prefersHindiDubByDefault;
             }

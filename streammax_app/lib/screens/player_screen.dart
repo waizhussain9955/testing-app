@@ -346,6 +346,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         updatedAt: DateTime.now().millisecondsSinceEpoch,
         isHindiDubbed: movie.isHindiDubbed,
         originalLanguage: movie.originalLanguage,
+        // Finding 101: save the language actually selected, not
+        // just the title's static dubbed flag.
+        isHindiAudio: _isHindiAudio,
       ),
     );
   }
@@ -2770,6 +2773,18 @@ class _PlayerScreenState extends State<PlayerScreen>
                     onVolumeDelta: (d) => _setVolume(_volumeLevel + d),
                   ),
 
+                  // Finding 105: loading sits BELOW the landscape
+                  // bar and failover banner (it used to be last in
+                  // the Stack, covering every control for the
+                  // whole load / 14s watchdog).
+                  if (_isLoading)
+                    Positioned.fill(
+                      child: PlayerLoadingView(
+                        isOfflineMode: _isOfflineMode,
+                        serverName: activeServerName,
+                      ),
+                    ),
+
                   if (isLandscape)
                     PlayerLandscapeBar(
                       title: title,
@@ -2853,14 +2868,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                         onRetry: _retryCurrentServer,
                         onChooseServer: _openServerSheet,
                         onOpenProviders: _openProvidersSearch,
-                      ),
-                    ),
-
-                  if (_isLoading)
-                    Positioned.fill(
-                      child: PlayerLoadingView(
-                        isOfflineMode: _isOfflineMode,
-                        serverName: activeServerName,
                       ),
                     ),
 

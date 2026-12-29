@@ -1467,16 +1467,11 @@ class DownloadService {
           ),
         );
       }
-      // Remove stale or failed previous record before restarting
-      if (existing.status == DownloadStatus.failed ||
-          existing.status == DownloadStatus.cancelled ||
-          (existing.isCompleted &&
-              _verifyCompletedItem(existing) != _CompletedCheck.ok)) {
-        await removeDownload(movie.id, season: season, episode: episode);
-      }
     }
 
-    // 2. Enforce Wi-Fi Only setting
+    // 2. Enforce Wi-Fi Only setting BEFORE removing any stale /
+    // failed record (finding 103): a blocked start must leave the
+    // old item and its partial file exactly as they were.
     if (!ignoreWifiCheck && SettingsService().wifiOnlyDownload) {
       final isWifi = await SettingsService().isWifiConnected();
       if (!isWifi) {
@@ -1489,6 +1484,15 @@ class DownloadService {
           ),
         );
       }
+    }
+
+    // 3. Remove stale or failed previous record before restarting
+    if (existing != null &&
+        (existing.status == DownloadStatus.failed ||
+            existing.status == DownloadStatus.cancelled ||
+            (existing.isCompleted &&
+                _verifyCompletedItem(existing) != _CompletedCheck.ok))) {
+      await removeDownload(movie.id, season: season, episode: episode);
     }
 
     // Episodes keep the original show title on the stored Movie (MovieBox
@@ -3394,6 +3398,18 @@ class DownloadService {
       return const DownloadResult(
         outcome: DownloadOutcome.failed,
         message: 'Download item not found.',
+      );
+    }
+    // Finding 103: Wi-Fi-only gate BEFORE touching the failed
+    // record. Retry used to reset it to paused (error cleared)
+    // and only then hit the Wi-Fi block inside startDownload, so
+    // the failure silently vanished with no message.
+    if (SettingsService().wifiOnlyDownload &&
+        !await SettingsService().isWifiConnected()) {
+      return const DownloadResult(
+        outcome: DownloadOutcome.blockedWifiOnly,
+        message:
+            'Wi-Fi Only download is enabled. Connect to Wi-Fi or turn it off in Profile Settings.',
       );
     }
     final movie = await _withImdbBackfill(item.movie);

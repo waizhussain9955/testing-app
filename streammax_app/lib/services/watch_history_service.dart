@@ -29,6 +29,12 @@ class WatchEntry {
   final bool isHindiDubbed;
   final String originalLanguage;
 
+  /// Finding 101: the audio language the user actually selected in
+  /// the player (true = Hindi, false = English/original). Null on
+  /// entries saved before this field existed, so the detail screen
+  /// can fall back to the title default instead of guessing.
+  final bool? isHindiAudio;
+
   const WatchEntry({
     required this.movieId,
     required this.title,
@@ -45,6 +51,7 @@ class WatchEntry {
     required this.updatedAt,
     this.isHindiDubbed = false,
     this.originalLanguage = 'en',
+    this.isHindiAudio,
   });
 
   /// Identity of an entry: one per movie, or one per season+episode.
@@ -79,6 +86,7 @@ class WatchEntry {
     String? episodeTitle,
     bool? isHindiDubbed,
     String? originalLanguage,
+    bool? isHindiAudio,
   }) {
     return WatchEntry(
       movieId: movieId,
@@ -96,6 +104,7 @@ class WatchEntry {
       updatedAt: updatedAt ?? this.updatedAt,
       isHindiDubbed: isHindiDubbed ?? this.isHindiDubbed,
       originalLanguage: originalLanguage ?? this.originalLanguage,
+      isHindiAudio: isHindiAudio ?? this.isHindiAudio,
     );
   }
 
@@ -134,6 +143,7 @@ class WatchEntry {
         'updatedAt': updatedAt,
         'isHindiDubbed': isHindiDubbed,
         'originalLanguage': originalLanguage,
+        'isHindiAudio': isHindiAudio,
       };
 
   static double _softDouble(Object? v) =>
@@ -160,6 +170,8 @@ class WatchEntry {
       updatedAt: _softInt(json['updatedAt']),
       isHindiDubbed: json['isHindiDubbed'] == true,
       originalLanguage: json['originalLanguage']?.toString() ?? 'en',
+      isHindiAudio:
+          json['isHindiAudio'] is bool ? json['isHindiAudio'] as bool : null,
     );
   }
 }
@@ -290,6 +302,23 @@ class WatchHistoryService {
     try {
       final all = await getAll();
       all.removeWhere((e) => e.key == entry.key);
+      if (entry.isFinished && entry.mediaType == 'tv') {
+        // Finding 102: finishing an episode must not resurrect an
+        // older unfinished episode as the Resume point. Drop this
+        // title's entries at or before the finished episode; a
+        // later episode the user already started stays resumable.
+        final finishedSeason = entry.season ?? 1;
+        final finishedEpisode = entry.episode ?? 1;
+        all.removeWhere((e) {
+          if (e.movieId != entry.movieId || e.mediaType != 'tv') {
+            return false;
+          }
+          final s = e.season ?? 1;
+          final ep = e.episode ?? 1;
+          return s < finishedSeason ||
+              (s == finishedSeason && ep <= finishedEpisode);
+        });
+      }
       if (!entry.isFinished && entry.positionSeconds >= 5) {
         all.insert(0, entry);
       }
@@ -320,6 +349,27 @@ class WatchHistoryService {
     } catch (e) {
       debugPrint('[WatchHistory] remove failed: $e');
     }
+    });
+  }
+
+  /// Finding 102: removes every entry for one title (all
+  /// episodes). Start Over uses this so an older episode entry
+  /// can never come back as Resume after S1E1 is restarted or
+  /// finished.
+  Future<void> removeAllForTitle(int movieId, {String? mediaType}) {
+    return _serialized(() async {
+      try {
+        final all = await getAll();
+        final kept = all
+            .where((e) =>
+                e.movieId != movieId ||
+                (mediaType != null && e.mediaType != mediaType))
+            .toList();
+        if (kept.length == all.length) return; // nothing changed
+        await _persist(kept);
+      } catch (e) {
+        debugPrint('[WatchHistory] removeAllForTitle failed: $e');
+      }
     });
   }
 

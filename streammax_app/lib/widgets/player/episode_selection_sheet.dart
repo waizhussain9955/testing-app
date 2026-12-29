@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/movie.dart';
 import '../../services/api_service.dart';
 import '../../services/download_service.dart';
+import '../../services/player/stream_resolver_service.dart';
 import 'download_server_sheet.dart';
 
 void showEpisodeSelectionSheet({
@@ -28,6 +29,9 @@ void showEpisodeSelectionSheet({
   List<Episode>? episodes = initialEpisodes;
   bool isLoading = false;
   bool hasAttempted = false;
+  // Finding 104: guard against double-tapping an episode
+  // download while its servers are still resolving.
+  bool resolvingDownload = false;
 
   showModalBottomSheet(
     context: context,
@@ -243,26 +247,73 @@ void showEpisodeSelectionSheet({
                                         ),
                                         tooltip: 'Download episode',
                                         onPressed: () async {
+                                          if (resolvingDownload) return;
                                           final isCurrentRow =
                                               ep.episodeNumber ==
                                                   currentEpisodeNumber;
-                                          final displayServers =
-                                              (isCurrentRow &&
-                                                      servers != null &&
-                                                      servers.isNotEmpty)
-                                                  ? servers
-                                                  : ApiService.generateServers(
-                                                      movie.id,
-                                                      isTv: true,
-                                                      season: seasonNumber,
-                                                      episode:
-                                                          ep.episodeNumber,
-                                                      isHindiAudio:
-                                                          isHindiAudio,
-                                                      originalLanguage: movie
-                                                          .originalLanguage,
-                                                      imdbId: movie.imdbId,
-                                                    );
+                                          // Finding 104: another
+                                          // episode's servers must be
+                                          // resolved exactly like
+                                          // playback (HD Hindi
+                                          // availability, HDHub4u /
+                                          // MovieBox / NetMirror,
+                                          // failure-memory + title
+                                          // honesty filter). Raw
+                                          // generateServers() hid the
+                                          // Hindi rows and brought
+                                          // dead servers back.
+                                          List<StreamServer> displayServers;
+                                          if (isCurrentRow &&
+                                              servers != null &&
+                                              servers.isNotEmpty) {
+                                            displayServers = servers!;
+                                          } else {
+                                            resolvingDownload = true;
+                                            final messenger =
+                                                ScaffoldMessenger.of(ctx);
+                                            messenger.showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                    'Checking servers for this episode...'),
+                                                backgroundColor:
+                                                    Color(0xFF131720),
+                                                duration:
+                                                    Duration(seconds: 2),
+                                              ),
+                                            );
+                                            try {
+                                              final resolved =
+                                                  await StreamResolverService
+                                                      .resolveServers(
+                                                movie,
+                                                isTv: true,
+                                                season: seasonNumber,
+                                                episode: ep.episodeNumber,
+                                                isHindiAudio: isHindiAudio,
+                                              );
+                                              displayServers =
+                                                  resolved.servers;
+                                            } catch (_) {
+                                              displayServers = const [];
+                                            } finally {
+                                              resolvingDownload = false;
+                                            }
+                                            if (!ctx.mounted) return;
+                                            messenger.hideCurrentSnackBar();
+                                            if (displayServers.isEmpty) {
+                                              messenger.showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                      'Is episode ke liye koi server nahi mila.'),
+                                                  backgroundColor:
+                                                      Color(0xFFE50914),
+                                                  duration:
+                                                      Duration(seconds: 3),
+                                                ),
+                                              );
+                                              return;
+                                            }
+                                          }
                                           final playingIndex =
                                               (isCurrentRow && servers != null)
                                                   ? (currentServerIndex ?? -1)
@@ -290,6 +341,8 @@ void showEpisodeSelectionSheet({
                                                           ep.episodeNumber,
                                                       episodeTitle:
                                                           'S$seasonNumber E${ep.episodeNumber}: ${ep.name}',
+                                                      isHindiAudio:
+                                                          isHindiAudio,
                                                     )
                                                   : await DownloadService()
                                                       .startDownloadFromServer(
