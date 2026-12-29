@@ -1,10 +1,25 @@
 # Server list config (servers.json)
 
-The mobile app reads `servers.json` from this repo on GitHub when it
-starts. Editing that one file changes the server list for everyone —
-**no app update needed**. If the file cannot be fetched or has a
-mistake, the app quietly keeps the last good copy (or its built-in
-defaults), so a bad edit cannot empty the server list.
+The mobile app, the TV app (`streammax_tv/`) and the streaming
+website (`streammax_web/`) all read `servers.json` from this repo
+on GitHub (Backend Phase 5, 2026-12-29). Editing that one file
+changes the server list for everyone — **no app update needed**.
+If the file cannot be fetched or has a mistake, each client
+quietly keeps the last good copy (cached up to 7 days) or its
+built-in defaults, so a bad edit cannot empty the server list.
+
+How each client shows the list:
+
+- **Mobile:** Hindi Dubbed Server 1-5 and English Server 1-5 on
+  the details page; real names hidden.
+- **TV:** English Server 1-5, then HD Hindi Server 1-5 (once the
+  title's IMDb id is known), same remote/focus buttons as before.
+- **Website:** English Server 1-5 first, HD Hindi Server 1-5
+  **last**, and only when Hindi is confirmed available for the
+  title; manual per-title Hindi links sit between the two groups.
+- `kind: "provider"` servers are mobile-only (resolved in the
+  mobile app); TV and website skip them and fill the slot with
+  the next embed backup.
 
 ## How to edit (simple)
 
@@ -43,41 +58,29 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
 - Keep the JSON valid: commas between blocks, quotes around text.
   If in doubt, change one thing at a time and open the app to check.
 
-## Lineup (2026-12-28 scorecard)
+## Lineup (Backend Phase 1 ranking, 2026-12-29)
 
-Visible best 5 (when available for the title):
+Visible best 5 (when buildable for the title; backups fill a slot
+when a server has no template for that title type, e.g. the
+movie-only Hindi Server 3 on a series episode). Real names are
+config notes only — clients show Server 1-5 / HD Hindi Server 1-5.
 
 | Mode | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
-| English | VidLink HD | HD Multi (BingeAPI) | HD StreamFlix | HD Player (XXIKU) | HD VidSrc (vidsrc.sh, provisional) |
-| Hindi | HD Hindi (Play4u, availability-checked) | HDHub4u Hindi Watch (when a watch page resolves) | HD Hindi Dub (ScreenScape, IMDb id needed) | Multi Language (Viduki2) | MovieBox (guarded, when a stream resolves) |
+| English | BingeAPI | StreamFlix | VidLink | XPass | BeamCube |
+| Hindi | Play4u (availability-checked on mobile/web) | VUMETO | Vidrift (movies) | OllyEmbed | VidSrc.pk |
 
-Hidden fallback pool, in order:
+Backup pool, in order:
 
-- English: HD Videasy, HD Backup (EmbedMaster, slow), HD Multi 2
-  (Viduki1), HD Core (VidCore), HD Up (VidUp), HD Prime
-  (VidSrc.pm), VidFast HD (slow, proven), MovieBox (when a stream
-  resolves), HD Smashy (slow), HD 2Embed, NetMirror, HDHub4u,
-  Nxsha, ScreenScape, Viduki2, HD Hindi (Play4u) last.
-- Hindi: VidLink, BingeAPI, StreamFlix, Nxsha (demoted
-  2026-12-28: repeated fake-captcha/18+ ads and wrong-movie
-  risk on phone; Hindi coverage kept as fallback only), XXIKU,
-  NetMirror, Smashy, VidFast last-ish, then the English backups.
-- VidSrc Buzz sits at English order 15 but is only ever added
-  for the one Urdu title (TMDB 233732).
+- English: VidFast, Hexa, CinemaOS, VidMeth, Vidly, then the
+  older pool below them in the file.
+- Hindi: FlaxMovies, APIPlayer, Nxsha, ZxcStream, then the older
+  pool below them in the file.
 
-Disabled by the scorecard (`enabled: false`, kept in the file so
-they can be re-enabled if they recover):
-
-- **VidZee** — HTTP 520 plus fetching/basketball/error on phone.
-- **VidSrc.cc** — timeout on all cloud checks.
-- **MultiEmbed** — Cloudflare bot-wall plus redirects.
-
-New candidates added 2026-12-28 (cloud exact-title check, no ad
-scripts seen; phone test pending): BingeAPI, StreamFlix, XXIKU,
-EmbedMaster (slow/ads backup rank), Viduki1, Viduki2 (Hindi
-test), VidCore, VidUp, VidSrc.pm. ScreenScape is a Hindi
-candidate with an inconclusive cloud check.
+Disabled / dead entries stay in the file so they can be revived
+by config alone (`enabled: true` / `status: "alive"`); the health
+check below also revives dead servers automatically when they
+answer again.
 
 ## Automatic health check (Phase 2)
 

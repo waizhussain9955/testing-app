@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'server_config.dart';
+
 const _apiKey = '15d2ea6d0dc1d476efbca3eba2b9bbfb';
 const _base = 'https://api.themoviedb.org/3';
 const _img = 'https://image.tmdb.org/t/p/w342';
@@ -38,6 +40,9 @@ Future<void> main() async {
       await FirebaseAnalytics.instance.setUserProperty(name: 'user_name', value: savedName);
     }
   } catch (_) {}
+  // Backend Phase 5: same servers.json as mobile + website.
+  // Fire-and-forget; defaults cover playback until it lands.
+  unawaited(TvServerConfigService.ensureLoaded());
   SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(const StreamMaxTvApp());
@@ -611,7 +616,17 @@ class _DetailsScreenState extends State<DetailsScreen> {
   int _resumeAt = 0;
 
   @override
-  void initState() { super.initState(); _loadDetails(); _loadResume(); }
+  void initState() {
+    super.initState();
+    _loadDetails();
+    _loadResume();
+    // Refresh the server buttons if the shared config lands
+    // after this screen is already open. Focus stays where it
+    // is: the same _FocusButton row is rebuilt in place.
+    TvServerConfigService.ensureLoaded().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   Future<void> _loadDetails() async {
     final t = widget.item;
@@ -676,27 +691,54 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
   void _play(int i, {bool resume = false}) {
     final t = widget.item;
-    logTv('play_title', {'title': t.name, 'type': t.isTv ? 'series' : 'movie', 'season': resume ? _resumeSeason : _season, 'episode': resume ? _resumeEpisode : _episode, 'server': _servers[i].$1});
+    final servers = _servers;
+    if (i < 0 || i >= servers.length || servers[i].$2.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('HD Hindi is not available for this title yet')));
+      return;
+    }
+    logTv('play_title', {'title': t.name, 'type': t.isTv ? 'series' : 'movie', 'season': resume ? _resumeSeason : _season, 'episode': resume ? _resumeEpisode : _episode, 'server': servers[i].$1});
     saveHistory('tv_watch_history', t.encode());
+    final baseUrl = servers[i].$2;
+    // VidLink accepts a startAt query value; other config servers
+    // resume through the player screen's own seek instead.
+    final isVidLink = Uri.tryParse(baseUrl)?.host == 'vidlink.pro';
+    final playUrl = (resume && _resumeAt > 30 && isVidLink)
+        ? '$baseUrl${baseUrl.contains('?') ? '&' : '?'}startAt=$_resumeAt'
+        : baseUrl;
     Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
-      url: (resume && _resumeAt > 30 && _servers[i].$2.contains('vidlink.pro')) ? '${_servers[i].$2}&startAt=$_resumeAt' : _servers[i].$2, title: t.name,
+      url: playUrl, title: t.name,
       resumeKey: 'resume_${t.isTv ? 'tv' : 'movie'}_${t.id}', season: resume ? _resumeSeason : _season, episode: resume ? _resumeEpisode : _episode,
       startAt: resume ? _resumeAt : 0)));
   }
 
+  /// Backend Phase 5: English Server 1-5, then HD Hindi Server
+  /// 1-5, both from the shared servers.json ranking (built-in
+  /// defaults until the fetch lands). Real names stay hidden.
+  /// Buttons, focus order and direct autoplay on OK are unchanged:
+  /// the same _tvButton/_FocusButton row, first button autofocus.
   List<(String, String)> get _servers {
     final t = widget.item;
-    final list = <(String, String)>[
-      ('Server 1 HD', t.isTv ? 'https://vidlink.pro/tv/${t.id}/$_season/$_episode?primaryColor=e50914&autoplay=true' : 'https://vidlink.pro/movie/${t.id}?primaryColor=e50914&autoplay=true'),
-      ('Server 2 HD', t.isTv ? 'https://vidsrc.buzz/embed/tv/${t.id}/$_season/$_episode' : 'https://vidsrc.buzz/embed/movie/${t.id}'),
-      ('Server 3 HD', t.isTv ? 'https://vidsrc.net/embed/tv?tmdb=${t.id}&season=$_season&episode=$_episode' : 'https://vidsrc.net/embed/movie?tmdb=${t.id}'),
-    ];
-    final s = _season.toString().padLeft(2, '0');
-    final e = _episode.toString().padLeft(2, '0');
+    final config = TvServerConfigService.current;
+    final list = config.topServers(
+      hindi: false,
+      tmdbId: t.id,
+      imdbId: _imdbId,
+      isTv: t.isTv,
+      season: _season,
+      episode: _episode,
+    );
     if (_imdbId != null) {
-      list.add(('🇮🇳 HD Hindi', t.isTv ? 'https://play4u.org/series/$_imdbId/s-$s/ep-$e' : 'https://play4u.org/$_imdbId'));
+      list.addAll(config.topServers(
+        hindi: true,
+        tmdbId: t.id,
+        imdbId: _imdbId,
+        isTv: t.isTv,
+        season: _season,
+        episode: _episode,
+      ));
     } else {
-      list.add((_detailsFailed ? '🇮🇳 HD Hindi (not available)' : '🇮🇳 HD Hindi (loading…)', ''));
+      list.add((_detailsFailed ? 'HD Hindi (not available)' : 'HD Hindi (loading…)', ''));
     }
     return list;
   }
@@ -808,6 +850,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     'cloudnestra.com', 'prorcp.com', 'jwplayer.com', 'jwplatform.com', 'cdn.jsdelivr.net',
     'google.com', 'gstatic.com', 'cloudflare.com', 'cloudfront.net', 'akamaized.net',
   ];
+
+  /// Existing player/CDN hosts plus every visible server host from
+  /// the shared servers.json, so a config-added server can load in
+  /// the player without an app update. Ad hosts stay blocked.
+  Set<String> get _allowedHosts =>
+      {..._trusted, ...TvServerConfigService.current.visibleHosts};
   late final WebViewController _controller = WebViewController()
     ..setJavaScriptMode(JavaScriptMode.unrestricted)
     ..setUserAgent('Mozilla/5.0 (Linux; Android 14; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36')
@@ -815,7 +863,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     ..setNavigationDelegate(NavigationDelegate(
       onNavigationRequest: (req) {
         final host = Uri.tryParse(req.url)?.host ?? '';
-        final ok = _trusted.any((d) => host == d || host.endsWith('.$d')) || host.contains('player') || host.contains('embed') || host.contains('stream') || host.contains('cdn');
+        final ok = _allowedHosts.any((d) => host == d || host.endsWith('.$d')) || host.contains('player') || host.contains('embed') || host.contains('stream') || host.contains('cdn');
         return ok ? NavigationDecision.navigate : NavigationDecision.prevent;
       },
       onPageFinished: (_) => _controller.runJavaScript(r'''
@@ -833,9 +881,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
           }
           try { Object.defineProperty(window, 'Notification', {value: undefined}); } catch(e) {}
           var kill = function(){
+            var goodHosts = GOODHOSTSVALUE;
             document.querySelectorAll('iframe').forEach(function(f){
               var src = (f.src || '').toLowerCase();
-              var good = src.includes('vidlink') || src.includes('vidsrc') || src.includes('play4u') ||
+              var good = goodHosts.some(function(h){ return src.includes(h); }) ||
+                         src.includes('vidlink') || src.includes('vidsrc') || src.includes('play4u') ||
                          src.includes('cloudnestra') || src.includes('prorcp');
               if (!good) f.remove();
             });
@@ -892,7 +942,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             }, 2500);
           }
         })();
-      '''.replaceAll('STARTATVALUE', '${widget.startAt}')),
+      '''.replaceAll('STARTATVALUE', '${widget.startAt}')
+          .replaceAll('GOODHOSTSVALUE',
+              json.encode(_allowedHosts.toList()))),
     ))
     ..addJavaScriptChannel('Resume', onMessageReceived: (msg) async {
       final key = widget.resumeKey;
@@ -1617,10 +1669,31 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 final season = v.isNotEmpty ? int.tryParse(v[0]) ?? 1 : 1;
                 final episode = v.length > 1 ? int.tryParse(v[1]) ?? 1 : 1;
                 final startAt = v.length > 2 ? int.tryParse(v[2]) ?? 0 : 0;
-                final base = item.isTv
-                    ? 'https://vidlink.pro/tv/${item.id}/$season/$episode?primaryColor=e50914&autoplay=true'
-                    : 'https://vidlink.pro/movie/${item.id}?primaryColor=e50914&autoplay=true';
-                final url = startAt > 30 ? '$base&startAt=$startAt' : base;
+                // English Server 1 from the shared servers.json;
+                // built-in defaults if the config hides them all.
+                var english = TvServerConfigService.current.topServers(
+                    hindi: false,
+                    tmdbId: item.id,
+                    isTv: item.isTv,
+                    season: season,
+                    episode: episode,
+                    count: 1);
+                if (english.isEmpty) {
+                  english = TvServerConfig.defaults.topServers(
+                      hindi: false,
+                      tmdbId: item.id,
+                      isTv: item.isTv,
+                      season: season,
+                      episode: episode,
+                      count: 1);
+                }
+                if (english.isEmpty) return;
+                final base = english.first.$2;
+                final isVidLink =
+                    Uri.tryParse(base)?.host == 'vidlink.pro';
+                final url = (startAt > 30 && isVidLink)
+                    ? '$base${base.contains('?') ? '&' : '?'}startAt=$startAt'
+                    : base;
                 if (context.mounted) {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
                     url: url, title: item.name, resumeKey: 'resume_${item.isTv ? 'tv' : 'movie'}_${item.id}',

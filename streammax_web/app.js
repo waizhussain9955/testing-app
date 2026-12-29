@@ -9,6 +9,171 @@ const IMG_BIG = "https://image.tmdb.org/t/p/original";
    Worker deploy honay ke baad us ka URL yahan lagega. */
 const MOVIEBOX_PROXY = "";
 
+/* Backend Phase 5 (2026-12-29): the website reads the same
+   servers.json as the mobile and TV apps, so one edit on GitHub
+   (enable/disable, dead/slow, order, new embed) reaches every
+   client. Built-in defaults below mirror the shipped lineup, so
+   the site works offline and before the fetch lands. A failed or
+   invalid fetch keeps the last good copy (cached up to 7 days) or
+   the defaults; it never empties the server list. Real server
+   names stay hidden: buttons only show "Server 1 HD" .. "Server
+   5 HD" first and "HD Hindi Server 1" .. 5 last. */
+const SERVER_CONFIG_URLS = [
+  "../servers.json",
+  "https://raw.githubusercontent.com/waizhussain9955/testing-app/main/servers.json"
+];
+const SERVER_CONFIG_DEFAULTS = {
+  version: 3,
+  servers: [
+  {"id": "bingeapi", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 10, "orderHindi": 200, "movieUrlTemplate": "https://bingeapi.st/embed/movie/{tmdb}", "tvUrlTemplate": "https://bingeapi.st/embed/tv/{tmdb}/{season}/{episode}"},
+  {"id": "play4u", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 200, "orderHindi": 10, "movieUrlTemplate": "https://play4u.org/{imdb}", "tvUrlTemplate": "https://play4u.org/series/{imdb}/s-{season2}/ep-{episode2}"},
+  {"id": "streamflix", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 20, "orderHindi": 210, "movieUrlTemplate": "https://embed.streamflix.one/embed/movie/{tmdb}", "tvUrlTemplate": "https://embed.streamflix.one/embed/tv/{tmdb}/{season}/{episode}"},
+  {"id": "vumeto", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 210, "orderHindi": 20, "movieUrlTemplate": "https://player.vumeto.live/embed/movie/{tmdb}", "tvUrlTemplate": "https://player.vumeto.live/embed/tv/{tmdb}/{season}/{episode}"},
+  {"id": "vidlink", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 30, "orderHindi": 220, "movieUrlTemplate": "https://vidlink.pro/movie/{tmdb}?primaryColor=e50914", "tvUrlTemplate": "https://vidlink.pro/tv/{tmdb}/{season}/{episode}?primaryColor=e50914"},
+  {"id": "vidrift", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 220, "orderHindi": 30, "movieUrlTemplate": "https://embed.vidrift.net/embed/movie/{tmdb}"},
+  {"id": "ollyembed", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 230, "orderHindi": 40, "movieUrlTemplate": "https://ollyembed.pages.dev/movie/{tmdb}?server=06", "tvUrlTemplate": "https://ollyembed.pages.dev/tv/{tmdb}/{season}/{episode}?server=06"},
+  {"id": "xpass", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 40, "orderHindi": 230, "movieUrlTemplate": "https://play.xpass.top/e/movie/{tmdb}", "tvUrlTemplate": "https://play.xpass.top/e/tv/{tmdb}/{season}/{episode}"},
+  {"id": "beamcube", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 50, "orderHindi": 240, "movieUrlTemplate": "https://embed.beamcube.top/embed/movie/{tmdb}", "tvUrlTemplate": "https://embed.beamcube.top/embed/tv/{tmdb}/{season}/{episode}"},
+  {"id": "vidsrc-pk", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 240, "orderHindi": 50, "movieUrlTemplate": "https://embed.vidsrc.pk/movies/{tmdb}", "tvUrlTemplate": "https://embed.vidsrc.pk/tv/{tmdb}/{season}/{episode}"},
+  {"id": "flaxmovies", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 250, "orderHindi": 60, "movieUrlTemplate": "https://flaxmovies.xyz/embed/movie/{tmdb}", "tvUrlTemplate": "https://flaxmovies.xyz/embed/tv/{tmdb}/{season}/{episode}"},
+  {"id": "vidfast", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 60, "orderHindi": 250, "movieUrlTemplate": "https://player.vidfast.vc/movie/{tmdb}", "tvUrlTemplate": "https://player.vidfast.vc/tv/{tmdb}/{season}/{episode}"},
+  {"id": "apiplayer", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 260, "orderHindi": 70, "movieUrlTemplate": "https://apiplayer.ru/embed/movie/{tmdb}", "tvUrlTemplate": "https://apiplayer.ru/embed/tv/{tmdb}/{season}/{episode}"},
+  {"id": "hexa", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 70, "orderHindi": 260, "movieUrlTemplate": "https://hexa.su/watch/movie/{tmdb}", "tvUrlTemplate": "https://hexa.su/watch/tv/{tmdb}/{season}/{episode}"},
+  {"id": "cinemaos", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 80, "orderHindi": 270, "movieUrlTemplate": "https://cinemaos.tech/player/{tmdb}", "tvUrlTemplate": "https://cinemaos.tech/player/{tmdb}/{season}/{episode}"},
+  {"id": "nxsha", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 270, "orderHindi": 80, "movieUrlTemplate": "https://web.nxsha.app/embed/movie/{tmdb}", "tvUrlTemplate": "https://web.nxsha.app/embed/tv/{tmdb}/{season}/{episode}"},
+  {"id": "vidmeth", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 90, "orderHindi": 280, "movieUrlTemplate": "https://vidmeth.pro/embed/movie/{tmdb}", "tvUrlTemplate": "https://vidmeth.pro/embed/tv/{tmdb}/{season}/{episode}"},
+  {"id": "zxcstream", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 280, "orderHindi": 90, "movieUrlTemplate": "https://zxcstream.cc/player/movie/{tmdb}", "tvUrlTemplate": "https://zxcstream.cc/player/tv/{tmdb}/{season}/{episode}"},
+  {"id": "vidly", "kind": "embed", "enabled": true, "status": "alive", "orderEnglish": 100, "orderHindi": 290, "movieUrlTemplate": "https://vidly.pro/movie/{tmdb}", "tvUrlTemplate": "https://vidly.pro/tv/{tmdb}/{season}/{episode}"}
+  ]
+};
+let serverConfig = parseServerConfig(SERVER_CONFIG_DEFAULTS) ||
+  { version: 3, servers: [] };
+
+function parseServerConfig(data) {
+  if (!data || !Array.isArray(data.servers) || !data.servers.length) return null;
+  const version = typeof data.version === "number" ? data.version : 1;
+  if (version < SERVER_CONFIG_DEFAULTS.version) return null;
+  const fallbackById = {};
+  SERVER_CONFIG_DEFAULTS.servers.forEach(s => { fallbackById[s.id] = s; });
+  const seen = new Set();
+  const entries = [];
+  for (const item of data.servers) {
+    if (!item || typeof item !== "object") continue;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const fallback = fallbackById[id] || null;
+    const kind = typeof item.kind === "string" ? item.kind.trim() : "embed";
+    // Provider resolvers exist only in the mobile app.
+    if (kind !== "embed") continue;
+    const movieUrlTemplate = typeof item.movieUrlTemplate === "string"
+      ? item.movieUrlTemplate : (fallback && fallback.movieUrlTemplate) || null;
+    const tvUrlTemplate = typeof item.tvUrlTemplate === "string"
+      ? item.tvUrlTemplate : (fallback && fallback.tvUrlTemplate) || null;
+    if (!movieUrlTemplate && !tvUrlTemplate) continue;
+    const order = (key) => typeof item[key] === "number"
+      ? item[key] : (fallback ? fallback[key] : 500);
+    const statusRaw = (typeof item.status === "string"
+      ? item.status : (fallback && fallback.status) || "alive").trim().toLowerCase();
+    entries.push({
+      id,
+      enabled: typeof item.enabled === "boolean"
+        ? item.enabled : (fallback ? fallback.enabled !== false : true),
+      status: ["alive", "slow", "dead"].includes(statusRaw) ? statusRaw : "alive",
+      orderEnglish: order("orderEnglish"),
+      orderHindi: order("orderHindi"),
+      movieUrlTemplate,
+      tvUrlTemplate
+    });
+  }
+  if (!entries.length) return null;
+  // A config that hides every server it lists is invalid; checked
+  // before backfill so a hide-all edit cannot resurrect defaults.
+  if (!entries.some(e => e.enabled && e.status !== "dead")) return null;
+  // Backfill omitted known ids: a partial file must not silently
+  // delete servers. Hiding one takes enabled=false / status=dead.
+  const present = new Set(entries.map(e => e.id));
+  SERVER_CONFIG_DEFAULTS.servers.forEach(s => {
+    if (!present.has(s.id)) entries.push(Object.assign({}, s));
+  });
+  return { version, servers: entries };
+}
+
+function buildServerUrl(entry, item) {
+  const template = item.type === "tv" ? entry.tvUrlTemplate : entry.movieUrlTemplate;
+  if (!template) return null;
+  if (template.includes("{imdb}") && !state.imdbId) return null;
+  const s = state.season, e = state.episode;
+  const url = template
+    .replaceAll("{tmdb}", String(item.id))
+    .replaceAll("{imdb}", state.imdbId || "")
+    .replaceAll("{season2}", String(s).padStart(2, "0"))
+    .replaceAll("{episode2}", String(e).padStart(2, "0"))
+    .replaceAll("{season}", String(s))
+    .replaceAll("{episode}", String(e));
+  if (url.includes("{") || url.includes("}")) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!parsed.hostname) return null;
+  } catch (err) { return null; }
+  return url;
+}
+
+/* Best five buildable servers for one language, in config order.
+   Backups fill a slot when a higher server has no template for
+   this title type, so five working buttons still show. */
+function topServers(hindi, item) {
+  const visible = serverConfig.servers
+    .filter(e => e.enabled && e.status !== "dead")
+    .sort((a, b) => {
+      const ka = (hindi ? a.orderHindi : a.orderEnglish) + (a.status === "slow" ? 6 : 0);
+      const kb = (hindi ? b.orderHindi : b.orderEnglish) + (b.status === "slow" ? 6 : 0);
+      return ka !== kb ? ka - kb : a.id.localeCompare(b.id);
+    });
+  const out = [];
+  for (const entry of visible) {
+    if (out.length >= 5) break;
+    const url = buildServerUrl(entry, item);
+    if (!url) continue;
+    const n = out.length + 1;
+    out.push([hindi ? "HD Hindi Server " + n : "Server " + n + " HD", url]);
+  }
+  return out;
+}
+
+async function loadServerConfig() {
+  try {
+    const cached = localStorage.getItem("sm_servers_config_v1");
+    const savedAt = Number(localStorage.getItem("sm_servers_config_at_v1") || 0);
+    const age = Date.now() - savedAt;
+    if (cached && savedAt && age >= 0 && age <= 7 * 24 * 60 * 60 * 1000) {
+      const parsed = parseServerConfig(JSON.parse(cached));
+      if (parsed) serverConfig = parsed;
+    }
+  } catch (e) { /* defaults stay */ }
+  for (const url of SERVER_CONFIG_URLS) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const text = await res.text();
+      const parsed = parseServerConfig(JSON.parse(text));
+      if (!parsed || parsed.version < serverConfig.version) continue;
+      serverConfig = parsed;
+      try {
+        localStorage.setItem("sm_servers_config_v1", text);
+        localStorage.setItem("sm_servers_config_at_v1", String(Date.now()));
+      } catch (e) {}
+      break;
+    } catch (e) { /* try the next address, then keep defaults */ }
+  }
+  if (state.details) renderServerButtons();
+}
+
+
 const $ = (s, el) => (el || document).querySelector(s);
 const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
 
@@ -368,29 +533,24 @@ async function loadMore() {
 }
 
 /* ---------- details & player ---------- */
-// Khaas titles ke manual servers (TMDB id -> [naam, link]).
-// Ye catalog servers nahi hain, sirf in titles par aate hain.
+// Manual servers for specific titles (TMDB id -> [label, link]).
+// These are not catalog servers; they only appear on these titles,
+// after the English servers and before the HD Hindi group.
 const MANUAL_SERVERS = {
   4251: ["HD Hindi (Full)", "https://turboembed.com/qa3y"],
-  657644: ["HD Hindi 1080p", "https://moviebox01.com/movies/minnal-murali-hindi-6p7hqRyZiT7?id=6623782241665698472&type=/movie/detail&detailSe=&detailEp=&lang=en"] // Veer-Zaara 2004, 1080p Hindi
+  657644: ["HD Hindi 1080p", "https://moviebox01.com/movies/minnal-murali-hindi-6p7hqRyZiT7?id=6623782241665698472&type=/movie/detail&detailSe=&detailEp=&lang=en"]
 };
+/* English Server 1-5 first, HD Hindi Server 1-5 last, both from
+   the shared servers.json ranking. The Hindi group only appears
+   when Hindi is confirmed available for this title, so a title
+   with no Hindi version shows the English servers only. */
 function serverList(item) {
-  const s = state.season, e = state.episode;
-  const list = item.type === "tv" ? [
-    ["Server 1 HD", "https://vidlink.pro/tv/" + item.id + "/" + s + "/" + e + "?primaryColor=e50914&autoplay=true"],
-    ["Server 2 HD", "https://vidfast.vc/tv/" + item.id + "/" + s + "/" + e]
-  ] : [
-    ["Server 1 HD", "https://vidlink.pro/movie/" + item.id + "?primaryColor=e50914&autoplay=true"],
-    ["Server 2 HD", "https://vidfast.vc/movie/" + item.id]
-  ];
+  const list = topServers(false, item);
   if (item.type !== "tv" && MANUAL_SERVERS[item.id]) {
     list.push(MANUAL_SERVERS[item.id]);
   }
   if (state.imdbId && state.hindiAvailable === true) {
-    const ss = String(s).padStart(2, "0"), ee = String(e).padStart(2, "0");
-    list.push(["HD Hindi", item.type === "tv"
-      ? "https://play4u.org/series/" + state.imdbId + "/s-" + ss + "/ep-" + ee
-      : "https://play4u.org/" + state.imdbId]);
+    list.push(...topServers(true, item));
   }
   return list;
 }
@@ -398,7 +558,11 @@ function playServer(index) {
   const item = state.details;
   if (!item) return;
   const servers = serverList(item);
-  state.server = Math.min(index, servers.length - 1);
+  if (!servers.length) {
+    toast("No server is available for this title yet.");
+    return;
+  }
+  state.server = Math.max(0, Math.min(index, servers.length - 1));
   const frame = $("#playerFrame");
   const src = servers[state.server][1];
   // sandbox: ads ke popup block. Sirf un players par jo is ke sath chalte hain;
@@ -490,7 +654,9 @@ async function checkHindiAvailable(item) {
 }
 function renderServerButtons() {
   const item = state.details;
+  if (!item || !$("#serverRow")) return;
   const servers = serverList(item);
+  if (state.server >= servers.length) state.server = Math.max(0, servers.length - 1);
   const mbBtn = state.movieBox
     ? '<button class="server-btn" data-server="moviebox">Direct HD (MovieBox)</button>' : "";
   $("#serverRow").innerHTML = mbBtn + servers.map((s, i) =>
@@ -575,8 +741,8 @@ async function openDetails(type, id, autoplay) {
           "<h3>" + esc(item.title) + "</h3>Pick a server below and the video will play here.</div></div>" +
         "</div>" +
         '<div class="server-row" id="serverRow"></div>' +
-        '<p class="server-note">If one server does not work, try another. HD Hindi is not available for every title. ' +
-        "Use Server 1 or 2 where it is not.</p>" +
+        '<p class="server-note">If one server does not work, try another. ' +
+        "HD Hindi servers appear last when Hindi is available for this title.</p>" +
       "</div>" +
       (similar.length ?
         '<section class="row"><div class="row-head"><h2 class="row-title"><span class="row-icon">' +
@@ -668,4 +834,5 @@ function route() {
   }
 }
 
+loadServerConfig();
 loadHome().then(route);
