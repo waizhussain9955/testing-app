@@ -101,6 +101,7 @@ class ServerConfigEntry {
     int season = 1,
     int episode = 1,
   }) {
+    if (tmdbId <= 0) return null; // Finding 139 provider ids
     final template = isTv ? tvUrlTemplate : movieUrlTemplate;
     if (template == null || template.isEmpty) return null;
     // Finding 125: template must identify title/episode.

@@ -141,6 +141,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   List<Episode>? _episodes;
 
   double _volumeLevel = 1.0;
+  // Finding 136: sheet listens to real device volume.
+  final ValueNotifier<double> _volumeNotifier = ValueNotifier<double>(1.0);
   bool _showVolumeHud = false;
   Timer? _volumeHudTimer;
 
@@ -475,6 +477,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (mounted) {
           setState(() {
             _volumeLevel = vol.clamp(0.0, 1.0);
+            _volumeNotifier.value = _volumeLevel;
             _showVolumeHud = true;
             _showBrightnessHud = false;
           });
@@ -493,6 +496,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           await _audioChannel.invokeMethod<double>('getVolume');
       if (currentVol != null && mounted) {
         setState(() => _volumeLevel = currentVol.clamp(0.0, 1.0));
+        _volumeNotifier.value = _volumeLevel;
       }
     } catch (e) {
       debugPrint('Audio channel init notice: $e');
@@ -526,6 +530,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _progressTimer?.cancel();
     _hideControlsTimer?.cancel();
     _visibleSelectedNotifier.dispose();
+    _volumeNotifier.dispose();
     _audioChannel
         .invokeMethod('keepScreenOn', {'enabled': false}).catchError((_) {});
     _audioChannel
@@ -647,6 +652,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
+  }
+
+  // Finding 138: chip/sheet use keeps controls alive.
+  void _keepControlsAlive() {
+    if (!_controlsVisible) setState(() => _controlsVisible = true);
+    _resetControlsTimer();
   }
 
   void _resetControlsTimer() {
@@ -2611,7 +2622,17 @@ class _PlayerScreenState extends State<PlayerScreen>
       _showVolumeHud = true;
       _showBrightnessHud = false;
     });
-    _audioChannel.invokeMethod('setVolume', {'volume': clamped}).catchError((_) {});
+    _volumeNotifier.value = clamped;
+    // Finding 136: native quantizes to device steps; adopt the
+    // actual returned percent.
+    _audioChannel
+        .invokeMethod<double>('setVolume', {'volume': clamped})
+        .then((actual) {
+      if (actual != null && mounted) {
+        setState(() => _volumeLevel = actual.clamp(0.0, 1.0));
+        _volumeNotifier.value = _volumeLevel;
+      }
+    }).catchError((_) {});
     _volumeHudTimer?.cancel();
     _volumeHudTimer = Timer(const Duration(milliseconds: 1600), () {
       if (mounted) setState(() => _showVolumeHud = false);
@@ -2658,6 +2679,20 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _changeAudioLanguage(bool isHindi) async {
     if (_isHindiAudio == isHindi) return;
+    // Finding 139: provider titles have negative ids; re-resolving
+    // would build broken embed URLs and lose the provider link.
+    if (widget.movie.id <= 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Provider movie par language switch nahi hota, yehi link chalega'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
     setState(() => _isHindiAudio = isHindi);
 
     final activeUrl = _currentServers.isNotEmpty
@@ -2928,6 +2963,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               initialVolume: _volumeLevel,
                               initialBrightness: _movieBrightness,
                               onVolumeChanged: _setVolume,
+                              volumeListenable: _volumeNotifier,
                               onBrightnessChanged: _setBrightness,
                             );
                           } else if (val == 'server') {
@@ -3087,14 +3123,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                       movieBrightness: _movieBrightness,
                       controlsVisible: _controlsVisible,
                       onMinimize: () => _setOrientation(false),
-                      onAudioTap: () => showAudioSelectionSheet(
+                      onAudioTap: () { _keepControlsAlive(); showAudioSelectionSheet(
                         context: context,
                         isHindiAudio: _isHindiAudio,
                         isNativeHindiMovie: widget.movie.isHindi,
                         onChangeLanguage: _changeAudioLanguage,
                         onSelectSpanish: _selectSpanishAudio,
-                      ),
-                      onEpisodesTap: () => showEpisodeSelectionSheet(
+                      ); },
+                      onEpisodesTap: () { _keepControlsAlive(); showEpisodeSelectionSheet(
                         context: context,
                         movie: widget.movie,
                         movieId: widget.movie.id,
@@ -3110,17 +3146,19 @@ class _PlayerScreenState extends State<PlayerScreen>
                         isHindiAudio: _isHindiAudio,
                         onHindiDownloadEpisode:
                             _downloadHindiEpisodeFromList,
-                      ),
-                      onVolumeBrightnessTap: () => showVolumeBrightnessSheet(
+                      ); },
+                      onVolumeBrightnessTap: () { _keepControlsAlive(); showVolumeBrightnessSheet(
                         context: context,
                         initialVolume: _volumeLevel,
                         initialBrightness: _movieBrightness,
                         onVolumeChanged: _setVolume,
+                              volumeListenable: _volumeNotifier,
                         onBrightnessChanged: _setBrightness,
-                      ),
-                      onServerTap: _openServerSheet,
-                      onDownloadTap:
-                          _isOfflineMode ? null : _downloadCurrentServer,
+                      ); },
+                      onServerTap: () { _keepControlsAlive(); _openServerSheet(); },
+                      onDownloadTap: _isOfflineMode
+                          ? null
+                          : () { _keepControlsAlive(); _downloadCurrentServer(); },
                     ),
 
                   if (_contentNotFound &&
@@ -3163,6 +3201,13 @@ class _PlayerScreenState extends State<PlayerScreen>
                         onRetry: _retryCurrentServer,
                         onChooseServer: _openServerSheet,
                         onOpenProviders: _openProvidersSearch,
+                        onBack: () {
+                          if (isLandscape) {
+                            _setOrientation(false);
+                          } else {
+                            Navigator.of(context).maybePop();
+                          }
+                        },
                       ),
                     ),
 

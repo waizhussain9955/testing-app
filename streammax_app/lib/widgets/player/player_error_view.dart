@@ -109,6 +109,7 @@ class PlayerUnavailableView extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onChooseServer;
   final VoidCallback onOpenProviders;
+  final VoidCallback? onBack;
 
   const PlayerUnavailableView({
     super.key,
@@ -118,6 +119,7 @@ class PlayerUnavailableView extends StatelessWidget {
     required this.onRetry,
     required this.onChooseServer,
     required this.onOpenProviders,
+    this.onBack,
   });
 
   @override
@@ -161,6 +163,18 @@ class PlayerUnavailableView extends StatelessWidget {
                 runSpacing: 10,
                 alignment: WrapAlignment.center,
                 children: [
+                  if (onBack != null)
+                    OutlinedButton.icon(
+                      onPressed: onBack,
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: const Text('Back'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Color(0xFF2B3244)),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
                   ElevatedButton.icon(
                     onPressed: onRetry,
                     icon: const Icon(Icons.refresh_rounded, size: 18),

@@ -2104,7 +2104,11 @@ class DownloadService {
         writeError = e;
       });
 
-      task.subscription = response.stream.listen(
+      // Finding 140: 45s idle timeout, stalled stream errors
+      // into the existing failure/resume path.
+      task.subscription = response.stream
+          .timeout(const Duration(seconds: 45))
+          .listen(
         (chunk) {
           sink.add(chunk);
           receivedBytes += chunk.length;
@@ -2392,7 +2396,9 @@ class DownloadService {
               '[DownloadService] HLS playlist HTTP ${res.statusCode}: $url');
           return null;
         }
-        final bytes = await res.stream.toBytes();
+        final bytes = await res.stream
+            .timeout(const Duration(seconds: 45))
+            .toBytes();
         return utf8.decode(bytes, allowMalformed: true);
       }
 
@@ -2578,7 +2584,9 @@ class DownloadService {
         final res =
             await client.send(req).timeout(const Duration(seconds: 25));
         if (res.statusCode != 200 && res.statusCode != 206) return false;
-        final bytes = await res.stream.toBytes();
+        final bytes = await res.stream
+            .timeout(const Duration(seconds: 45))
+            .toBytes();
         if (bytes.isEmpty) return false;
         // A CDN error page is HTML (first byte '<'); a real segment never
         // starts that way (.ts starts with 0x47, fMP4 with a box size).
