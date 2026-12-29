@@ -216,9 +216,16 @@ class SettingsService {
   /// Sets a new salted SHA-256 hashed 4-6 digit parental PIN (never stored in plain text).
   /// Returns false when the save is not confirmed; the previous PIN
   /// state (if any) is left untouched in that case.
+  /// Finding 109: a parental PIN is 4-6 DIGITS only. The old
+  /// int.tryParse check accepted signed values ('+123', '-123'),
+  /// i.e. a weaker 3-digit PIN that the numeric verify keyboard
+  /// cannot even type back.
+  static bool isValidParentalPin(String pin) =>
+      RegExp(r'^\d{4,6}$').hasMatch(pin.trim());
+
   Future<bool> setParentalPin(String pin) async {
     final trimmed = pin.trim();
-    if (trimmed.length < 4 || trimmed.length > 6 || int.tryParse(trimmed) == null) {
+    if (!isValidParentalPin(trimmed)) {
       return false;
     }
     final salt = _generateSalt();
@@ -285,6 +292,11 @@ class SettingsService {
       if (salt == null || storedHash == null || storedHash.isEmpty) {
         return false;
       }
+      // Deliberately no format gate here (finding 109): a PIN
+      // set by an older build in signed form must still verify
+      // (e.g. pasted) so the owner can remove it instead of
+      // being locked out until app data is cleared. New PINs
+      // cannot be signed (setParentalPin + digits formatter).
       final candidateHash = _hashPin(pin.trim(), salt);
       if (_constantTimeEquals(candidateHash, storedHash)) {
         await _clearPinLockout(prefs);

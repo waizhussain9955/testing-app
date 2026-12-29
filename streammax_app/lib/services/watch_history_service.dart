@@ -373,6 +373,25 @@ class WatchHistoryService {
     });
   }
 
+  /// Finding 110: puts a removed entry back (Undo). No-op when
+  /// an entry with the same key already exists (e.g. the title
+  /// was watched again in the meantime).
+  Future<void> restore(WatchEntry entry) {
+    return _serialized(() async {
+      try {
+        final all = await getAll();
+        if (all.any((e) => e.key == entry.key)) return;
+        all.add(entry);
+        all.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        final trimmed =
+            all.length > maxEntries ? all.sublist(0, maxEntries) : all;
+        await _persist(trimmed);
+      } catch (e) {
+        debugPrint('[WatchHistory] restore failed: $e');
+      }
+    });
+  }
+
   Future<void> clearAll() {
     return _serialized(() async {
       final wasEmpty = _cache != null && _cache!.isEmpty;

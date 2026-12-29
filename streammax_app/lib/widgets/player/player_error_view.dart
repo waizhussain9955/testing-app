@@ -10,6 +10,9 @@ class PlayerFailoverBanner extends StatelessWidget {
   final VoidCallback onOpenServers;
   final VoidCallback onRetry;
 
+  /// Finding 106: hides only the banner (playback untouched).
+  final VoidCallback? onDismiss;
+
   const PlayerFailoverBanner({
     super.key,
     required this.currentServerIndex,
@@ -18,6 +21,7 @@ class PlayerFailoverBanner extends StatelessWidget {
     required this.onSwitchNext,
     required this.onOpenServers,
     required this.onRetry,
+    this.onDismiss,
   });
 
   @override
@@ -84,6 +88,13 @@ class PlayerFailoverBanner extends StatelessWidget {
               style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
             ),
           ),
+          if (onDismiss != null)
+            IconButton(
+              icon: const Icon(Icons.close_rounded,
+                  color: Colors.white70, size: 18),
+              tooltip: 'Dismiss',
+              onPressed: onDismiss,
+            ),
         ],
       ),
     );

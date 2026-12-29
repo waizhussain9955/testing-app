@@ -130,6 +130,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _resumeOnPopNext = false;
   ModalRoute<void>? _subscribedRoute;
   bool _contentNotFound = false;
+  // Finding 106: user dismissed the failover banner for the
+  // current failure; reset on every server/episode/language
+  // switch so a new failure shows it again.
+  bool _failoverBannerDismissed = false;
   bool _allMirrorsExhausted = false;
   String? _lastErrorReason;
   Timer? _loadWatchdogTimer;
@@ -2136,8 +2140,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
-  void _switchServer(int index, {bool auto = false}) {
+  void _switchServer(int index, {bool auto = false, bool force = false}) {
     if (index < 0 || index >= _currentServers.length) return;
+    // Finding 107: re-selecting the playing server is a no-op
+    // (no reload, no pinning, no fallback reset). Explicit
+    // Retry/Reload passes force: true.
+    if (!force && !auto && index == _selectedServerIndex) return;
     _prepareResumeForReload();
     _activeLoadToken++;
     _loadWatchdogTimer?.cancel();
@@ -2148,6 +2156,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _playbackStarted = false;
       _playbackStartInProgress = false;
       _contentNotFound = false;
+      _failoverBannerDismissed = false;
       _allMirrorsExhausted = false;
       _lastErrorReason = null;
       if (!auto) {
@@ -2212,7 +2221,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     _fallbackAttempts = 0;
     _triedConfigIds.clear();
-    _switchServer(_selectedServerIndex, auto: false);
+    _switchServer(_selectedServerIndex, auto: false, force: true);
   }
 
   /// HD Hindi download picked from the episode list: switch to that
@@ -2239,6 +2248,15 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _switchEpisode(Episode ep,
       {bool hindiDownload = false}) async {
+    // Finding 107: switching to the episode already playing is
+    // a no-op (the Hindi-download path is handled separately in
+    // _downloadHindiEpisodeFromList).
+    if (!hindiDownload &&
+        ep.episodeNumber == _currentEpisodeNumber &&
+        ep.seasonNumber ==
+            (_progressSeason ?? widget.seasonNumber ?? 1)) {
+      return;
+    }
     final switchSeq = ++_episodeSwitchSeq;
     // Save the outgoing episode's progress before switching identity.
     await _pollAndSaveProgress();
@@ -2270,6 +2288,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _fallbackAttempts = 0;
       _triedConfigIds.clear();
       _contentNotFound = false;
+      _failoverBannerDismissed = false;
       _allMirrorsExhausted = false;
       _lastErrorReason = null;
     });
@@ -2836,9 +2855,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                           _isOfflineMode ? null : _downloadCurrentServer,
                     ),
 
-                  if (_contentNotFound && !_allMirrorsExhausted && !_isOfflineMode)
+                  if (_contentNotFound &&
+                      !_allMirrorsExhausted &&
+                      !_isOfflineMode &&
+                      !_failoverBannerDismissed)
                     Positioned(
-                      top: isLandscape ? 12 : 8,
+                      // Finding 106: below the landscape bar
+                      // (top:0, ~64 high) instead of covering its
+                      // title/chips.
+                      top: isLandscape ? 76 : 8,
                       left: 16,
                       right: 16,
                       child: PlayerFailoverBanner(
@@ -2846,6 +2871,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                         totalServers: _visibleServers.length,
                         errorReason: _lastErrorReason,
                         onRetry: _retryCurrentServer,
+                        onDismiss: () => setState(
+                            () => _failoverBannerDismissed = true),
                         onOpenServers: _openServerSheet,
                         onSwitchNext: () {
                           final indices = _visibleServerIndices;

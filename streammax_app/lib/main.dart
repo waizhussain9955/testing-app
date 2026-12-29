@@ -406,6 +406,50 @@ class RealDownloadsTab extends StatelessWidget {
     );
   }
 
+  /// Finding 110: deleting a download removes the file from
+  /// disk, so confirm first — the delete icon sits right next
+  /// to Play and one wrong tap cost a whole re-download.
+  Future<void> _confirmDeleteDownload(
+      BuildContext context, DownloadItem item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131720),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Delete download?',
+            style: TextStyle(color: Colors.white, fontSize: 17)),
+        content: Text(
+          '"${item.displayTitle}" will be removed from this phone. '
+          'You can download it again later.',
+          style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE50914)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await DownloadService().removeDownload(item.movie.id,
+        season: item.seasonNumber, episode: item.episodeNumber);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Download removed.'),
+        backgroundColor: Color(0xFF131720),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
   const RealDownloadsTab({super.key});
 
   @override
@@ -605,16 +649,8 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFF7E8695), size: 22),
                             tooltip: 'Delete Download',
-                            onPressed: () {
-                              DownloadService().removeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Download removed.'),
-                                  backgroundColor: Color(0xFF131720),
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-                            },
+                            onPressed: () =>
+                                _confirmDeleteDownload(context, item),
                           ),
                         ],
                       )
@@ -630,7 +666,8 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
                             tooltip: 'Remove',
-                            onPressed: () => DownloadService().removeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber),
+                            onPressed: () =>
+                                _confirmDeleteDownload(context, item),
                           ),
                         ],
                       )

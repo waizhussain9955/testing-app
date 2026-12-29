@@ -9,6 +9,25 @@ import '../services/watch_history_service.dart';
 import 'movie_detail_screen.dart';
 import 'server_test_screen.dart';
 
+/// Finding 110: history removal with an Undo snackbar, shared
+/// by the profile top-3 list and the full Watch History screen.
+void removeHistoryWithUndo(BuildContext context, WatchEntry entry) {
+  WatchHistoryService().remove(entry.key);
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text('Removed "${entry.title}" from Watch History'),
+      backgroundColor: const Color(0xFF131720),
+      duration: const Duration(seconds: 4),
+      action: SnackBarAction(
+        label: 'Undo',
+        textColor: const Color(0xFFE50914),
+        onPressed: () => WatchHistoryService().restore(entry),
+      ),
+    ),
+  );
+}
+
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
 
@@ -266,6 +285,10 @@ class ProfileTab extends StatelessWidget {
                 TextField(
                   controller: pinCtrl,
                   keyboardType: TextInputType.number,
+                  // Finding 109: digits only, no sign via paste.
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                  ],
                   obscureText: true,
                   maxLength: 6,
                   style: const TextStyle(color: Colors.white),
@@ -281,6 +304,9 @@ class ProfileTab extends StatelessWidget {
                 TextField(
                   controller: confirmCtrl,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                  ],
                   obscureText: true,
                   maxLength: 6,
                   style: const TextStyle(color: Colors.white),
@@ -839,7 +865,7 @@ class ProfileTab extends StatelessWidget {
                               color: Colors.white),
                         ),
                         onDismissed: (_) =>
-                            WatchHistoryService().remove(entry.key),
+                            removeHistoryWithUndo(context, entry),
                         child: Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           decoration: BoxDecoration(
@@ -1083,7 +1109,7 @@ class WatchHistoryScreen extends StatelessWidget {
                         color: Colors.white),
                   ),
                   onDismissed: (_) =>
-                      WatchHistoryService().remove(entry.key),
+                      removeHistoryWithUndo(context, entry),
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 10),
                     decoration: BoxDecoration(
@@ -1165,7 +1191,7 @@ class WatchHistoryScreen extends StatelessWidget {
                             color: Color(0xFF7E8695), size: 20),
                         tooltip: 'Remove from history',
                         onPressed: () =>
-                            WatchHistoryService().remove(entry.key),
+                            removeHistoryWithUndo(context, entry),
                       ),
                       onTap: () => Navigator.push(
                         context,

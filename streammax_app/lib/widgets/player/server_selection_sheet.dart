@@ -149,7 +149,11 @@ void showServerSelectionSheet({
                                   : null,
                               onTap: () {
                                 Navigator.pop(ctx);
-                                onSelectServer(idx);
+                                // Finding 107: tapping the
+                                // already-selected server only
+                                // closes the sheet; it must not
+                                // reload the playing stream.
+                                if (!isSelected) onSelectServer(idx);
                               },
                             ),
                           );

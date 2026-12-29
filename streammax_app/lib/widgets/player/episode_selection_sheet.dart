@@ -403,7 +403,10 @@ void showEpisodeSelectionSheet({
                               ),
                               onTap: () {
                                 Navigator.pop(ctx);
-                                onSelectEpisode(ep);
+                                // Finding 107: tapping the
+                                // currently-playing episode only
+                                // closes the sheet.
+                                if (!isCurrent) onSelectEpisode(ep);
                               },
                             ),
                           );

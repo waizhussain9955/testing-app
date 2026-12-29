@@ -613,6 +613,26 @@ class _HomeScreenState extends State<HomeScreen> {
     return 'Less than a minute left';
   }
 
+  /// Finding 110: history removal with an Undo snackbar; an
+  /// accidental long-press / X tap no longer loses the resume
+  /// point for good.
+  void _removeHistoryWithUndo(WatchEntry entry) {
+    WatchHistoryService().remove(entry.key);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Removed "${entry.title}" from Continue Watching'),
+        backgroundColor: const Color(0xFF131720),
+        duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: 'Undo',
+          textColor: const Color(0xFFE50914),
+          onPressed: () => WatchHistoryService().restore(entry),
+        ),
+      ),
+    );
+  }
+
   Widget _buildContinueCard(WatchEntry entry) {
     final imageUrl = entry.backdropUrl ?? entry.posterUrl;
     return GestureDetector(
@@ -623,7 +643,7 @@ class _HomeScreenState extends State<HomeScreen> {
               movie: entry.toMovie(), resumeEntry: entry),
         ),
       ),
-      onLongPress: () => WatchHistoryService().remove(entry.key),
+      onLongPress: () => _removeHistoryWithUndo(entry),
       child: SizedBox(
         width: 220,
         child: Column(
@@ -678,7 +698,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   top: 6,
                   right: 6,
                   child: GestureDetector(
-                    onTap: () => WatchHistoryService().remove(entry.key),
+                    onTap: () => _removeHistoryWithUndo(entry),
                     child: Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(

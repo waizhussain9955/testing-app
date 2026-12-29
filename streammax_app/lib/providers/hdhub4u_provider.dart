@@ -1,5 +1,6 @@
 import 'package:http/http.dart' as http;
 
+import 'hdhub_watch_logic.dart';
 import 'provider.dart';
 
 /// HDHub4u (hdhub4v.cc; domain moved from hdhubinfo.com, verified
@@ -305,11 +306,16 @@ class HdHub4uProvider implements ContentProvider {
         final before = html.substring(start, m.start);
         final rowStart = before.lastIndexOf('<h4');
         final row = rowStart >= 0 ? before.substring(rowStart) : '';
-        final ep = RegExp(r'\bE(\d{1,2})\b').firstMatch(row);
+        // S01E05 style first, then the bare E05 row marker.
+        final ep = RegExp(r'\bS\d{1,2}E(\d{1,3})\b', caseSensitive: false)
+                .firstMatch(row) ??
+            RegExp(r'\bE(\d{1,3})\b').firstMatch(row);
         if (ep != null) {
-          label = label.startsWith('Watch')
-              ? 'Watch (full season)'
-              : 'E${ep.group(1)!.padLeft(2, '0')} - $label';
+          // Finding 108: keep the episode marker on Watch rows
+          // too. Rewriting them all to "Watch (full season)"
+          // destroyed the identity the resolver needs when
+          // per-episode watch URLs differ.
+          label = 'E${ep.group(1)!.padLeft(2, '0')} - $label';
         }
       }
       // Skip bare-homepage links (e.g. the "4K Movies" nav link to
@@ -317,8 +323,13 @@ class HdHub4uProvider implements ContentProvider {
       final uri = Uri.tryParse(href);
       if (uri == null || uri.path.isEmpty || uri.path == '/') continue;
       final host = uri.host.toLowerCase();
+      // Finding 108: dedupe key includes the episode marker, so
+      // one shared season-player URL still yields one row per
+      // episode (the resolver needs every marker to prove the
+      // URL is genuinely shared).
+      final seenKey = '$href|${episodeMarkerOfLabel(label) ?? ''}';
       if (_isHost(host, _downloadHosts)) {
-        if (seen.add(href)) {
+        if (seen.add(seenKey)) {
           links.add(ProviderLink(
             label: label.isEmpty ? 'Download' : label,
             url: href,
@@ -326,7 +337,7 @@ class HdHub4uProvider implements ContentProvider {
           ));
         }
       } else if (_isHost(host, _watchHosts)) {
-        if (seen.add(href)) {
+        if (seen.add(seenKey)) {
           links.add(ProviderLink(
             label: label.isEmpty ? 'Watch Online' : label,
             url: href,
@@ -413,15 +424,20 @@ class HdHub4uProvider implements ContentProvider {
         final links = await fetchLinks(listing);
         final watchLinks = links.where((l) => l.kind == 'watch').toList();
         if (watchLinks.isEmpty) continue;
-        // Prefer an explicit WATCH Online / PLAYER link; per-episode
-        // rows share one season player page, which is still the
-        // correct Watch route for the episode.
-        watchLinks.sort((a, b) {
-          int rank(ProviderLink l) =>
-              l.label.toLowerCase().contains('watch online') ? 0 : 1;
-          return rank(a).compareTo(rank(b));
-        });
-        final url = watchLinks.first.url;
+        // Finding 108: select the requested episode's watch
+        // link. Per-episode rows may carry different URLs; a
+        // shared season player is used only when every marked
+        // row points at the same URL. No match = try the next
+        // listing, never cache another episode's URL under this
+        // episode's key.
+        final url = pickHdHubWatchUrl(
+          [
+            for (final l in watchLinks) (label: l.label, url: l.url),
+          ],
+          isTv: isTv,
+          episode: episode,
+        );
+        if (url == null) continue;
         _watchUrlCache[key] = url;
         return url;
       }
