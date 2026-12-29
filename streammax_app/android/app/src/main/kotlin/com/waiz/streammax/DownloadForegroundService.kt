@@ -63,10 +63,17 @@ class DownloadForegroundService : Service() {
                 putExtra(EXTRA_TEXT, text)
                 putExtra(EXTRA_PROGRESS, progress)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                // Finding 141: background FGS start can be refused;
+                // never crash the app for a notification service.
+                isRunning = false
+                throw e
             }
         }
 
@@ -81,7 +88,12 @@ class DownloadForegroundService : Service() {
                 putExtra(EXTRA_TEXT, text)
                 putExtra(EXTRA_PROGRESS, progress)
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (e: Exception) {
+                isRunning = false
+                throw e
+            }
         }
 
         fun stop(context: Context) {

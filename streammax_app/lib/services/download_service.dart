@@ -174,6 +174,7 @@ class DownloadItem {
   String? note;
   int receivedBytes;
   int totalBytes;
+  bool isHindiAudio; // Finding 144: persisted preference.
 
   DownloadItem({
     required this.movie,
@@ -191,6 +192,7 @@ class DownloadItem {
     this.note,
     this.receivedBytes = 0,
     this.totalBytes = 0,
+    this.isHindiAudio = false,
   }) : status = status ??
             (isCompleted ? DownloadStatus.completed : DownloadStatus.resolving);
 
@@ -248,6 +250,7 @@ class DownloadItem {
         'note': note,
         'receivedBytes': receivedBytes,
         'totalBytes': totalBytes,
+        'isHindiAudio': isHindiAudio,
       };
 
   factory DownloadItem.fromJson(Map<String, dynamic> json) {
@@ -291,6 +294,7 @@ class DownloadItem {
       note: _dlSafeString(json['note']),
       receivedBytes: _dlSafeIntOrNull(json['receivedBytes']) ?? 0,
       totalBytes: _dlSafeIntOrNull(json['totalBytes']) ?? 0,
+      isHindiAudio: _dlSafeBool(json['isHindiAudio']),
     );
   }
 }
@@ -1043,13 +1047,20 @@ class DownloadService {
     // (MainActivity). The battery-exemption prompt deliberately
     // waits until downloads finish (see above) so the two system
     // dialogs never stack on the first download.
-    _foregroundServiceRunning = true;
+    // Finding 141: flag only after native success; failure
+    // clears it so the next sync retries start, not update.
     _downloadChannel.invokeMethod(method, {
       'title': title,
       'text': text,
       'progress':
           first.status == DownloadStatus.resolving ? -1 : percent,
-    }).catchError((_) => null);
+    }).then((_) {
+      _foregroundServiceRunning = true;
+    }).catchError((_) {
+      _foregroundServiceRunning = false;
+      _lastNotificationKey = '';
+      return null;
+    });
   }
 
   Future<void> _maybePromptBatteryExemption() async {
@@ -1122,7 +1133,7 @@ class DownloadService {
       final res = await client.send(req).timeout(const Duration(seconds: 12));
       if (res.statusCode >= 300 && res.statusCode < 400) {
         final loc = res.headers['location'];
-        await res.stream.drain<void>().catchError((_) {});
+        unawaited(res.stream.listen((_) {}).cancel()); // Finding 142
         if (loc == null || loc.isEmpty) return (directMediaUrl: null, htmlBody: null);
         final nextUri = currentUri.resolve(loc);
         if (_looksLikeDirectMediaUrl(nextUri.toString())) {
@@ -1133,7 +1144,7 @@ class DownloadService {
       }
 
       if (res.statusCode != 200 && res.statusCode != 206) {
-        await res.stream.drain<void>().catchError((_) {});
+        unawaited(res.stream.listen((_) {}).cancel()); // Finding 142
         return (directMediaUrl: null, htmlBody: null);
       }
 
@@ -1142,7 +1153,7 @@ class DownloadService {
           ct.startsWith('video/') ||
           ct.contains('application/octet-stream') ||
           ct.contains('binary/octet-stream')) {
-        await res.stream.drain<void>().catchError((_) {});
+        unawaited(res.stream.listen((_) {}).cancel()); // Finding 142
         return (directMediaUrl: currentUri.toString(), htmlBody: null);
       }
 
@@ -1158,7 +1169,7 @@ class DownloadService {
         return (directMediaUrl: null, htmlBody: html);
       }
 
-      await res.stream.drain<void>().catchError((_) {});
+      unawaited(res.stream.listen((_) {}).cancel()); // Finding 142
       return (directMediaUrl: null, htmlBody: null);
     }
     return (directMediaUrl: null, htmlBody: null);
@@ -1617,6 +1628,7 @@ class DownloadService {
     );
     if (prepared.blocked != null) return prepared.blocked!;
     final item = prepared.item!;
+    item.isHindiAudio = isHindiAudio;
     final task = _activeTasks[item.key] ?? _ActiveDownloadTask();
     _activeTasks[item.key] = task;
 
@@ -2340,15 +2352,15 @@ class DownloadService {
 
     Future<void> fail(String message) async {
       if (task.cancelRequested) {
-        _activeTasks.remove(itemKey);
+        if (identical(_activeTasks[itemKey], task)) _activeTasks.remove(itemKey); // Finding 145
         try {
           client.close();
         } catch (_) {}
-        await _safeDeleteDir(hlsDir);
+        if (identical(_activeTasks[itemKey], task)) await _safeDeleteDir(hlsDir);
         return;
       }
       if (task.pauseRequested) {
-        _activeTasks.remove(itemKey);
+        if (identical(_activeTasks[itemKey], task)) _activeTasks.remove(itemKey); // Finding 145
         try {
           client.close();
         } catch (_) {}
@@ -2360,7 +2372,7 @@ class DownloadService {
         }
         return;
       }
-      _activeTasks.remove(itemKey);
+      if (identical(_activeTasks[itemKey], task)) _activeTasks.remove(itemKey); // Finding 145
       try {
         client.close();
       } catch (_) {}
@@ -2462,6 +2474,7 @@ class DownloadService {
       // track, e.g. Hindi/Urdu alongside the video).
       _HlsAudioRendition? audioChoice;
       _HlsMediaPlaylist? audio;
+      var audioFailed = false; // Finding 143
       if (chosenAudioGroup != null) {
         final group =
             parsed.audio.where((a) => a.groupId == chosenAudioGroup).toList();
@@ -2485,8 +2498,9 @@ class DownloadService {
             final parsedAudio = _parseHlsMedia(audioText, audioChoice.uri);
             if (parsedAudio.segmentUris.isNotEmpty) audio = parsedAudio;
           } else {
+            audioFailed = true;
             debugPrint(
-                '[DownloadService] HLS audio playlist unavailable, continuing video-only.');
+                '[DownloadService] HLS audio playlist unavailable.');
           }
         }
       }
@@ -2691,10 +2705,11 @@ class DownloadService {
 
       final videoOk = await downloadSegments(video.segmentUris, 'seg');
       if (task.cancelRequested) {
-        await _safeDeleteDir(hlsDir);
+        if (identical(_activeTasks[itemKey], task)) await _safeDeleteDir(hlsDir);
         return;
       }
-      if (task.pauseRequested) {
+      if (task.pauseRequested &&
+          identical(_activeTasks[itemKey], task)) {
         item.status = DownloadStatus.paused;
         item.isCompleted = false;
         item.speed = 'Paused';
@@ -2712,7 +2727,7 @@ class DownloadService {
       if (audioPl != null) {
         final audioOk = await downloadSegments(audioPl.segmentUris, 'aud');
         if (task.cancelRequested) {
-          await _safeDeleteDir(hlsDir);
+          if (identical(_activeTasks[itemKey], task)) await _safeDeleteDir(hlsDir);
           return;
         }
         if (task.pauseRequested) {
@@ -2724,10 +2739,8 @@ class DownloadService {
           return;
         }
         if (!audioOk) {
-          // A failed audio segment must not kill a good video download:
-          // keep the video and drop the audio track.
-          debugPrint(
-              '[DownloadService] HLS audio segment failed, dropping audio track.');
+          audioFailed = true;
+          debugPrint('[DownloadService] HLS audio segment failed.');
           audio = null;
         }
       }
@@ -2763,7 +2776,7 @@ class DownloadService {
           allowTextMarkup: true,
         );
         if (task.cancelRequested) {
-          await _safeDeleteDir(hlsDir);
+          if (identical(_activeTasks[itemKey], task)) await _safeDeleteDir(hlsDir);
           return;
         }
         if (task.pauseRequested) {
@@ -2889,11 +2902,17 @@ class DownloadService {
       item.status = DownloadStatus.completed;
       // Finding 76: say plainly when subtitles did not come
       // offline; the download itself still completed.
-      item.note = subtitlesFailed
-          ? 'Subtitles offline save nahi hue'
-          : (savedSubtitles.isNotEmpty ? 'Subtitles ke sath' : null);
-      item.speed =
-          subtitlesFailed ? 'Completed (subtitles nahi aaye)' : 'Completed';
+      // Finding 143: never silently complete without audio.
+      item.note = audioFailed
+          ? 'WARNING: audio nahi aaya, download baghair awaaz hai — dobara try karo'
+          : subtitlesFailed
+              ? 'Subtitles offline save nahi hue'
+              : (savedSubtitles.isNotEmpty ? 'Subtitles ke sath' : null);
+      item.speed = audioFailed
+          ? 'Completed (audio nahi aaya)'
+          : subtitlesFailed
+              ? 'Completed (subtitles nahi aaye)'
+              : 'Completed';
       item.size = _formatBytes(receivedBytes, receivedBytes);
       item.totalBytes = receivedBytes;
       item.localPath = '${hlsDir.path}/playlist.m3u8';
@@ -2904,7 +2923,8 @@ class DownloadService {
     } catch (e) {
       // pauseDownload closes the client mid-fetch: that is a pause, not a
       // failure. Cancel is handled by the flag checks above / removeDownload.
-      if (task.pauseRequested) {
+      if (task.pauseRequested &&
+          identical(_activeTasks[itemKey], task)) {
         item.status = DownloadStatus.paused;
         item.isCompleted = false;
         item.speed = 'Paused';
@@ -2913,13 +2933,13 @@ class DownloadService {
         return;
       }
       if (task.cancelRequested) {
-        await _safeDeleteDir(hlsDir);
+        if (identical(_activeTasks[itemKey], task)) await _safeDeleteDir(hlsDir);
         return;
       }
       debugPrint('[DownloadService] HLS download error: $e');
       await fail('Download failed: $e');
     } finally {
-      _activeTasks.remove(itemKey);
+      if (identical(_activeTasks[itemKey], task)) _activeTasks.remove(itemKey); // Finding 145
     }
   }
 
@@ -2952,6 +2972,7 @@ class DownloadService {
         episode: episode,
         episodeTitle: episodeTitle,
         ignoreWifiCheck: ignoreWifiCheck,
+        isHindiAudio: isHindiAudio,
       );
     }
 
@@ -2965,6 +2986,7 @@ class DownloadService {
     );
     if (prepared.blocked != null) return prepared.blocked!;
     final item = prepared.item!;
+    item.isHindiAudio = isHindiAudio;
     final task = _activeTasks[item.key] ?? _ActiveDownloadTask();
     _activeTasks[item.key] = task;
     final serverName = server.name;
@@ -3221,6 +3243,7 @@ class DownloadService {
                 season: seasonNumber,
                 episode: ep.episodeNumber,
                 episodeTitle: '$label: ${ep.name}',
+                isHindiAudio: isHindiAudio,
               )
             : await startDownloadFromServer(
                 movie,
@@ -3240,6 +3263,7 @@ class DownloadService {
           season: seasonNumber,
           episode: ep.episodeNumber,
           episodeTitle: '$label: ${ep.name}',
+          isHindiAudio: isHindiAudio,
         );
       }
       switch (result.outcome) {
@@ -3395,6 +3419,7 @@ class DownloadService {
       season: item.seasonNumber,
       episode: item.episodeNumber,
       episodeTitle: item.episodeTitle,
+      isHindiAudio: item.isHindiAudio,
     );
   }
 
@@ -3443,6 +3468,7 @@ class DownloadService {
       season: epSeason,
       episode: epNumber,
       episodeTitle: epTitle,
+      isHindiAudio: item.isHindiAudio,
     );
   }
 

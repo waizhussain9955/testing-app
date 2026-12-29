@@ -221,6 +221,7 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
+                  try {
                     requestNotificationPermissionIfNeeded()
                     DownloadForegroundService.start(
                         this,
@@ -230,8 +231,12 @@ class MainActivity : FlutterFragmentActivity() {
                         call.argument<Int>("progress") ?: -1
                     )
                     result.success(true)
+                  } catch (e: Exception) {
+                    result.error("FGS_START_FAILED", e.message, null)
+                  }
                 }
                 "update" -> {
+                  try {
                     DownloadForegroundService.update(
                         this,
                         call.argument<String>("title") ?: "Downloading",
@@ -240,6 +245,9 @@ class MainActivity : FlutterFragmentActivity() {
                         call.argument<Int>("progress") ?: -1
                     )
                     result.success(true)
+                  } catch (e: Exception) {
+                    result.error("FGS_UPDATE_FAILED", e.message, null)
+                  }
                 }
                 "stop" -> {
                     DownloadForegroundService.stop(this)
