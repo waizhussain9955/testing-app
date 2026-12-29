@@ -36,6 +36,79 @@ class ApiService {
   /// of presenting cached/sample data as the live catalogue.
   static String lastFeedSource = 'fresh';
 
+  // ── Safe parsing (finding 89) ────────────────────────────────
+  // TMDB / cache payloads are external data: a field with an
+  // unexpected type (string rating, double runtime, non-map list
+  // entry) must degrade or skip that one item, never throw and
+  // take the whole category, search page or cache down.
+  static int _safeInt(Object? value, [int fallback = 0]) {
+    if (value is num) return value.toInt();
+    if (value is String) {
+      final text = value.trim();
+      return int.tryParse(text) ?? double.tryParse(text)?.toInt() ?? fallback;
+    }
+    return fallback;
+  }
+
+  static int? _safeIntOrNull(Object? value) {
+    if (value is num) return value.toInt();
+    if (value is String) {
+      final text = value.trim();
+      return int.tryParse(text) ?? double.tryParse(text)?.toInt();
+    }
+    return null;
+  }
+
+  static double _safeDouble(Object? value, [double fallback = 0.0]) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value.trim()) ?? fallback;
+    return fallback;
+  }
+
+  static String? _safeString(Object? value) {
+    if (value is String) return value;
+    if (value is num || value is bool) return value.toString();
+    return null;
+  }
+
+  static Map<String, dynamic>? _asStringMap(Object? value) {
+    if (value is! Map) return null;
+    return value.map((k, v) => MapEntry(k.toString(), v));
+  }
+
+  static List<String> _genreNames(Object? value) {
+    if (value is! List) return const [];
+    final names = <String>[];
+    for (final genre in value) {
+      final name =
+          genre is Map ? _safeString(genre['name']) : _safeString(genre);
+      if (name != null && name.isNotEmpty) names.add(name);
+    }
+    return names;
+  }
+
+  /// Parses a raw list item by item: non-map entries and items
+  /// whose parse throws are skipped, the rest survive.
+  static List<T> _parseItems<T>(
+    Object? raw,
+    T Function(Map<String, dynamic> item) parse, {
+    bool Function(Map<String, dynamic> item)? include,
+  }) {
+    if (raw is! List) return [];
+    final out = <T>[];
+    for (final entry in raw) {
+      final item = _asStringMap(entry);
+      if (item == null) continue;
+      if (include != null && !include(item)) continue;
+      try {
+        out.add(parse(item));
+      } catch (_) {
+        // Finding 89: skip the malformed item only.
+      }
+    }
+    return out;
+  }
+
   // In-memory query cache for instant search responses.
   // Bounded LRU (insertion order = least-recently-used first) with a
   // TTL, so a long session cannot grow it forever and a query that
@@ -101,19 +174,10 @@ class ApiService {
         if (!_homeFeedKeys.contains(key)) return;
         if (!_isHomeCategoryFresh(timestamps[key], nowMs)) return;
         if (val is! List) return;
-        try {
-          final movies = val
-              .whereType<Map>()
-              .map(
-                (item) => Movie.fromJson(
-                  item.map((k, v) => MapEntry(k.toString(), v)),
-                ),
-              )
-              .toList();
-          if (movies.isNotEmpty) result[key] = movies;
-        } catch (_) {
-          // One corrupt category must not kill the whole cache.
-        }
+        // Finding 89: per-item parse; one corrupt cached item is
+        // skipped instead of killing its whole category.
+        final movies = _parseItems(val, Movie.fromJson);
+        if (movies.isNotEmpty) result[key] = movies;
       });
       if (result.isNotEmpty) return result;
     } catch (e) {
@@ -260,12 +324,17 @@ class ApiService {
       List<Movie> parseMovies(http.Response? res, String type, {bool hindiDubbed = false, int? limit}) {
         if (res == null) return [];
         try {
-          final results = json.decode(res.body)['results'] as List? ?? [];
-          var mapped = results
-              .where((i) => i['poster_path'] != null)
-              .map((item) => _mapJsonToMovie(item, type, isHindiDubbed: hindiDubbed));
-          if (limit != null) mapped = mapped.take(limit);
-          return mapped.toList();
+          final decoded = _asStringMap(json.decode(res.body));
+          // Finding 89: per-item parse; one malformed entry is
+          // skipped, the rest of the category survives.
+          var mapped = _parseItems(
+            decoded?['results'],
+            (item) =>
+                _mapJsonToMovie(item, type, isHindiDubbed: hindiDubbed),
+            include: (item) => item['poster_path'] != null,
+          );
+          if (limit != null) mapped = mapped.take(limit).toList();
+          return mapped;
         } catch (e) {
           debugPrint('[ApiService] JSON parse error ($type): $e');
           return [];
@@ -296,7 +365,7 @@ class ApiService {
         pakistaniDramas = parseMovies(urFallbackRes, 'tv');
       }
 
-      // Every category counts (finding 59): fresh anime/action/etc.
+      // Every category counts (findings 59+87): fresh anime/action/etc.
       // must not be discarded just because the first four failed.
       final anyFresh = movies.isNotEmpty ||
           latestMovies.isNotEmpty ||
@@ -403,22 +472,28 @@ class ApiService {
       ).timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
-        final d = json.decode(res.body);
+        final d = _asStringMap(json.decode(res.body));
+        if (d == null) return null;
+        final movieId = _safeInt(d['id'], id);
+        final imdb = _safeString(d['imdb_id']);
+        final language = _safeString(d['original_language']) ?? 'en';
         return Movie(
-          id: d['id'] ?? id,
-          title: d['title'] ?? 'Movie',
-          overview: d['overview'] ?? '',
+          id: movieId,
+          title: _safeString(d['title']) ?? 'Movie',
+          overview: _safeString(d['overview']) ?? '',
           posterUrl: tmdbImageUrl(d['poster_path'], 'w342'),
           backdropUrl: tmdbImageUrl(d['backdrop_path'], 'w780'),
-          rating: (d['vote_average'] as num?)?.toDouble() ?? 8.0,
-          year: (d['release_date'] ?? '').toString().split('-').first,
+          rating: _safeDouble(d['vote_average'], 8.0),
+          year: (_safeString(d['release_date']) ?? '').split('-').first,
           mediaType: 'movie',
-          genres: (d['genres'] as List?)?.map((g) => g['name'].toString()).toList() ?? [],
-          runtime: d['runtime'],
-          releaseDate: d['release_date'],
-          originalLanguage: d['original_language'] ?? 'en',
-          imdbId: d['imdb_id'] as String?,
-          servers: generateServers(d['id'] ?? id, isTv: false, imdbId: d['imdb_id'], originalLanguage: d['original_language']),
+          genres: _genreNames(d['genres']),
+          runtime: _safeIntOrNull(d['runtime']),
+          releaseDate: _safeString(d['release_date']),
+          originalLanguage: language,
+          originalTitle: _safeString(d['original_title']),
+          imdbId: (imdb == null || imdb.isEmpty) ? null : imdb,
+          servers: generateServers(movieId,
+              isTv: false, imdbId: imdb, originalLanguage: language),
         );
       }
     } catch (_) {}
@@ -434,27 +509,38 @@ class ApiService {
       ).timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
-        final d = json.decode(res.body);
-        final rawSeasons = d['seasons'] as List? ?? [];
-        final seasons = rawSeasons
-            .map((s) => Season.fromJson(s as Map<String, dynamic>))
+        final d = _asStringMap(json.decode(res.body));
+        if (d == null) throw const FormatException('TV details not a map');
+        // Finding 89: per-season parse; a malformed season entry
+        // is skipped instead of failing the whole details fetch.
+        final seasons = _parseItems(d['seasons'], Season.fromJson)
             .where((s) => s.seasonNumber > 0) // exclude specials (season 0)
             .toList();
+        final showId = _safeInt(d['id'], id);
+        final imdb = _safeString(
+            _asStringMap(d['external_ids'])?['imdb_id'] ?? d['imdb_id']);
+        final language = _safeString(d['original_language']) ?? 'en';
 
         final movie = Movie(
-          id: d['id'] ?? id,
-          title: d['name'] ?? 'TV Show',
-          overview: d['overview'] ?? '',
+          id: showId,
+          title: _safeString(d['name']) ?? 'TV Show',
+          overview: _safeString(d['overview']) ?? '',
           posterUrl: tmdbImageUrl(d['poster_path'], 'w342'),
           backdropUrl: tmdbImageUrl(d['backdrop_path'], 'w780'),
-          rating: (d['vote_average'] as num?)?.toDouble() ?? 8.5,
-          year: (d['first_air_date'] ?? '').toString().split('-').first,
+          rating: _safeDouble(d['vote_average'], 8.5),
+          year: (_safeString(d['first_air_date']) ?? '').split('-').first,
           mediaType: 'tv',
-          genres: (d['genres'] as List?)?.map((g) => g['name'].toString()).toList() ?? [],
-          releaseDate: d['first_air_date'],
-          originalLanguage: d['original_language'] ?? 'en',
-          imdbId: (d['external_ids'] as Map?)?['imdb_id'] as String?,
-          servers: generateServers(d['id'] ?? id, isTv: true, season: 1, episode: 1, imdbId: (d['external_ids'] as Map?)?['imdb_id'] as String?, originalLanguage: d['original_language']),
+          genres: _genreNames(d['genres']),
+          releaseDate: _safeString(d['first_air_date']),
+          originalLanguage: language,
+          originalTitle: _safeString(d['original_name']),
+          imdbId: (imdb == null || imdb.isEmpty) ? null : imdb,
+          servers: generateServers(showId,
+              isTv: true,
+              season: 1,
+              episode: 1,
+              imdbId: imdb,
+              originalLanguage: language),
         );
 
         // Money Heist (71446): TMDB lists only 3 broadcast parts. Override with full 5 Netflix seasons!
@@ -502,10 +588,11 @@ class ApiService {
         ).timeout(const Duration(seconds: 5));
 
         if (res.statusCode == 200) {
-          final d = json.decode(res.body);
-          final rawEpisodes = d['episodes'] as List? ?? [];
-          if (rawEpisodes.isNotEmpty) {
-            final list = rawEpisodes.map((e) => Episode.fromJson(e as Map<String, dynamic>, seasonNumber)).toList();
+          final d = _asStringMap(json.decode(res.body));
+          final rawEpisodes = d?['episodes'];
+          if (rawEpisodes is List && rawEpisodes.isNotEmpty) {
+            final list = _parseItems(
+                rawEpisodes, (e) => Episode.fromJson(e, seasonNumber));
             if (list.length < total) {
               for (int i = list.length + 1; i <= total; i++) {
                 list.add(Episode(
@@ -543,9 +630,10 @@ class ApiService {
       ).timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
-        final d = json.decode(res.body);
-        final rawEpisodes = d['episodes'] as List? ?? [];
-        return rawEpisodes.map((e) => Episode.fromJson(e as Map<String, dynamic>, seasonNumber)).toList();
+        final d = _asStringMap(json.decode(res.body));
+        // Finding 89: per-episode parse, malformed entries skipped.
+        return _parseItems(
+            d?['episodes'], (e) => Episode.fromJson(e, seasonNumber));
       }
     } catch (_) {}
     return [];
@@ -593,18 +681,21 @@ class ApiService {
       ).timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
-        final decoded = json.decode(res.body) as Map<String, dynamic>;
-        final totalPages =
-            (decoded['total_pages'] as num?)?.toInt() ?? page;
-        final data = decoded['results'] as List? ?? [];
-        final results = data.where((i) {
-          final hasTitle = i['title'] != null || i['name'] != null;
-          final hasImage = i['poster_path'] != null || i['backdrop_path'] != null;
-          return hasTitle && hasImage;
-        }).map((item) {
-          final type = item['media_type'] ?? 'movie';
-          return _mapJsonToMovie(item, type);
-        }).toList();
+        final decoded = _asStringMap(json.decode(res.body));
+        final totalPages = _safeInt(decoded?['total_pages'], page);
+        // Finding 89: per-item parse; one malformed result is
+        // skipped instead of dropping search to sample fallback.
+        final results = _parseItems(
+          decoded?['results'],
+          (item) => _mapJsonToMovie(
+              item, _safeString(item['media_type']) ?? 'movie'),
+          include: (item) {
+            final hasTitle = item['title'] != null || item['name'] != null;
+            final hasImage =
+                item['poster_path'] != null || item['backdrop_path'] != null;
+            return hasTitle && hasImage;
+          },
+        );
 
         // Never cache an empty result: the title may appear later
         // and the same query must be allowed to hit the network
@@ -693,15 +784,15 @@ class ApiService {
               '$tmdbFallbackUrl/$path${sep}api_key=$tmdbApiKey&page=$page'))
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
-        final decoded = json.decode(res.body) as Map<String, dynamic>;
-        final totalPages =
-            (decoded['total_pages'] as num?)?.toInt() ?? page;
-        final data = decoded['results'] as List? ?? [];
-        final results = data
-            .where((i) => i['poster_path'] != null)
-            .map((item) =>
-                _mapJsonToMovie(item, type, isHindiDubbed: hindiDubbed))
-            .toList();
+        final decoded = _asStringMap(json.decode(res.body));
+        final totalPages = _safeInt(decoded?['total_pages'], page);
+        // Finding 89: per-item parse, malformed entries skipped.
+        final results = _parseItems(
+          decoded?['results'],
+          (item) =>
+              _mapJsonToMovie(item, type, isHindiDubbed: hindiDubbed),
+          include: (item) => item['poster_path'] != null,
+        );
         return (results: results, page: page, totalPages: totalPages);
       }
     } catch (_) {}
@@ -709,22 +800,34 @@ class ApiService {
   }
 
   static Movie _mapJsonToMovie(Map<String, dynamic> json, String defaultType, {bool isHindiDubbed = false}) {
-    final type = json['media_type'] ?? defaultType;
+    // Finding 89: safe scalars; finding 88: keep imdbId when the
+    // payload carries one (list endpoints usually do not, details
+    // fetch remains the main source) plus originalTitle.
+    final type = _safeString(json['media_type']) ?? defaultType;
     final isTv = type == 'tv';
-    final id = json['id'] ?? 0;
+    final id = _safeInt(json['id']);
+    final imdb = _safeString(
+        json['imdb_id'] ?? _asStringMap(json['external_ids'])?['imdb_id']);
+    final language = _safeString(json['original_language']) ?? '';
 
     return Movie(
       id: id,
-      title: json['title'] ?? json['name'] ?? 'Untitled',
-      overview: json['overview'] ?? '',
+      title: _safeString(json['title'] ?? json['name']) ?? 'Untitled',
+      overview: _safeString(json['overview']) ?? '',
       posterUrl: tmdbImageUrl(json['poster_path'], 'w342'),
       backdropUrl: tmdbImageUrl(json['backdrop_path'], 'w780'),
-      rating: (json['vote_average'] as num?)?.toDouble() ?? 0.0,
-      year: (json['release_date'] ?? json['first_air_date'] ?? '').toString().split('-').first,
-      mediaType: type,
-      releaseDate: json['release_date'] ?? json['first_air_date'],
-      originalLanguage: json['original_language'] ?? 'en',
+      rating: _safeDouble(json['vote_average']),
+      year: (_safeString(json['release_date'] ?? json['first_air_date']) ?? '')
+          .split('-')
+          .first,
+      mediaType: type.isEmpty ? defaultType : type,
+      releaseDate:
+          _safeString(json['release_date'] ?? json['first_air_date']),
+      originalLanguage: language.isEmpty ? 'en' : language,
+      originalTitle:
+          _safeString(json['original_title'] ?? json['original_name']),
       isHindiDubbed: isHindiDubbed,
+      imdbId: (imdb == null || imdb.isEmpty) ? null : imdb,
       servers: generateServers(id, isTv: isTv),
     );
   }

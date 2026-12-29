@@ -31,6 +31,59 @@ bool isFutureAirDate(String? airDate) {
   return day.isAfter(today);
 }
 
+/// Safe scalar parsers (finding 89): one malformed field (string
+/// rating, double runtime, numeric title...) must degrade to a
+/// default for that field, never throw and take the whole list,
+/// category or cache down with it.
+int _safeInt(Object? value, [int fallback = 0]) {
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final text = value.trim();
+    return int.tryParse(text) ?? double.tryParse(text)?.toInt() ?? fallback;
+  }
+  return fallback;
+}
+
+int? _safeIntOrNull(Object? value) {
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final text = value.trim();
+    return int.tryParse(text) ?? double.tryParse(text)?.toInt();
+  }
+  return null;
+}
+
+double _safeDouble(Object? value, [double fallback = 0.0]) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim()) ?? fallback;
+  return fallback;
+}
+
+String? _safeString(Object? value) {
+  if (value is String) return value;
+  if (value is num || value is bool) return value.toString();
+  return null;
+}
+
+bool _safeBool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) return value.trim().toLowerCase() == 'true';
+  return false;
+}
+
+List<String> _safeGenres(Object? value) {
+  if (value is! List) return const [];
+  final genres = <String>[];
+  for (final genre in value) {
+    final name = genre is Map
+        ? _safeString(genre['name'])
+        : _safeString(genre);
+    if (name != null && name.isNotEmpty) genres.add(name);
+  }
+  return genres;
+}
+
 class Movie {
   final int id;
   final String title;
@@ -162,40 +215,62 @@ class Movie {
   }
 
   factory Movie.fromJson(Map<String, dynamic> json) {
-    var rawServers = json['servers'] as List? ?? [];
-    List<StreamServer> parsedServers = rawServers
-        .map((s) => StreamServer.fromJson(s as Map<String, dynamic>))
-        .toList();
-
-    String parsedYear = json['year']?.toString() ?? '';
-    if (parsedYear.isEmpty) {
-      final dateStr = (json['release_date'] ?? json['first_air_date'] ?? '').toString();
-      if (dateStr.isNotEmpty) {
-        parsedYear = dateStr.split('-').first;
-      } else {
-        parsedYear = '2024';
+    // Finding 89: per-server guard; a bad entry is skipped, the
+    // rest of the list (and the movie) survives.
+    final parsedServers = <StreamServer>[];
+    final rawServers = json['servers'];
+    if (rawServers is List) {
+      for (final server in rawServers) {
+        if (server is! Map) continue;
+        try {
+          parsedServers.add(StreamServer.fromJson(
+            server.map((k, v) => MapEntry(k.toString(), v)),
+          ));
+        } catch (_) {
+          // Skip the malformed server only.
+        }
       }
     }
 
+    String parsedYear = _safeString(json['year']) ?? '';
+    if (parsedYear.isEmpty) {
+      final dateStr =
+          _safeString(json['release_date'] ?? json['first_air_date']) ?? '';
+      parsedYear = dateStr.isNotEmpty ? dateStr.split('-').first : '2024';
+    }
+
+    // Finding 88: imdbId must survive the save/load round-trip
+    // (download records, home cache, history), or IMDb-based
+    // servers such as HD Hindi vanish after a restart. Accept
+    // both the stored key and TMDB's imdb_id.
+    final imdb = _safeString(json['imdbId'] ?? json['imdb_id']);
+    final mediaType =
+        _safeString(json['mediaType'] ?? json['media_type']) ?? '';
+    final language =
+        _safeString(json['originalLanguage'] ?? json['original_language']) ??
+            '';
+
     return Movie(
-      id: json['id'] ?? 0,
-      title: json['title'] ?? json['name'] ?? 'Untitled',
-      overview: json['overview'] ?? '',
-      posterUrl: json['posterUrl'] ?? tmdbImageUrl(json['poster_path'], 'w342'),
-      backdropUrl:
-          json['backdropUrl'] ?? tmdbImageUrl(json['backdrop_path'], 'w780'),
-      rating: (json['rating'] != null)
-          ? (json['rating'] as num).toDouble()
-          : (json['vote_average'] != null ? (json['vote_average'] as num).toDouble() : 0.0),
+      id: _safeInt(json['id']),
+      title: _safeString(json['title'] ?? json['name']) ?? 'Untitled',
+      overview: _safeString(json['overview']) ?? '',
+      posterUrl:
+          _safeString(json['posterUrl']) ?? tmdbImageUrl(json['poster_path'], 'w342'),
+      backdropUrl: _safeString(json['backdropUrl']) ??
+          tmdbImageUrl(json['backdrop_path'], 'w780'),
+      rating: _safeDouble(json['rating'] ?? json['vote_average']),
       year: parsedYear,
-      mediaType: json['mediaType'] ?? json['media_type'] ?? 'movie',
-      genres: (json['genres'] as List?)?.map((g) => g is Map ? g['name'].toString() : g.toString()).toList() ?? [],
-      runtime: json['runtime'],
+      mediaType: mediaType.isEmpty ? 'movie' : mediaType,
+      genres: _safeGenres(json['genres']),
+      runtime: _safeIntOrNull(json['runtime']),
       servers: parsedServers,
-      releaseDate: json['releaseDate'] ?? json['release_date'] ?? json['first_air_date'],
-      originalLanguage: (json['originalLanguage'] ?? json['original_language'])?.toString() ?? 'en',
-      originalTitle: (json['originalTitle'] ?? json['original_title'] ?? json['original_name'])?.toString(),
-      isHindiDubbed: json['isHindiDubbed'] ?? false,
+      releaseDate: _safeString(
+          json['releaseDate'] ?? json['release_date'] ?? json['first_air_date']),
+      originalLanguage: language.isEmpty ? 'en' : language,
+      originalTitle: _safeString(
+          json['originalTitle'] ?? json['original_title'] ?? json['original_name']),
+      isHindiDubbed: _safeBool(json['isHindiDubbed']),
+      imdbId: (imdb == null || imdb.isEmpty) ? null : imdb,
     );
   }
 
@@ -214,6 +289,8 @@ class Movie {
     'originalLanguage': originalLanguage,
     'originalTitle': originalTitle,
     'isHindiDubbed': isHindiDubbed,
+    // Finding 88: keep imdbId in the stored record.
+    'imdbId': imdbId,
     'servers': servers.map((s) => s.toJson()).toList(),
   };
 }
@@ -243,13 +320,13 @@ class StreamServer {
 
   factory StreamServer.fromJson(Map<String, dynamic> json) {
     return StreamServer(
-      id: json['id'] ?? 1,
-      name: json['name'] ?? 'Server',
-      quality: json['quality'] ?? '1080p',
-      url: json['url'] ?? '',
-      backupUrl: json['backupUrl'],
-      status: json['status'] ?? 'active',
-      configId: json['configId'] as String?,
+      id: _safeInt(json['id'], 1),
+      name: _safeString(json['name']) ?? 'Server',
+      quality: _safeString(json['quality']) ?? '1080p',
+      url: _safeString(json['url']) ?? '',
+      backupUrl: _safeString(json['backupUrl']),
+      status: _safeString(json['status']) ?? 'active',
+      configId: _safeString(json['configId']),
     );
   }
 
@@ -285,12 +362,13 @@ class Season {
   bool get isUnaired => isFutureAirDate(airDate);
 
   factory Season.fromJson(Map<String, dynamic> json) {
+    final seasonNumber = _safeInt(json['season_number'], 1);
     return Season(
-      id: json['id'] ?? 0,
-      name: json['name'] ?? 'Season ${json['season_number']}',
-      seasonNumber: json['season_number'] ?? 1,
-      episodeCount: json['episode_count'] ?? 0,
-      airDate: json['air_date']?.toString(),
+      id: _safeInt(json['id']),
+      name: _safeString(json['name']) ?? 'Season $seasonNumber',
+      seasonNumber: seasonNumber,
+      episodeCount: _safeInt(json['episode_count']),
+      airDate: _safeString(json['air_date']),
     );
   }
 }
@@ -322,15 +400,16 @@ class Episode {
   bool get isUnaired => isFutureAirDate(airDate);
 
   factory Episode.fromJson(Map<String, dynamic> json, int seasonNum) {
+    final episodeNumber = _safeInt(json['episode_number'], 1);
     return Episode(
-      id: json['id'] ?? 0,
-      name: json['name'] ?? 'Episode ${json['episode_number']}',
-      overview: json['overview'] ?? '',
+      id: _safeInt(json['id']),
+      name: _safeString(json['name']) ?? 'Episode $episodeNumber',
+      overview: _safeString(json['overview']) ?? '',
       stillUrl: tmdbImageUrl(json['still_path'], 'w300'),
-      episodeNumber: json['episode_number'] ?? 1,
+      episodeNumber: episodeNumber,
       seasonNumber: seasonNum,
-      rating: (json['vote_average'] as num?)?.toDouble() ?? 0.0,
-      airDate: json['air_date']?.toString(),
+      rating: _safeDouble(json['vote_average']),
+      airDate: _safeString(json['air_date']),
     );
   }
 }

@@ -120,33 +120,68 @@ class DownloadForegroundService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_UPDATE -> {
+            ACTION_START, ACTION_UPDATE -> {
                 val notification = buildNotification(intent)
-                val manager =
-                    getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                manager.notify(NOTIFICATION_ID, notification)
-                isRunning = true
-            }
-            else -> {
-                // ACTION_START (or a system restart with null intent).
-                val notification = buildNotification(intent)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    )
+                if (isRunning && intent?.action == ACTION_UPDATE) {
+                    val manager =
+                        getSystemService(Context.NOTIFICATION_SERVICE)
+                                as NotificationManager
+                    manager.notify(NOTIFICATION_ID, notification)
                 } else {
-                    startForeground(NOTIFICATION_ID, notification)
+                    // ACTION_START, or an UPDATE that reached a fresh
+                    // service instance (isRunning reset): promote to
+                    // foreground instead of posting an ongoing
+                    // notification from a killable background service.
+                    startForegroundCompat(notification)
                 }
                 isRunning = true
             }
+            else -> {
+                // Finding 86: a null intent is a system restart after
+                // the process was killed (old START_STICKY builds), and
+                // an unknown action is not a download. The Dart engine
+                // is not restarted with us, so no download resumes:
+                // posting the default "Downloading" foreground
+                // notification would leave a zombie in the shade.
+                // Stop cleanly instead; DownloadService resumes
+                // interrupted downloads on next app launch.
+                isRunning = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
-        // Sticky: if the system kills us under memory pressure while a
-        // download is active, restart so the process (and Dart download
-        // loop) has a chance to come back. Dart stops us explicitly
-        // when no download is active.
-        return START_STICKY
+        // Finding 86: NOT_STICKY. If the system kills the process
+        // under memory pressure, restarting this service alone does
+        // not restart Dart or the download; it only resurrects the
+        // notification. Resume is Dart's job on next launch.
+        return START_NOT_STICKY
+    }
+
+    /**
+     * Finding 86: Android 15+ caps dataSync foreground services
+     * (about 6 hours per 24 hours) and calls this when the budget
+     * runs out. Stop cleanly inside the grace period; ignoring it
+     * lets the system kill the app with a timeout exception. The
+     * partial download stays on disk and Dart resumes it on next
+     * launch / user retry. Only invoked on API 35+; compileSdk 36.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        isRunning = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

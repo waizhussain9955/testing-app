@@ -930,7 +930,15 @@ class _PlayerScreenState extends State<PlayerScreen>
           final reason = msg.startsWith('STREAM_ERROR:')
               ? msg.substring('STREAM_ERROR:'.length)
               : 'Content not found on server';
-          if (!_playbackStarted) {
+          if (_isOfflineMode) {
+            // Finding 90: offline has no next server. A decode /
+            // HLS failure must show the error view with Retry,
+            // even if page-finished already marked playback
+            // started; the failover banner is hidden offline, so
+            // the old contentNotFound-only branch left a black
+            // screen with no explanation.
+            _handleAutoFallback(reason, allowWhenLoaded: true);
+          } else if (!_playbackStarted) {
             _handleAutoFallback(reason, allowWhenLoaded: true);
           } else if (reason.contains('sirf awaz')) {
             // Audio-only stream: treat as failure and move on, even
@@ -988,6 +996,12 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _startOfflinePlayback() async {
+    // Finding 90: a retry after a decode failure must let the
+    // next PLAYBACK_STARTED through the handled-key gate again.
+    _playbackStarted = false;
+    _playbackStartInProgress = false;
+    _playbackStartHandledKey = null;
+    _contentNotFound = false;
     final localPath = widget.localFilePath;
     if (localPath == null) {
       setState(() {
@@ -1086,10 +1100,13 @@ class _PlayerScreenState extends State<PlayerScreen>
         },
         onPageFinished: (_) {
           if (mounted) {
+            // Finding 90: page finished is not playback. The
+            // offline template sends PLAYBACK_STARTED on the
+            // video 'playing' event; marking started here hid
+            // decode failures behind a black screen.
             setState(() {
               _isLoading = false;
               _hasLoadedSuccessfully = true;
-              _playbackStarted = true;
             });
             _maybeApplyResumeSeek();
           }
@@ -2016,9 +2033,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     // pages instead of the downloaded file.
     if (_isOfflineMode) {
       _loadWatchdogTimer?.cancel();
+      _playbackStarted = false;
+      _playbackStartInProgress = false;
+      _playbackStartHandledKey = null;
       if (mounted) {
         setState(() {
           _isLoading = false;
+          _hasLoadedSuccessfully = false;
+          _contentNotFound = true;
           _allMirrorsExhausted = true;
           _lastErrorReason =
               'Downloaded file is phone par nahi chal rahi (codec masla ho sakta hai). Dobara download karke dekho.';
@@ -2146,6 +2168,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() {
         _isLoading = true;
         _allMirrorsExhausted = false;
+        _contentNotFound = false;
+        _lastErrorReason = null;
       });
       _startOfflinePlayback();
       return;

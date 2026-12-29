@@ -14,6 +14,37 @@ import 'firebase_service.dart';
 import 'moviebox_service.dart';
 import 'settings_service.dart';
 
+// Safe scalar parsers for stored download records (finding 89):
+// a field with an unexpected type degrades to a default instead
+// of throwing and dropping the whole record on restore.
+bool _dlSafeBool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) return value.trim().toLowerCase() == 'true';
+  return false;
+}
+
+String? _dlSafeString(Object? value) {
+  if (value is String) return value;
+  if (value is num || value is bool) return value.toString();
+  return null;
+}
+
+int? _dlSafeIntOrNull(Object? value) {
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final text = value.trim();
+    return int.tryParse(text) ?? double.tryParse(text)?.toInt();
+  }
+  return null;
+}
+
+double _dlSafeDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim()) ?? 0.0;
+  return 0.0;
+}
+
 enum DownloadStatus {
   resolving,
   queued,
@@ -113,7 +144,9 @@ class SeasonDownloadResult {
 }
 
 class DownloadItem {
-  final Movie movie;
+  // Not final: finding 88 backfill replaces it with a copy that
+  // carries imdbId for records saved before imdbId was stored.
+  Movie movie;
 
   /// Season/episode identity. Null for whole-movie downloads: an episode
   /// download is a separate item from the movie itself and from every other
@@ -218,8 +251,8 @@ class DownloadItem {
       };
 
   factory DownloadItem.fromJson(Map<String, dynamic> json) {
-    final isDone = json['isCompleted'] as bool? ?? false;
-    final statusName = json['status'] as String?;
+    final isDone = _dlSafeBool(json['isCompleted']);
+    final statusName = _dlSafeString(json['status']);
     DownloadStatus parsedStatus;
     if (statusName != null) {
       parsedStatus = DownloadStatus.values.firstWhere(
@@ -238,24 +271,26 @@ class DownloadItem {
       parsedStatus = DownloadStatus.paused;
     }
 
+    final rawMovie = json['movie'];
     return DownloadItem(
-      movie: Movie.fromJson(json['movie'] as Map<String, dynamic>),
-      seasonNumber: (json['seasonNumber'] as num?)?.toInt(),
-      episodeNumber: (json['episodeNumber'] as num?)?.toInt(),
-      episodeTitle: json['episodeTitle'] as String?,
-      progress: isDone
-          ? 1.0
-          : ((json['progress'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0),
+      movie: Movie.fromJson(rawMovie is Map
+          ? rawMovie.map((k, v) => MapEntry(k.toString(), v))
+          : <String, dynamic>{}),
+      seasonNumber: _dlSafeIntOrNull(json['seasonNumber']),
+      episodeNumber: _dlSafeIntOrNull(json['episodeNumber']),
+      episodeTitle: _dlSafeString(json['episodeTitle']),
+      progress:
+          isDone ? 1.0 : _dlSafeDouble(json['progress']).clamp(0.0, 1.0),
       isCompleted: isDone && parsedStatus == DownloadStatus.completed,
       status: parsedStatus,
-      speed: json['speed'] ?? (isDone ? 'Completed' : 'Paused'),
-      size: json['size'] ?? 'Unknown',
-      localPath: json['localPath'],
-      sourceUrl: json['sourceUrl'],
-      errorMessage: json['errorMessage'],
-      note: json['note'] as String?,
-      receivedBytes: (json['receivedBytes'] as num?)?.toInt() ?? 0,
-      totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
+      speed: _dlSafeString(json['speed']) ?? (isDone ? 'Completed' : 'Paused'),
+      size: _dlSafeString(json['size']) ?? 'Unknown',
+      localPath: _dlSafeString(json['localPath']),
+      sourceUrl: _dlSafeString(json['sourceUrl']),
+      errorMessage: _dlSafeString(json['errorMessage']),
+      note: _dlSafeString(json['note']),
+      receivedBytes: _dlSafeIntOrNull(json['receivedBytes']) ?? 0,
+      totalBytes: _dlSafeIntOrNull(json['totalBytes']) ?? 0,
     );
   }
 }
@@ -1461,6 +1496,17 @@ class DownloadService {
     // DownloadItem.displayTitle instead.
     final displayMovie =
         !isEpisode && customTitle != null ? movie.copyWith(title: customTitle) : movie;
+
+    // Finding 88: a paused record saved before imdbId was stored
+    // adopts it from the incoming movie, so the next save keeps
+    // IMDb-based servers (HD Hindi) available after restart.
+    if (existing != null &&
+        existing.status == DownloadStatus.paused &&
+        (existing.movie.imdbId == null || existing.movie.imdbId!.isEmpty) &&
+        movie.imdbId != null &&
+        movie.imdbId!.isNotEmpty) {
+      existing.movie = existing.movie.copyWith(imdbId: movie.imdbId);
+    }
 
     final item = existing != null && existing.status == DownloadStatus.paused
         ? existing
@@ -3288,6 +3334,38 @@ class DownloadService {
     }
   }
 
+  /// Finding 88: records saved before imdbId was persisted load
+  /// without it, so IMDb-based servers vanish on resume/retry.
+  /// Backfill from the details fetch (bounded, best-effort: any
+  /// failure keeps the stored movie exactly as it was).
+  Future<Movie> _withImdbBackfill(Movie movie) async {
+    if ((movie.imdbId != null && movie.imdbId!.isNotEmpty) ||
+        movie.id <= 0) {
+      return movie;
+    }
+    try {
+      Movie? fetched;
+      if (movie.mediaType == 'tv') {
+        final details = await ApiService.getTVDetails(movie.id).timeout(
+          const Duration(seconds: 4),
+          onTimeout: () => <String, dynamic>{},
+        );
+        final detailsMovie = details['movie'];
+        if (detailsMovie is Movie) fetched = detailsMovie;
+      } else {
+        fetched = await ApiService.getMovieDetails(movie.id).timeout(
+          const Duration(seconds: 4),
+          onTimeout: () => null,
+        );
+      }
+      final imdb = fetched?.imdbId;
+      if (imdb != null && imdb.isNotEmpty) {
+        return movie.copyWith(imdbId: imdb);
+      }
+    } catch (_) {}
+    return movie;
+  }
+
   Future<DownloadResult> resumeDownload(int movieId,
       {int? season, int? episode}) async {
     final key = DownloadItem.keyFor(movieId, season: season, episode: episode);
@@ -3298,8 +3376,9 @@ class DownloadService {
         message: 'Download item not found.',
       );
     }
+    final movie = await _withImdbBackfill(item.movie);
     return startDownload(
-      item.movie,
+      movie,
       downloadUrl: item.sourceUrl,
       season: item.seasonNumber,
       episode: item.episodeNumber,
@@ -3317,7 +3396,7 @@ class DownloadService {
         message: 'Download item not found.',
       );
     }
-    final movie = item.movie;
+    final movie = await _withImdbBackfill(item.movie);
     final src = item.sourceUrl;
     final epSeason = item.seasonNumber;
     final epNumber = item.episodeNumber;
