@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -2429,10 +2430,14 @@ class DownloadService {
               '[DownloadService] HLS playlist HTTP ${res.statusCode}: $url');
           return null;
         }
-        final bytes = await res.stream
-            .timeout(const Duration(seconds: 45))
-            .toBytes();
-        return utf8.decode(bytes, allowMalformed: true);
+        // Finding 196: playlist byte cap (8 MB).
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk
+            in res.stream.timeout(const Duration(seconds: 45))) {
+          builder.add(chunk);
+          if (builder.length > 8 * 1024 * 1024) return null;
+        }
+        return utf8.decode(builder.takeBytes(), allowMalformed: true);
       }
 
       item.speed = 'Fetching playlist...';
@@ -2666,17 +2671,42 @@ class DownloadService {
         final res =
             await client.send(req).timeout(const Duration(seconds: 25));
         if (res.statusCode != 200 && res.statusCode != 206) return false;
-        final bytes = await res.stream
-            .timeout(const Duration(seconds: 45))
-            .toBytes();
-        if (bytes.isEmpty) return false;
-        // A CDN error page is HTML (first byte '<'); a real segment never
-        // starts that way (.ts starts with 0x47, fMP4 with a box size).
-        // Subtitle segments are text (TTML starts with '<'), so they
-        // opt out of this check (finding 76).
-        if (bytes[0] == 0x3C && !allowTextMarkup) return false;
-        await out.writeAsBytes(bytes);
-        receivedBytes += bytes.length;
+        // Finding 196: stream straight to disk (no whole segment
+        // in RAM), 64 MB per-segment cap.
+        final sink = out.openWrite();
+        var count = 0;
+        var firstByte = -1;
+        try {
+          await for (final chunk
+              in res.stream.timeout(const Duration(seconds: 45))) {
+            if (chunk.isEmpty) continue;
+            if (firstByte < 0) firstByte = chunk[0];
+            count += chunk.length;
+            if (count > 64 * 1024 * 1024) {
+              await sink.close();
+              try {
+                await out.delete();
+              } catch (_) {}
+              return false;
+            }
+            sink.add(chunk);
+          }
+          await sink.flush();
+          await sink.close();
+        } catch (_) {
+          try {
+            await sink.close();
+          } catch (_) {}
+          rethrow;
+        }
+        if (count == 0) return false;
+        if (firstByte == 0x3C && !allowTextMarkup) {
+          try {
+            await out.delete();
+          } catch (_) {}
+          return false;
+        }
+        receivedBytes += count;
         return true;
       }
 

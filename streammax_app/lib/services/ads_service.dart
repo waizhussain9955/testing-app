@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'server_config.dart';
 import 'server_config_service.dart';
 
-bool _appOpenRetried = false;
+int _appOpenRetries = 0; // Finding 199
 
 /// Rewarded ads: shown before a download starts (user watches a short
 /// ad, then the download begins). If no ad is ready, the download
@@ -46,7 +46,11 @@ class AdsService {
       final prefs = await SharedPreferences.getInstance();
       DateTime? read(String k) {
         final v = prefs.getInt(k);
-        return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+        if (v == null) return null;
+        final dt = DateTime.fromMillisecondsSinceEpoch(v);
+        // Finding 200: future cap timestamp (clock change /
+        // restore) must not disable ads until that date.
+        return dt.isAfter(DateTime.now()) ? null : dt;
       }
       _lastShown = read('ad_last_rewarded');
       _lastShownRI = read('ad_last_rewarded_interstitial');
@@ -249,6 +253,10 @@ extension AdsServiceFormats on AdsService {
           _appOpen = ad;
           _appOpenLoadedAt = DateTime.now();
           _loadingAO = false;
+          // Finding 199: slow load still shows in launch window.
+          if (_appOpenRetries > 0 && _appOpenRetries < 5) {
+            maybeShowAppOpen();
+          }
         },
         onAdFailedToLoad: (error) {
           debugPrint('[Ads] App open failed: $error');
@@ -281,11 +289,11 @@ extension AdsServiceFormats on AdsService {
     }
     if (ad == null) {
       preloadAppOpen();
-      // First load can take longer than the launch delay; retry once.
-      if (!_appOpenRetried) {
-        _appOpenRetried = true;
-        Future.delayed(
-            const Duration(seconds: 6), () => maybeShowAppOpen());
+      // Finding 199: backoff retries, not one-and-done.
+      if (_appOpenRetries < 5) {
+        _appOpenRetries++;
+        Future.delayed(Duration(seconds: 6 * _appOpenRetries),
+            () => maybeShowAppOpen());
       }
       return;
     }

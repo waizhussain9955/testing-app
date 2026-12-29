@@ -38,6 +38,7 @@ class _SearchScreenState extends State<SearchScreen> {
   // ── Search history (saved on device, most recent first) ──────────
   static const _historyKey = 'search_history';
   List<String> _history = [];
+  Future<void> _historyQueue = Future<void>.value(); // Finding 197
 
   @override
   void initState() {
@@ -92,35 +93,47 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  Future<void> _loadHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() => _history = prefs.getStringList(_historyKey) ?? []);
+  Future<void> _loadHistory() {
+    return _historyQueue = _historyQueue.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() => _history = prefs.getStringList(_historyKey) ?? []);
+    });
   }
 
-  Future<void> _saveToHistory(String query) async {
+  Future<void> _saveToHistory(String query) {
     final q = query.trim();
-    if (q.length < 2) return;
-    final prefs = await SharedPreferences.getInstance();
-    final list = List<String>.from(_history)
-      ..removeWhere((e) => e.toLowerCase() == q.toLowerCase());
-    list.insert(0, q);
-    if (list.length > 15) list.removeRange(15, list.length);
-    await prefs.setStringList(_historyKey, list);
-    if (mounted) setState(() => _history = list);
+    if (q.length < 2) return Future<void>.value();
+    return _historyQueue = _historyQueue.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      // Fresh stored list, not a stale snapshot.
+      final list = List<String>.from(
+          prefs.getStringList(_historyKey) ?? _history)
+        ..removeWhere((e) => e.toLowerCase() == q.toLowerCase());
+      list.insert(0, q);
+      if (list.length > 15) list.removeRange(15, list.length);
+      final ok = await prefs.setStringList(_historyKey, list);
+      if (ok && mounted) setState(() => _history = list);
+    });
   }
 
-  Future<void> _removeFromHistory(String query) async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = List<String>.from(_history)..remove(query);
-    await prefs.setStringList(_historyKey, list);
-    if (mounted) setState(() => _history = list);
+  Future<void> _removeFromHistory(String query) {
+    return _historyQueue = _historyQueue.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      final list = List<String>.from(
+          prefs.getStringList(_historyKey) ?? _history)
+        ..remove(query);
+      final ok = await prefs.setStringList(_historyKey, list);
+      if (ok && mounted) setState(() => _history = list);
+    });
   }
 
-  Future<void> _clearHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_historyKey);
-    if (mounted) setState(() => _history = []);
+  Future<void> _clearHistory() {
+    return _historyQueue = _historyQueue.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      final ok = await prefs.remove(_historyKey);
+      if (ok && mounted) setState(() => _history = []);
+    });
   }
 
   final List<String> _quickSearches = [
@@ -476,10 +489,27 @@ class _SearchScreenState extends State<SearchScreen> {
                                   ? 'Search nahi ho saka. Internet check karke dobara try karo.'
                                   : _controller.text.isEmpty
                                       ? 'Type to search over 50,000+ movies & TV shows'
-                                      : 'No results found for "${_controller.text}"',
+                                      : (_selectedCategory != 'All' &&
+                                              _results.isNotEmpty)
+                                          ? '$_selectedCategory mein result nahi, lekin All mein ${_results.length} results hain'
+                                          : 'No results found for "${_controller.text}"',
                               textAlign: TextAlign.center,
                               style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 13.5, fontWeight: FontWeight.w500),
                             ),
+                            if (!_searchFailed &&
+                                _selectedCategory != 'All' &&
+                                _results.isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              ElevatedButton(
+                                onPressed: () => setState(
+                                    () => _selectedCategory = 'All'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFE50914),
+                                  foregroundColor: Colors.white,
+                                ),
+                                child: const Text('Show All'),
+                              ),
+                            ],
                             if (_searchFailed) ...[
                               const SizedBox(height: 14),
                               ElevatedButton.icon(
