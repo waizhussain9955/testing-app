@@ -2517,6 +2517,14 @@ class DownloadService {
             'This stream is encrypted and cannot be saved offline. Try another server.');
         return;
       }
+      // Finding 210: byte-range HLS would download the whole file
+      // per segment; reject clearly instead of corrupting.
+      if (videoText.contains('#EXT-X-BYTERANGE')) {
+        await fail(
+            'This server uses byte-range streaming which cannot be '
+            'saved offline yet. Try another server.');
+        return;
+      }
       final video = _parseHlsMedia(videoText, videoPlaylistUrl);
       if (video.segmentUris.isEmpty) {
         await fail(

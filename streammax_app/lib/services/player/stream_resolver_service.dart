@@ -241,6 +241,13 @@ class StreamResolverService {
     bool isHindiAudio = false,
   }) async {
     if (servers.isEmpty) return servers;
+    // Finding 206: kill-switch re-check against current config.
+    final config = ServerConfigService.current;
+    servers = servers
+        .where((s) =>
+            s.configId == null || config.isVisible(s.configId!))
+        .toList();
+    if (servers.isEmpty) return servers;
     await ServerFailureMemory.ensureLoaded()
         .timeout(const Duration(seconds: 1), onTimeout: () {})
         .catchError((_) {});

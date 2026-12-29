@@ -364,6 +364,7 @@ class WatchHistoryService {
       if (!entry.isFinished && entry.positionSeconds >= 5) {
         all.insert(0, entry);
       }
+      all.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       final trimmed =
           all.length > maxEntries ? all.sublist(0, maxEntries) : all;
       await _persist(trimmed);

@@ -33,11 +33,20 @@ class ServerFailureMemoryLogic {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return out;
+      final maxExpiry = nowMs + 14 * 24 * 60 * 60 * 1000;
       decoded.forEach((k, v) {
         if (k is String && v is num && v.toInt() > nowMs) {
-          out[k] = v.toInt();
+          out[k] = v.toInt() > maxExpiry ? maxExpiry : v.toInt();
         }
       });
+      // Finding 208: cap entries, earliest expiry dropped first.
+      if (out.length > 500) {
+        final sorted = out.entries.toList()
+          ..sort((a, b) => a.value.compareTo(b.value));
+        for (final e in sorted.take(out.length - 500)) {
+          out.remove(e.key);
+        }
+      }
     } catch (_) {
       return <String, int>{};
     }
@@ -93,7 +102,7 @@ class ServerFailureMemoryLogic {
       episode: episode,
       configId: configId,
       scope: scope,
-    )] = nowMs + days * 24 * 60 * 60 * 1000;
+    )] = nowMs + (days > 14 ? 14 : days) * 24 * 60 * 60 * 1000;
   }
 
   static void clear(
