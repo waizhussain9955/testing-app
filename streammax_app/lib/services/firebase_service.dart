@@ -166,28 +166,10 @@ class FirebaseService {
   }
 
   Future<void> _setupMessaging() async {
+    // Finding 121: handlers first, every step isolated. One
+    // permission/topic/token failure must never stop the rest.
+    _messaging = FirebaseMessaging.instance;
     try {
-      _messaging = FirebaseMessaging.instance;
-
-      // Background handler is registered in main() before runApp.
-
-      // Request notification permission (Android 13+ & iOS)
-      final settings = await _messaging?.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-        provisional: false,
-      );
-      debugPrint('[FCM] Permission granted: ${settings?.authorizationStatus}');
-
-      // Subscribe to global topics for instant broadcast updates
-      await _messaging?.subscribeToTopic('all_users');
-      await _messaging?.subscribeToTopic('updates');
-      await _messaging?.subscribeToTopic('new_movies');
-
-      // Handle notifications when the app is in foreground.
-      // FCM does not show a tray notification while the app is open,
-      // so post one natively through MainActivity.
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         debugPrint('[FCM] Foreground notification received: ${message.notification?.title}');
         final title = message.notification?.title ??
@@ -200,25 +182,38 @@ class FirebaseService {
             .invokeMethod('show', {'title': title, 'body': body})
             .catchError((_) => null);
       });
-
-      // Handle user tapping on notification to open app
+    } catch (e) { debugPrint('[FCM] onMessage setup: $e'); }
+    try {
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
         debugPrint('[FCM] Notification opened: ${message.data}');
         onNotificationTap?.call(message.data);
       });
-      final initial = await FirebaseMessaging.instance.getInitialMessage();
-      if (initial != null) onNotificationTap?.call(initial.data);
-
-      // Get device registration token
-      // ignore: deprecated_member_use
-      _fcmToken = await _messaging?.getToken();
-      debugPrint('[FCM] Registered Device Token: $_fcmToken');
+    } catch (e) { debugPrint('[FCM] onMessageOpenedApp setup: $e'); }
+    try {
       _messaging?.onTokenRefresh.listen((token) {
         _fcmToken = token;
         debugPrint('[FCM] Token refreshed');
       });
-    } catch (e) {
-      debugPrint('[FCM] Messaging setup notice: $e');
+    } catch (e) { debugPrint('[FCM] token listener setup: $e'); }
+    try {
+      final settings = await _messaging?.requestPermission(
+        alert: true, badge: true, sound: true, provisional: false,
+      );
+      debugPrint('[FCM] Permission granted: ${settings?.authorizationStatus}');
+    } catch (e) { debugPrint('[FCM] Permission: $e'); }
+    for (final topic in const ['all_users', 'updates', 'new_movies']) {
+      try {
+        await _messaging?.subscribeToTopic(topic);
+      } catch (e) { debugPrint('[FCM] Topic $topic: $e'); }
     }
+    try {
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial != null) onNotificationTap?.call(initial.data);
+    } catch (e) { debugPrint('[FCM] Initial message: $e'); }
+    try {
+      // ignore: deprecated_member_use
+      _fcmToken = await _messaging?.getToken();
+      debugPrint('[FCM] Registered Device Token: $_fcmToken');
+    } catch (e) { debugPrint('[FCM] Token: $e'); }
   }
 }

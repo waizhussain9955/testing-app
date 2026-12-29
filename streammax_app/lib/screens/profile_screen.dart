@@ -119,6 +119,7 @@ class ProfileTab extends StatelessWidget {
 
   void _showQualitySelector(BuildContext context) {
     final current = SettingsService().defaultQuality;
+    var busy = false; // Finding 122: double-tap guard.
     showModalBottomSheet(
       context: context,
       // Finding 81: see cast sheet.
@@ -170,8 +171,13 @@ class ProfileTab extends StatelessWidget {
                       ? const Icon(Icons.check_circle_rounded, color: Color(0xFFE50914))
                       : const Icon(Icons.radio_button_unchecked, color: Colors.white30),
                   onTap: () async {
+                    if (busy) return;
+                    busy = true;
                     await SettingsService().setDefaultQuality(q);
-                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (ctx.mounted &&
+                        (ModalRoute.of(ctx)?.isCurrent ?? false)) {
+                      Navigator.pop(ctx);
+                    }
                   },
                 );
               }).expand((w) => [w, const SizedBox(height: 8)]),
@@ -186,6 +192,7 @@ class ProfileTab extends StatelessWidget {
   Future<bool> _showVerifyPinDialog(BuildContext context) async {
     final controller = TextEditingController();
     String? error;
+    var busy = false; // Finding 122.
     bool? res;
     try {
       res = await showDialog<bool>(
@@ -223,6 +230,9 @@ class ProfileTab extends StatelessWidget {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE50914)),
               onPressed: () async {
+                if (busy) return;
+                busy = true;
+                try {
                 // Finding 82: persisted lockout after repeated
                 // wrong PINs; tell the user how long to wait
                 // instead of letting them keep guessing.
@@ -238,13 +248,18 @@ class ProfileTab extends StatelessWidget {
                     await settings.verifyParentalPin(controller.text);
                 if (!ctx.mounted) return;
                 if (valid) {
-                  Navigator.pop(ctx, true);
+                  if (ModalRoute.of(ctx)?.isCurrent ?? false) {
+                    Navigator.pop(ctx, true);
+                  }
                 } else {
                   wait = await settings.pinLockoutRemaining();
                   if (!ctx.mounted) return;
                   setDialogState(() => error = wait > Duration.zero
                       ? 'Too many attempts. Try again in ${wait.inSeconds + 1}s'
                       : 'Incorrect PIN');
+                }
+                } finally {
+                  busy = false;
                 }
               },
               child: const Text('Verify', style: TextStyle(color: Colors.white)),
@@ -266,6 +281,7 @@ class ProfileTab extends StatelessWidget {
       final pinCtrl = TextEditingController();
       final confirmCtrl = TextEditingController();
       String? error;
+      var busy = false; // Finding 122.
       try {
         await showDialog<void>(
         context: context,
@@ -329,6 +345,9 @@ class ProfileTab extends StatelessWidget {
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE50914)),
                 onPressed: () async {
+                  if (busy) return;
+                  busy = true;
+                  try {
                   if (!RegExp(r'^\d{4,6}$').hasMatch(pinCtrl.text.trim())) {
                     setDialogState(() => error = 'Enter 4-6 digits only');
                     return;
@@ -353,6 +372,9 @@ class ProfileTab extends StatelessWidget {
                     setDialogState(
                       () => error = 'Could not save PIN, please try again',
                     );
+                  }
+                  } finally {
+                    busy = false;
                   }
                 },
                 child: const Text('Enable PIN', style: TextStyle(color: Colors.white)),
@@ -684,6 +706,7 @@ class ProfileTab extends StatelessWidget {
     final settings = SettingsService();
     final nameCtrl = TextEditingController(text: settings.profileName);
     var selectedColor = settings.profileColor;
+    var busy = false; // Finding 122.
     const colors = [
       0xFFE50914, 0xFF7B1FA2, 0xFF1976D2, 0xFF00897B,
       0xFFF57C00, 0xFFC2185B, 0xFF455A64, 0xFF6D4C41,
@@ -775,8 +798,17 @@ class ProfileTab extends StatelessWidget {
               style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFE50914)),
               onPressed: () async {
-                await settings.setProfile(nameCtrl.text, selectedColor);
-                if (ctx.mounted) Navigator.pop(ctx);
+                if (busy) return;
+                busy = true;
+                try {
+                  await settings.setProfile(nameCtrl.text, selectedColor);
+                  if (ctx.mounted &&
+                      (ModalRoute.of(ctx)?.isCurrent ?? false)) {
+                    Navigator.pop(ctx);
+                  }
+                } finally {
+                  busy = false;
+                }
               },
               child:
                   const Text('Save', style: TextStyle(color: Colors.white)),

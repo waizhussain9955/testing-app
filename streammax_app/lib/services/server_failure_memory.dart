@@ -15,6 +15,9 @@ class ServerFailureMemory {
   static Map<String, int> _entries = <String, int>{};
   static bool _loaded = false;
   static Future<void>? _loading;
+  // Finding 124: mutations queue behind load; a failed load never
+  // persists (it would wipe disk entries) and stays retryable.
+  static Future<void> _queue = Future<void>.value();
 
   static int get _nowMs => DateTime.now().millisecondsSinceEpoch;
 
@@ -25,10 +28,10 @@ class ServerFailureMemory {
         final prefs = await SharedPreferences.getInstance();
         _entries =
             ServerFailureMemoryLogic.decode(prefs.getString(_prefsKey), _nowMs);
+        _loaded = true;
       } catch (_) {
-        _entries = <String, int>{};
+        _loading = null; // retry on next call; do not wipe disk
       }
-      _loaded = true;
     }();
   }
 
@@ -52,6 +55,7 @@ class ServerFailureMemory {
       );
 
   static Future<void> _persist() async {
+    if (!_loaded) return; // Finding 124
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
@@ -70,7 +74,10 @@ class ServerFailureMemory {
     int days = defaultDays,
     String scope = '',
   }) {
-    ServerFailureMemoryLogic.record(
+    _queue = _queue.then((_) async {
+      await ensureLoaded();
+      if (!_loaded) return;
+      ServerFailureMemoryLogic.record(
       _entries,
       mediaType: mediaType,
       tmdbId: tmdbId,
@@ -79,9 +86,10 @@ class ServerFailureMemory {
       configId: configId,
       nowMs: _nowMs,
       days: days,
-      scope: scope,
-    );
-    _persist();
+        scope: scope,
+      );
+      await _persist();
+    });
   }
 
   static void clearFailure({
@@ -92,16 +100,20 @@ class ServerFailureMemory {
     required String? configId,
     String scope = '',
   }) {
-    final before = _entries.length;
-    ServerFailureMemoryLogic.clear(
+    _queue = _queue.then((_) async {
+      await ensureLoaded();
+      if (!_loaded) return;
+      final before = _entries.length;
+      ServerFailureMemoryLogic.clear(
       _entries,
       mediaType: mediaType,
       tmdbId: tmdbId,
       season: season,
       episode: episode,
       configId: configId,
-      scope: scope,
-    );
-    if (_entries.length != before) _persist();
+        scope: scope,
+      );
+      if (_entries.length != before) await _persist();
+    });
   }
 }

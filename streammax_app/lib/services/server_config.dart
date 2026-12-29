@@ -68,6 +68,29 @@ class ServerConfigEntry {
   }) {
     final template = isTv ? tvUrlTemplate : movieUrlTemplate;
     if (template == null || template.isEmpty) return null;
+    // Finding 125: template must identify the title (and episode
+    // for TV); a static URL would play the same video everywhere,
+    // and a movie template must not carry season/episode slots.
+    if (!template.contains('{tmdb}') && !template.contains('{imdb}')) {
+      return null;
+    }
+    if (isTv &&
+        !template.contains('{season}') &&
+        !template.contains('{season2}')) {
+      return null;
+    }
+    if (isTv &&
+        !template.contains('{episode}') &&
+        !template.contains('{episode2}')) {
+      return null;
+    }
+    if (!isTv &&
+        (template.contains('{season}') ||
+            template.contains('{season2}') ||
+            template.contains('{episode}') ||
+            template.contains('{episode2}'))) {
+      return null;
+    }
     if (template.contains('{imdb}') && (imdbId == null || imdbId.isEmpty)) {
       return null;
     }
@@ -571,8 +594,16 @@ class ServerConfig {
           final id = softString(map['id'])?.trim() ?? '';
           if (id.isEmpty || !seen.add(id)) continue;
           final fallback = defaults.byId(id);
-          final kind =
-              softString(map['kind'])?.trim() ?? fallback?.kind ?? 'embed';
+          var kind =
+              softString(map['kind'])?.trim().toLowerCase() ??
+              fallback?.kind ??
+              'embed';
+          // Finding 125: unknown kind falls back, never silently
+          // makes a known server vanish / unknown one appear.
+          if (kind != 'embed' && kind != 'provider') {
+            kind = fallback?.kind ?? 'embed';
+            if (fallback == null) continue;
+          }
           final movieTemplate =
               softString(map['movieUrlTemplate']) ??
               fallback?.movieUrlTemplate;
@@ -609,9 +640,11 @@ class ServerConfig {
               enabled: map['enabled'] is bool
                   ? map['enabled'] as bool
                   : (fallback?.enabled ?? true),
+              // Finding 125: unknown status keeps fallback status,
+              // never resurrects a dead server as alive.
               status: const {'alive', 'slow', 'dead'}.contains(statusRaw)
                   ? statusRaw
-                  : 'alive',
+                  : (fallback?.status ?? 'dead'),
               orderEnglish: orderValue('orderEnglish', fallback?.orderEnglish),
               orderHindi: orderValue('orderHindi', fallback?.orderHindi),
               quality:
