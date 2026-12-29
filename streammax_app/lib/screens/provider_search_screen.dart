@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/movie.dart';
@@ -49,6 +51,8 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
   /// A slow older search (30s timeout) finishing after a newer one
   /// must not overwrite its results or show its error.
   int _searchSeq = 0;
+  int _listingOpenSeq = 0; // Finding 187
+  bool _searchFailed = false; // Finding 190
 
   /// Hidden WebView that lets the MLSBD provider fetch past Cloudflare.
   /// Mounted as a 1x1 box at the bottom of this screen (see build).
@@ -125,7 +129,8 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
                   // MLSBD WebView fetch (Cloudflare challenge) can take
                   // a while on first use; later searches hit the cache.
                   const Duration(seconds: 30),
-                  onTimeout: () => <ProviderListing>[],
+                  onTimeout: () =>
+                      throw TimeoutException('provider search'),
                 );
       }
       if (!mounted || seq != _searchSeq) return;
@@ -145,10 +150,14 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
       setState(() {
         _results = indexed.map((e) => e.value).toList();
         _isSearching = false;
+        _searchFailed = false;
       });
     } catch (_) {
       if (!mounted || seq != _searchSeq) return;
-      setState(() => _isSearching = false);
+      setState(() {
+        _isSearching = false;
+        _searchFailed = true;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -177,6 +186,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
     if (provider == null) return;
     // Track the dialog: the user can still dismiss it with the system back
     // button while the fetch runs, and a second pop would close this screen.
+    final openSeq = ++_listingOpenSeq;
     var dialogOpen = true;
     showDialog(
       context: context,
@@ -184,7 +194,11 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
       builder: (_) => const Center(
         child: CircularProgressIndicator(color: Color(0xFFE50914)),
       ),
-    ).then((_) => dialogOpen = false);
+    ).then((_) {
+      dialogOpen = false;
+      // Finding 187: user dismissed = cancel this request.
+      if (openSeq == _listingOpenSeq) _listingOpenSeq++;
+    });
     List<ProviderLink> links;
     try {
       links = await provider.fetchLinks(listing).timeout(
@@ -208,6 +222,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
     }
     if (!mounted) return;
     if (dialogOpen) Navigator.pop(context); // close loading dialog
+    if (openSeq != _listingOpenSeq) return; // cancelled/superseded
     _showLinksSheet(listing, links);
   }
 
@@ -392,16 +407,34 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
             // resolves to a live file, so download through that.
             var downloadUrl = link.url;
             if ((Uri.tryParse(link.url)?.host ?? '').contains('hubcdn.')) {
-              final epLabel =
-                  RegExp(r'^E(\d{1,2})\b').firstMatch(link.label)?.group(1);
+              // Finding 188: exact episode (numeric, padded-safe)
+              // and exact quality match, else no swap.
+              int? epOf(String label) {
+                final m =
+                    RegExp(r'\bE(\d{1,3})\b').firstMatch(label);
+                return m == null ? null : int.tryParse(m.group(1)!);
+              }
+
+              String? qualityOf(String label) =>
+                  RegExp(r'(2160|1080|720|480)p', caseSensitive: false)
+                      .firstMatch(label)
+                      ?.group(1);
+              final wantEp = epOf(link.label);
+              final wantQuality = qualityOf(link.label);
               for (final other in allLinks) {
-                if ((Uri.tryParse(other.url)?.host ?? '')
-                        .contains('hubdrive.') &&
-                    (epLabel == null ||
-                        other.label.startsWith('E$epLabel'))) {
-                  downloadUrl = other.url;
-                  break;
+                if (!(Uri.tryParse(other.url)?.host ?? '')
+                    .contains('hubdrive.')) {
+                  continue;
                 }
+                if (wantEp != null && epOf(other.label) != wantEp) {
+                  continue;
+                }
+                if (wantQuality != null &&
+                    qualityOf(other.label) != wantQuality) {
+                  continue;
+                }
+                downloadUrl = other.url;
+                break;
               }
             }
             final result = await DownloadService().startDownload(
@@ -752,9 +785,11 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
           ),
           const SizedBox(height: 14),
           Text(
-            _hasSearched
-                ? 'No results found for "${_controller.text}"'
-                : 'Search MLSBD & HDHub4u for dual-audio titles',
+            _searchFailed
+                ? 'Search failed — provider ya connection ka masla hai. Dobara try karo.'
+                : _hasSearched
+                    ? 'No results found for "${_controller.text}"'
+                    : 'Search MLSBD & HDHub4u for dual-audio titles',
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: Color(0xFF9EA3AE),
@@ -764,8 +799,10 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
           ),
           if (_hasSearched) ...[
             const SizedBox(height: 6),
-            const Text(
-              'Try another spelling, or pick one provider above.',
+            Text(
+              _searchFailed
+                  ? 'Title maujood ho sakta hai; ye khaali result nahi, failure hai.'
+                  : 'Try another spelling, or pick one provider above.',
               style: TextStyle(color: Color(0xFF7E8695), fontSize: 12),
             ),
           ],

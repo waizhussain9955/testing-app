@@ -42,6 +42,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   int _selectedSeasonNumber = 1;
   List<Episode> _episodes = [];
   bool _isLoadingEpisodes = false;
+  bool _episodesLoadFailed = false; // Finding 189
   late bool _isHindiAudio;
 
   /// True once the user taps the Hindi/English toggle. Details that
@@ -307,6 +308,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     setState(() {
       _episodes = eps;
       _isLoadingEpisodes = false;
+      _episodesLoadFailed = eps.isEmpty;
     });
   }
 
@@ -2080,13 +2082,34 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                   ),
                 )
               else if (_episodes.isEmpty)
-                const SliverToBoxAdapter(
+                SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.all(16.0),
+                    padding: const EdgeInsets.all(16.0),
                     child: Center(
-                      child: Text(
-                        'Episodes will be loaded shortly...',
-                        style: TextStyle(color: Color(0xFF7E8695)),
+                      child: Column(
+                        children: [
+                          Text(
+                            _episodesLoadFailed
+                                ? 'Could not load episodes for this season.'
+                                : 'No episodes listed for this season.',
+                            style:
+                                const TextStyle(color: Color(0xFF7E8695)),
+                          ),
+                          if (_episodesLoadFailed) ...[
+                            const SizedBox(height: 10),
+                            ElevatedButton.icon(
+                              onPressed: () =>
+                                  _loadEpisodes(_selectedSeasonNumber),
+                              icon: const Icon(Icons.refresh_rounded,
+                                  size: 18),
+                              label: const Text('Retry'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFE50914),
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),

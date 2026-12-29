@@ -2455,8 +2455,36 @@ class DownloadService {
       _HlsVariant? chosen;
       String? chosenAudioGroup;
       if (parsed.variants.isNotEmpty) {
-        final sorted = List<_HlsVariant>.from(parsed.variants)
-          ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+        // Finding 186: honour selected quality (nearest at/below),
+        // Auto keeps highest. Height from RESOLUTION, else
+        // bandwidth bands as a proxy.
+        final quality = SettingsService().defaultQuality;
+        final targetHeight = quality == '480p'
+            ? 480
+            : quality == '720p'
+                ? 720
+                : quality == '1080p'
+                    ? 1080
+                    : 0;
+        int heightOf(_HlsVariant v) {
+          final m = RegExp(r'x(\d+)').firstMatch(v.resolution ?? '');
+          if (m != null) return int.tryParse(m.group(1)!) ?? 0;
+          if (v.bandwidth >= 6000000) return 1080;
+          if (v.bandwidth >= 2500000) return 720;
+          if (v.bandwidth > 0) return 480;
+          return 0;
+        }
+
+        List<_HlsVariant> rank(List<_HlsVariant> pool) {
+          final sorted = List<_HlsVariant>.from(pool)
+            ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+          if (targetHeight == 0) return sorted;
+          final atOrBelow =
+              sorted.where((v) => heightOf(v) <= targetHeight).toList();
+          return atOrBelow.isNotEmpty ? atOrBelow : [sorted.last];
+        }
+
+        final sorted = rank(parsed.variants);
         if (preferHindi) {
           final withHindi = sorted.where((v) =>
               v.audioGroup != null &&
@@ -2489,6 +2517,25 @@ class DownloadService {
         await fail(
             'The playlist for "${item.displayTitle}" has no video segments. Try another server.');
         return;
+      }
+      // Finding 186: estimated size vs free storage pre-check.
+      if (chosen != null && chosen.bandwidth > 0) {
+        final totalDuration =
+            video.segmentDurations.fold<double>(0, (a, b) => a + b);
+        if (totalDuration > 0) {
+          final estimated =
+              (chosen.bandwidth / 8 * totalDuration * 1.1).round();
+          final free = await SettingsService()
+              .getAvailableStorageBytes()
+              .catchError((_) => -1);
+          if (free > 0 && estimated > free) {
+            await fail(
+                'Not enough storage for "${item.displayTitle}" '
+                '(needs about ${(estimated / 1048576).round()} MB). '
+                'Free space or lower Download Quality.');
+            return;
+          }
+        }
       }
 
       // Audio rendition for the chosen variant's group (a separate audio
