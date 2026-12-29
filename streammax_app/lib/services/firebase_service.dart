@@ -188,6 +188,12 @@ class FirebaseService {
         final body = message.notification?.body ??
             message.data['body'] as String? ??
             '';
+        // Finding 201: data-only/silent push shows nothing.
+        final hasContent = message.notification != null ||
+            (message.data['title'] as String?)?.trim().isNotEmpty ==
+                true ||
+            body.trim().isNotEmpty;
+        if (!hasContent) return;
         // Finding 127: routing data rides along so a foreground
         // notification tap opens the title like background taps.
         const MethodChannel('com.waiz.streammax/push').invokeMethod('show', {

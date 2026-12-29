@@ -404,9 +404,8 @@ class NetMirrorService {
               break;
             }
           }
-          seasonObj ??= (season - 1 >= 0 && season - 1 < seasons.length)
-              ? seasons[season - 1]
-              : (seasons.isNotEmpty ? seasons.first : null);
+          // Finding 203: no label match = season unavailable.
+          // Never index/first fallback to a wrong season.
 
           if (seasonObj != null) {
             final seasonId = seasonObj['id']?.toString();

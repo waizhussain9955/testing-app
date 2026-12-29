@@ -1485,6 +1485,7 @@ class AdBlockerService {
 
         ${preferHindiAudio ? '''
         var trySelectHindiAudio = function() {
+          var found = false;
           try {
             var vids = document.querySelectorAll('video');
             for (var vi = 0; vi < vids.length; vi++) {
@@ -1494,10 +1495,11 @@ class AdBlockerService {
                   var track = v.audioTracks[i];
                   var lang = (track.language || '').toLowerCase();
                   var label = (track.label || '').toLowerCase();
-                  if (lang === 'hi' || lang.indexOf('hi-') === 0 ||
-                      label.indexOf('hindi') !== -1) {
-                    track.enabled = true;
-                  }
+                  var isHindiTrack = lang === 'hi' ||
+                      lang.indexOf('hi-') === 0 ||
+                      label.indexOf('hindi') !== -1;
+                  track.enabled = isHindiTrack;
+                  if (isHindiTrack) found = true;
                 }
               }
             }
@@ -1524,14 +1526,30 @@ class AdBlockerService {
                     otxt.indexOf('subtitle') === -1 &&
                     otxt.indexOf('caption') === -1) {
                   window.__smHindiAudioPicked = true;
+                  found = true;
                   opts[oi].click();
                   break;
                 }
               }
             }
           } catch(e) {}
+          return found;
         };
-        setInterval(trySelectHindiAudio, 2000);
+        trySelectHindiAudio();
+        if (!window.__smHindiAudioTimer) {
+          window.__smHindiAudioTimer = setInterval(function() {
+            if (trySelectHindiAudio()) {
+              clearInterval(window.__smHindiAudioTimer);
+              window.__smHindiAudioTimer = null;
+            }
+          }, 2000);
+          setTimeout(function() {
+            if (window.__smHindiAudioTimer) {
+              clearInterval(window.__smHindiAudioTimer);
+              window.__smHindiAudioTimer = null;
+            }
+          }, 30000);
+        }
         ''' : ''}
 
         var handleFsChange = function() {

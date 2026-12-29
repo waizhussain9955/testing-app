@@ -767,7 +767,7 @@ class ServerConfig {
         try {
           if (item is! Map) continue;
           final map = item.map((k, v) => MapEntry(k.toString(), v));
-          final id = softString(map['id'])?.trim() ?? '';
+          final id = softString(map['id'])?.trim().toLowerCase() ?? ''; // Finding 205
           if (id.isEmpty || !seen.add(id)) continue;
           final fallback = defaults.byId(id);
           var kind =

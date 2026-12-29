@@ -94,6 +94,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   int? _pendingDownloadEpisode;
   int _pendingDownloadToken = -1;
   int _languageSwitchSeq = 0; // Finding 183.
+  bool _bridgeAwaitingPageStart = false; // Finding 202
   late List<StreamServer> _currentServers;
   late final WebViewController _webController;
   final WebViewPlayerService _webPlayerService = WebViewPlayerService();
@@ -1142,6 +1143,13 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (!knownExact.contains(msg) && !isStreamError && !isPageTitle) {
           return;
         }
+        // Finding 202: stale old-page messages after a switch are
+        // dropped until the new page starts.
+        if (_bridgeAwaitingPageStart &&
+            msg != 'ENTER_FULLSCREEN' &&
+            msg != 'EXIT_FULLSCREEN') {
+          return;
+        }
         if (isStreamError && msg.length > 300) {
           msg = msg.substring(0, 300);
         }
@@ -2001,6 +2009,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       NavigationDelegate(
         onPageStarted: (url) {
           if (!mounted || url == 'about:blank') return;
+          _bridgeAwaitingPageStart = false;
           if (!_playbackStarted && !_hasLoadedSuccessfully) {
             setState(() => _isLoading = true);
           }
@@ -2300,6 +2309,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _loadActiveStream(String url) {
+    _bridgeAwaitingPageStart = true; // Finding 202
     _activeUsesIframeWrapper = false;
     _activeStreamCleanUrl = url.split('#').first.trim();
     final kind = StreamResolverService.detectMediaKind(url);
