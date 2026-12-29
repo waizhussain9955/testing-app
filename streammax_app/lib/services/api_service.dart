@@ -1052,9 +1052,15 @@ class ApiService {
       }
     }
 
-    // Never hand back an empty list because of a bad config edit:
-    // fall back to the proven VidLink embed.
-    if (list.isEmpty) {
+    // Empty list (only unresolved providers visible, or embed
+    // templates invalid): fall back to the proven VidLink embed
+    // ONLY when the config still shows VidLink (finding 112).
+    // A disabled/dead VidLink is a kill-switch — resurrecting it
+    // here made the health bot / manual disable useless and
+    // auto-played the very server that was turned off. With no
+    // visible fallback the list stays empty and the player
+    // shows its unavailable view instead.
+    if (list.isEmpty && config.isVisible('vidlink')) {
       addServer(
         'vidlink',
         'VidLink HD',

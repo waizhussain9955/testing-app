@@ -206,9 +206,11 @@ class StreamResolverService {
   /// (MovieBox, NetMirror, HDHub4u, Play4u) are already
   /// availability-gated and are not probed here.
   ///
-  /// The list is renumbered after filtering. It is never emptied:
-  /// if everything would be hidden, the first server stays so the
-  /// user is never trapped with no way to try.
+  /// The list is renumbered after filtering. If every server is
+  /// rejected/banned the result is EMPTY (finding 113): the
+  /// player shows its unavailable view. The old behaviour put
+  /// servers.first back — the very wrong-title/banned server
+  /// that was just rejected — and auto-played it.
   static Future<List<StreamServer>> filterServersForTitle({
     required Movie movie,
     required List<StreamServer> servers,
@@ -328,7 +330,6 @@ class StreamResolverService {
       }
     }
 
-    if (kept.isEmpty) kept = [servers.first];
     return _renumber(kept);
   }
 

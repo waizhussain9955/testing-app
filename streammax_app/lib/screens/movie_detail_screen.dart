@@ -328,13 +328,25 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       ),
     );
 
-    // If TV and episodes haven't loaded yet, try to load them right now!
+    // Episode list for the player must belong to the season
+    // being launched (finding 114): Resume on S3 used to pass
+    // the already-loaded S1 list, so the player's episode sheet
+    // showed (and switched to) the wrong season.
     List<Episode> episodesToPass = List.from(_episodes);
-    if (isTv && episodesToPass.isEmpty) {
+    if (isTv &&
+        (episodesToPass.isEmpty ||
+            episodesToPass.any((e) => e.seasonNumber != sNum))) {
       try {
-        episodesToPass = await ApiService.getSeasonEpisodes(_currentMovie.id, sNum);
-        if (mounted) setState(() => _episodes = episodesToPass);
-      } catch (_) {}
+        episodesToPass =
+            await ApiService.getSeasonEpisodes(_currentMovie.id, sNum);
+        // Only adopt it as the on-screen list when the user is
+        // actually viewing that season.
+        if (mounted && _selectedSeasonNumber == sNum) {
+          setState(() => _episodes = episodesToPass);
+        }
+      } catch (_) {
+        episodesToPass = [];
+      }
     }
 
     // Resolve fast streams in parallel (MovieBox + NetMirror + live mirrors)
@@ -506,7 +518,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           episodeNumber: episode,
           initialHindiAudio: true,
           autoDownloadOnPlay: true,
-          allEpisodes: _episodes.isEmpty ? null : List.from(_episodes),
+          // Finding 114: only this season's list, else the
+          // player fetches the right one itself.
+          allEpisodes: _episodes.isEmpty ||
+                  _episodes.any((e) => e.seasonNumber != season)
+              ? null
+              : List.from(_episodes),
         ),
       ),
     );
@@ -555,7 +572,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           episodeNumber: episode,
           initialHindiAudio: true,
           autoDownloadOnPlay: true,
-          allEpisodes: _episodes.isEmpty ? null : List.from(_episodes),
+          allEpisodes: _episodes.isEmpty ||
+                  _episodes.any((e) => e.seasonNumber != season)
+              ? null
+              : List.from(_episodes),
         ),
       ),
     );
@@ -677,6 +697,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       return;
     }
     final season = _selectedSeasonNumber;
+    // Finding 115: capture the Hindi toggle too; everything
+    // below uses ONLY the captured season/language, never the
+    // mutable fields the user can change during the async gaps
+    // (ensureLoaded / availability check / sheet open).
+    final hindiAudio = _isHindiAudio;
     var eps = List<Episode>.from(_episodes);
     // Never queue another season's list under this season's name.
     if (eps.isEmpty || eps.any((e) => e.seasonNumber != season)) {
@@ -687,14 +712,19 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     }
     if (eps.isEmpty) {
       _showEpisodeDownloadSnack(
-          'No episodes found for Season $_selectedSeasonNumber.', false);
+          'No episodes found for Season $season.', false);
       return;
     }
     // Unaired episodes cannot be downloaded (finding 62): queue only
     // aired ones; a fully unaired season says Coming soon instead.
     final airedEps = eps.where((e) => !e.isUnaired).toList();
     if (airedEps.isEmpty) {
-      _showComingSoon(_selectedSeason?.airDate ?? eps.first.airDate);
+      _showComingSoon(
+          _seasons
+                  .where((s) => s.seasonNumber == season)
+                  .firstOrNull
+                  ?.airDate ??
+              eps.first.airDate);
       return;
     }
     eps = airedEps;
@@ -706,15 +736,15 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       imdbId: _currentMovie.imdbId,
       tmdbId: _currentMovie.id,
       isTv: _currentMovie.mediaType == 'tv',
-      season: _selectedSeasonNumber,
+      season: season,
       episode: firstEp.episodeNumber,
     );
     final servers = ApiService.generateServers(
       _currentMovie.id,
       isTv: _currentMovie.mediaType == 'tv',
-      season: _selectedSeasonNumber,
+      season: season,
       episode: firstEp.episodeNumber,
-      isHindiAudio: _isHindiAudio,
+      isHindiAudio: hindiAudio,
       originalLanguage: _currentMovie.originalLanguage,
       imdbId: _currentMovie.imdbId,
       hdHindiAvailable: hdHindiAvailable,
@@ -731,14 +761,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       onExtraRowTap: _isGameOfThrones ? _openHindiProviders : null,
       onWatchOnlyTap: _isGameOfThrones
           ? () => _downloadHindiEpisode(
-                _selectedSeasonNumber,
+                season,
                 1,
-                'S$_selectedSeasonNumber E1 Hindi',
+                'S$season E1 Hindi',
               )
           : () => _downloadHdHindiEpisode(
-                _selectedSeasonNumber,
+                season,
                 1,
-                'S$_selectedSeasonNumber E1 Hindi',
+                'S$season E1 Hindi',
               ),
       onSelectServer: (server, index) async {
         if (!mounted) return;
@@ -755,7 +785,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             backgroundColor: const Color(0xF0131720),
             margin: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
             content: Text(
-              'Queueing Season $_selectedSeasonNumber (${eps.length} episodes)...',
+              'Queueing Season $season (${eps.length} episodes)...',
               style: const TextStyle(
                   color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
             ),
@@ -764,11 +794,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         );
         final result = await DownloadService().startSeasonDownload(
           _currentMovie,
-          seasonNumber: _selectedSeasonNumber,
+          seasonNumber: season,
           episodes: eps,
           server: server,
           serverIndex: server == null ? null : index,
-          isHindiAudio: _isHindiAudio,
+          isHindiAudio: hindiAudio,
         );
         if (!mounted) return;
         messenger.hideCurrentSnackBar();
