@@ -22,6 +22,12 @@ class AdBlockerService {
     'hexa.su',
     'cinemaos.tech',
     'vidmeth.pro',
+    // Vidly refuses direct top-level loads ("This player works
+    // inside websites, can't be opened on its own", Abdul phone
+    // test 2026-12-29) and is loaded through the iframe wrapper
+    // below; its own host stays trusted so the wrapper frame and
+    // its links are never treated as an ad modal.
+    'vidly.pro',
     // Cloudflare Turnstile (VidQueen/VidGold load it): a captcha
     // frame the player waits on, never an ad to remove.
     'challenges.cloudflare.com',
@@ -223,6 +229,13 @@ class AdBlockerService {
     'streamate',
     'adultfriendfinder',
     'onlyfans',
+    // StreamFlix popunder source hosts (Abdul phone test
+    // 2026-12-29): the redirects were already stopped at
+    // navigation, but the source kept retrying. Blocking the
+    // hosts themselves stops the main-frame redirect in the
+    // Server Test screen too, where only explicit blocks apply.
+    'pyppo',
+    'inkvm',
   ];
 
   /// Exact redirector / link-shortener hosts that only ever appear in
@@ -242,6 +255,8 @@ class AdBlockerService {
     'gplinks.co',
     'za.gl',
     't.co',
+    'pyppo.com',
+    'inkvm.com',
   };
 
   static const List<String> _blockedSchemes = [
@@ -326,6 +341,8 @@ class AdBlockerService {
       '/inpagepush',
       '/social-bar',
       '/socialbar',
+      '/e-captcha',
+      '/ecaptcha',
     ]) {
       if (path.contains(marker)) return true;
     }
@@ -337,6 +354,55 @@ class AdBlockerService {
   /// URLs and do not match blocked ad/malware hosts or `.apk` drops.
   static bool isSafeSubframeUrl(String rawUrl) {
     return !isExplicitlyBlockedUrl(rawUrl);
+  }
+
+  /// Hosts that refuse a direct top-level load and only play when
+  /// embedded in a website iframe (Vidly: "This player works
+  /// inside websites, can't be opened on its own"). These load
+  /// through [buildIframeWrapperHtml] in both the Server Test
+  /// screen and the real player, never via a direct request.
+  static const Set<String> _iframeWrapperHosts = {
+    'vidly.pro',
+  };
+
+  /// Base URL for the wrapper page, so the embedded player sees a
+  /// real website as its parent/referrer (StreamMax's own site)
+  /// instead of an empty WebView origin.
+  static const String iframeWrapperBaseUrl = 'https://9771.help/';
+
+  static bool needsIframeWrapper(String rawUrl) {
+    final host = Uri.tryParse(rawUrl.trim())?.host.toLowerCase() ?? '';
+    if (host.isEmpty) return false;
+    for (final domain in _iframeWrapperHosts) {
+      if (host == domain || host.endsWith('.$domain')) return true;
+    }
+    return false;
+  }
+
+  /// Minimal website page holding only the player iframe: no
+  /// sandbox (embed players refuse it), fullscreen/autoplay
+  /// allowed, and deliberately no title or body text — the
+  /// player's title-identity monitor reads the main-frame title,
+  /// and wrapper text would look like a wrong movie. The sole
+  /// iframe is the player frame the ad cleanup already protects.
+  static String buildIframeWrapperHtml(String rawUrl) {
+    final src = rawUrl
+        .trim()
+        .replaceAll('&', '&amp;')
+        .replaceAll('"', '&quot;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    return '<!DOCTYPE html><html><head>'
+        '<meta name="viewport" content="width=device-width, '
+        'initial-scale=1, maximum-scale=1, user-scalable=no">'
+        '<style>html,body{margin:0;padding:0;background:#000;'
+        'height:100%;overflow:hidden}'
+        'iframe{position:fixed;inset:0;width:100%;height:100%;'
+        'border:0}</style></head><body>'
+        '<iframe src="$src" allowfullscreen '
+        'allow="autoplay; fullscreen; encrypted-media; '
+        'picture-in-picture" referrerpolicy="origin"></iframe>'
+        '</body></html>';
   }
 
   /// Returns true only when [rawUrl] is a syntactically valid URL with an
@@ -540,6 +606,21 @@ class AdBlockerService {
           'close ad',
           'get the app',
           'install the app',
+          // CinemaOS fake-captcha card (Abdul screenshot
+          // 2026-12-29): "Click Allow if you are not a robot /
+          // E-CAPTCHA / Continue". An ad card, not a verification
+          // the user must pass; a real Turnstile/reCAPTCHA frame
+          // inside a container still protects that container via
+          // the video/iframe check in the phrase scan below.
+          'click allow if you are not a robot',
+          'allow if you are not a robot',
+          'if you are not a robot',
+          'you are not a robot',
+          'prove you are not a robot',
+          'verify you are not a robot',
+          'click allow to prove',
+          'e-captcha',
+          'ecaptcha',
           'advertisement',
           'sponsored'
         ];
@@ -558,6 +639,7 @@ class AdBlockerService {
           'adsrvr', 'rubiconproject', 'sovrn', 'zemanta',
           'contentad', 'adform', 'amazon-adsystem', 'nap5k',
           'onclkds', '22bet', '4rabet', 'betwinner', 'megapari',
+          'pyppo', 'inkvm', 'e-captcha', 'ecaptcha',
           'chaturbate', 'livejasmin', 'bongacams', 'camsoda'
         ];
         var adMarkerRe =
@@ -580,6 +662,19 @@ class AdBlockerService {
         var holdsPlayer = function(el) {
           return !!(el.querySelector &&
               el.querySelector('video, button, select, input, textarea'));
+        };
+        // VidMeth's own server-picker screen (Pulsar / Hyperion /
+        // Vortex list, Abdul phone test 2026-12-29) is provider
+        // UI the user must tap, not an ad card: a container
+        // naming at least two of those servers is never removed
+        // or hidden by the scans below. Inner ad layers beside
+        // the list are still scanned on their own.
+        var isServerPickerText = function(txtLower) {
+          var hits = 0;
+          if (txtLower.indexOf('pulsar') !== -1) hits++;
+          if (txtLower.indexOf('hyperion') !== -1) hits++;
+          if (txtLower.indexOf('vortex') !== -1) hits++;
+          return hits >= 2;
         };
         var computedPosZ = function(el) {
           var out = { pos: '', z: 0, opacity: 1, bg: '' };
@@ -726,7 +821,8 @@ class AdBlockerService {
                 'a[href*="highperformanceformat"],' +
                 'a[href*="profitableratecpm"],' +
                 'a[href*="revenuecpmgate"], a[href*="smartlink"],' +
-                'a[href*="linkvertise"], a[href*="lootlinks"]' +
+                'a[href*="linkvertise"], a[href*="lootlinks"],' +
+                'a[href*="pyppo"], a[href*="inkvm"]' +
                 '{display:none !important;}';
               document.head.appendChild(smStyle);
             }
@@ -750,6 +846,29 @@ class AdBlockerService {
             for (var bi = 0; bi < bases.length; bi++) {
               bases[bi].removeAttribute('target');
             }
+            // Ad source scripts/styles themselves (StreamFlix
+            // popunder kept retrying from pyppo/inkvm-type hosts,
+            // 2026-12-29): remove script/link nodes pointing at
+            // known ad hosts so a re-injected loader is dropped
+            // on the next scan instead of firing again. Player
+            // scripts live on trusted/stream hosts and carry none
+            // of these marks.
+            var adNodes =
+                document.querySelectorAll('script[src], link[href]');
+            for (var si = 0; si < adNodes.length; si++) {
+              var adNode = adNodes[si];
+              var adSrc = (adNode.getAttribute('src') ||
+                  adNode.getAttribute('href') || '').toLowerCase();
+              if (!adSrc) continue;
+              for (var sk = 0; sk < adHostMarks.length; sk++) {
+                if (adSrc.indexOf(adHostMarks[sk]) !== -1) {
+                  if (adNode.parentElement) {
+                    adNode.parentElement.removeChild(adNode);
+                  }
+                  break;
+                }
+              }
+            }
             var genericPhrases = [
               'you won', 'claim now', '18+ only', 'adults only',
               'advertisement', 'sponsored', 'get the app',
@@ -770,6 +889,7 @@ class AdBlockerService {
               // textContent, not innerText: this scan runs on a timer
               // during playback and innerText forces layout each pass.
               var txt = (el.textContent || '').toLowerCase();
+              if (isServerPickerText(txt)) continue;
               if (txt.length === 0 || txt.length > 320) continue;
               var hit = false;
               var genericOnly = true;
@@ -1050,6 +1170,8 @@ class AdBlockerService {
                 if (!cand.parentElement || cand === document.body) continue;
                 if (cand.getAttribute &&
                     cand.getAttribute('data-sm-blocked')) continue;
+                if (isServerPickerText(
+                    (cand.textContent || '').toLowerCase())) continue;
                 var inlinePos = cand.style &&
                     (cand.style.position === 'fixed' ||
                      cand.style.position === 'absolute');
@@ -1226,6 +1348,29 @@ class AdBlockerService {
             if (target && (target.tagName === 'A' ||
                            target.tagName === 'AREA')) {
               var href = (target.getAttribute('href') || '').trim();
+              // VidMeth server-picker taps (Pulsar/Hyperion/
+              // Vortex) may link to a mirror host outside the
+              // trusted list; blocking the tap left that screen
+              // stuck. Allow the named picker link unless its
+              // href itself carries an ad-host mark — the Dart
+              // navigation delegate still stops explicit ad
+              // hosts (pyppo/inkvm etc.) on the way out.
+              var pickerTxt =
+                  (target.textContent || '').trim().toLowerCase();
+              var pickerHref = href.toLowerCase();
+              var pickerAdMark = false;
+              for (var pk = 0; pk < adHostMarks.length; pk++) {
+                if (pickerHref.indexOf(adHostMarks[pk]) !== -1) {
+                  pickerAdMark = true;
+                  break;
+                }
+              }
+              if ((pickerTxt === 'pulsar' ||
+                      pickerTxt === 'hyperion' ||
+                      pickerTxt === 'vortex') &&
+                  !pickerAdMark) {
+                return true;
+              }
               if (href && isUntrustedUrl(href)) {
                 e.preventDefault();
                 e.stopPropagation();

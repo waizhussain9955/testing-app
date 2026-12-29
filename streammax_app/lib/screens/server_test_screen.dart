@@ -90,6 +90,8 @@ const List<_TestServer> _servers = [
       'https://vidlink.pro/movie/{tmdb}', 'PASS', 'English Best'),
   _TestServer('vidfast', 'VidFast', 'player.vidfast.vc',
       'https://player.vidfast.vc/movie/{tmdb}', 'PASS', 'English Best'),
+  // Vidly refuses direct loads; it opens through the iframe
+  // wrapper page (AdBlockerService.needsIframeWrapper).
   _TestServer('vidly', 'Vidly', 'vidly.pro',
       'https://vidly.pro/movie/{tmdb}', 'PASS', 'English Best'),
   _TestServer('2embed', '2Embed', 'www.2embed.cc',
@@ -456,8 +458,18 @@ class _ServerTestPlayerPageState extends State<_ServerTestPlayerPage> {
             return NavigationDecision.navigate;
           },
         ),
-      )
-      ..loadRequest(Uri.parse(widget.url));
+      );
+    if (AdBlockerService.needsIframeWrapper(widget.url)) {
+      // Vidly-type server: direct load shows "This player works
+      // inside websites, can't be opened on its own", so embed
+      // it in a wrapper page iframe like a real website would.
+      _controller.loadHtmlString(
+        AdBlockerService.buildIframeWrapperHtml(widget.url),
+        baseUrl: AdBlockerService.iframeWrapperBaseUrl,
+      );
+    } else {
+      _controller.loadRequest(Uri.parse(widget.url));
+    }
   }
 
   @override
