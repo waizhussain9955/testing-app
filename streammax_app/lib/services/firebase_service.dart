@@ -71,19 +71,17 @@ class FirebaseService {
       analyticsReady.value = true;
       await _analytics?.setAnalyticsCollectionEnabled(true);
 
-      // Persistent Device User ID in SharedPreferences
-      final prefs = await SharedPreferences.getInstance();
-      String? persistentUserId = prefs.getString('sm_analytics_user_id');
-      bool isFirstInstall = false;
-      if (persistentUserId == null || persistentUserId.isEmpty) {
-        final rand = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
-        persistentUserId = 'sm_usr_$rand';
-        await prefs.setString('sm_analytics_user_id', persistentUserId);
-        isFirstInstall = true;
-      }
-
-      // Bind persistent User ID to Firebase Analytics
-      await _analytics?.setUserId(id: persistentUserId);
+      // Finding 120: NO persistent analytics user ID. The old
+      // install-timestamp ID (no randomness, so it also leaked
+      // install time and could collide) tied screen, title,
+      // search and download events to one device forever, while
+      // the in-app Privacy Policy said data stays on the phone.
+      // Clear any ID an older build stored/bound.
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('sm_analytics_user_id');
+      } catch (_) {}
+      await _analytics?.setUserId(id: null);
 
       // Set global User Properties
       await _analytics?.setUserProperty(
@@ -96,24 +94,15 @@ class FirebaseService {
       );
       await _analytics?.setUserProperty(name: 'install_source', value: 'website_apk');
 
-      // Set Default Event Parameters across all logged events
+      // Default event parameters: app version only, no user ID.
       await _analytics?.setDefaultEventParameters({
         'app_version': UpdateService.currentVersion,
         'version_code': UpdateService.currentVersionCode,
-        'user_id': persistentUserId,
       });
 
-      // Log AppOpen and explicit app session start event
       await _analytics?.logAppOpen();
-      await _analytics?.logEvent(
-        name: 'app_session_start',
-        parameters: {
-          'is_first_install': isFirstInstall ? 1 : 0,
-          'launch_time': DateTime.now().toIso8601String(),
-        },
-      );
 
-      debugPrint('[Analytics] Firebase Analytics active (User ID: $persistentUserId, firstInstall: $isFirstInstall)');
+      debugPrint('[Analytics] Firebase Analytics active (anonymous, no user ID)');
     } catch (e) {
       debugPrint('[Analytics] Setup notice: $e');
     }
@@ -125,13 +114,15 @@ class FirebaseService {
     } catch (_) {}
   }
 
+  // Finding 120: title-level and raw-search events are NOT
+  // sent. Signatures keep title/id/term parameters so call
+  // sites are unchanged, but only anonymous aggregate facts
+  // (category, server label, query length) leave the phone.
   Future<void> logMovieView({required String title, required String id, String? category}) async {
     try {
       await _analytics?.logEvent(
         name: 'movie_view',
         parameters: {
-          'movie_title': title,
-          'movie_id': id,
           'category': category ?? 'general',
         },
       );
@@ -143,7 +134,6 @@ class FirebaseService {
       await _analytics?.logEvent(
         name: 'stream_start',
         parameters: {
-          'movie_title': title,
           'server_name': server,
         },
       );
@@ -152,19 +142,20 @@ class FirebaseService {
 
   Future<void> logSearch(String searchTerm) async {
     try {
-      await _analytics?.logSearch(searchTerm: searchTerm);
+      // Length only: debounced partial queries must never leave
+      // the phone as raw search text.
+      await _analytics?.logEvent(
+        name: 'search',
+        parameters: {
+          'term_length': searchTerm.trim().length,
+        },
+      );
     } catch (_) {}
   }
 
   Future<void> logDownloadStart({required String title, required String id}) async {
     try {
-      await _analytics?.logEvent(
-        name: 'download_start',
-        parameters: {
-          'movie_title': title,
-          'movie_id': id,
-        },
-      );
+      await _analytics?.logEvent(name: 'download_start');
     } catch (_) {}
   }
 

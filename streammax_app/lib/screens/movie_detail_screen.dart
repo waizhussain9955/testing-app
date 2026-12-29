@@ -667,6 +667,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                 episode: episode.episodeNumber,
                 episodeTitle:
                     'S${episode.seasonNumber} E${episode.episodeNumber}: ${episode.name}',
+                isHindiAudio: _isHindiAudio,
               )
             : await DownloadService().startDownloadFromServer(
                 _currentMovie,
@@ -1336,7 +1337,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         duration: const Duration(seconds: 2),
                                       ),
                                     );
-                                    final result = await DownloadService().startDownload(_currentMovie);
+                                    // Finding 116: main Download
+                                    // must honour the Hindi toggle
+                                    // like episode downloads do.
+                                    final result = await DownloadService().startDownload(
+                                      _currentMovie,
+                                      isHindiAudio: _isHindiAudio,
+                                    );
                                     if (!mounted) return;
                                     messenger.hideCurrentSnackBar();
                                     messenger.showSnackBar(

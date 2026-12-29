@@ -20,7 +20,8 @@ class _SearchScreenState extends State<SearchScreen> {
   final ScrollController _scrollController = ScrollController();
   List<Movie> _results = [];
   bool _isSearching = false;
-  bool _isHindiFilter = false;
+  // Finding 118: no sticky Hindi flag field; Hindi mode is
+  // derived from the visible chip or the current query text.
   String _selectedCategory = 'All'; // 'All', 'In Hindi', 'Movies', 'TV Series'
   String _sortBy = 'Relevance'; // 'Relevance', 'Top Rated', 'Newest', 'A-Z'
   Timer? _debounceTimer;
@@ -30,6 +31,9 @@ class _SearchScreenState extends State<SearchScreen> {
   int _searchPage = 1;
   int _searchTotalPages = 1;
   bool _isLoadingMore = false;
+  // Finding 119: last search failed (offline/server), as
+  // opposed to a genuine zero-result answer.
+  bool _searchFailed = false;
 
   // ── Search history (saved on device, most recent first) ──────────
   static const _historyKey = 'search_history';
@@ -65,6 +69,15 @@ class _SearchScreenState extends State<SearchScreen> {
       // A newer search superseded this page load.
       setState(() => _isLoadingMore = false);
       return;
+    }
+    if (res.failed && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('More results load nahi hue. Internet check karo.'),
+          backgroundColor: Color(0xFFE50914),
+          duration: Duration(seconds: 3),
+        ),
+      );
     }
     setState(() {
       _isLoadingMore = false;
@@ -129,12 +142,19 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _executeSearch(String query, {bool saveHistory = false}) async {
+    // Finding 117: any explicit search (quick chip, history,
+    // submit) cancels a pending typing debounce, so the stale
+    // typed query cannot fire afterwards and overwrite these
+    // results. (The debounce's own call cancelling its already
+    // fired timer is harmless.)
+    _debounceTimer?.cancel();
     final seq = ++_searchSeq;
     final raw = query.trim();
     if (raw.isEmpty) {
       setState(() {
         _results = [];
         _isSearching = false;
+        _searchFailed = false;
         _activeQuery = '';
         _searchPage = 1;
         _searchTotalPages = 1;
@@ -151,20 +171,14 @@ class _SearchScreenState extends State<SearchScreen> {
     // the Hindi filter on (finding 60).
     final cleaned = cleanSearchQuery(raw);
     final cleanTitle = cleaned.cleanTitle;
-    final queryTargetedHindi =
-        _isHindiFilter || _selectedCategory == 'In Hindi' || cleaned.targetedHindi;
-    // Remember if the cleaner (not the user) turned the filter on,
-    // so a raw-query fallback can turn it back off.
-    final cleanerTurnedOnHindi =
-        cleaned.targetedHindi &&
-        !_isHindiFilter &&
-        _selectedCategory != 'In Hindi';
-
+    // Finding 118: query-derived Hindi applies to THIS search
+    // only (detail tap re-derives it from the current query
+    // text). The persistent flag follows the visible chip
+    // alone, so a plain search after a Hindi one no longer
+    // silently opens in Hindi mode with no visual cue.
     setState(() {
       _isSearching = true;
-      if (queryTargetedHindi) {
-        _isHindiFilter = true;
-      }
+      _searchFailed = false;
     });
 
     var pageRes = await ApiService.searchPage(cleanTitle);
@@ -176,22 +190,20 @@ class _SearchScreenState extends State<SearchScreen> {
     // Stripped query found nothing: the "language phrase" may have
     // been part of the real title, so retry with the exact query
     // the user typed (finding 60).
-    if (res.isEmpty && cleaned.stripped) {
+    if (res.isEmpty && cleaned.stripped && !pageRes.failed) {
       final rawPage = await ApiService.searchPage(raw);
       if (!mounted || seq != _searchSeq) return;
       if (rawPage.results.isNotEmpty) {
         pageRes = rawPage;
         res = rawPage.results;
         effectiveQuery = raw;
-        if (cleanerTurnedOnHindi && mounted) {
-          setState(() => _isHindiFilter = false);
-        }
       }
     }
     if (mounted) {
       setState(() {
         _results = ApiService.dedupeMovies(res);
         _isSearching = false;
+        _searchFailed = pageRes.failed;
         _activeQuery = effectiveQuery;
         _searchPage = 1;
         _searchTotalPages = pageRes.totalPages;
@@ -214,7 +226,6 @@ class _SearchScreenState extends State<SearchScreen> {
     // even that applies on the next search.
     setState(() {
       _selectedCategory = cat;
-      _isHindiFilter = (cat == 'In Hindi');
     });
   }
 
@@ -293,6 +304,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         setState(() {
                           _results = [];
                           _isSearching = false;
+                          _searchFailed = false;
                           _activeQuery = '';
                           _searchPage = 1;
                           _searchTotalPages = 1;
@@ -449,15 +461,42 @@ class _SearchScreenState extends State<SearchScreen> {
                                 color: Color(0xFF131720),
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(Icons.search_rounded, size: 48, color: Color(0xFF7E8695)),
+                              child: Icon(
+                                  _searchFailed
+                                      ? Icons.wifi_off_rounded
+                                      : Icons.search_rounded,
+                                  size: 48,
+                                  color: const Color(0xFF7E8695)),
                             ),
                             const SizedBox(height: 14),
                             Text(
-                              _controller.text.isEmpty
-                                  ? 'Type to search over 50,000+ movies & TV shows'
-                                  : 'No results found for "${_controller.text}"',
+                              // Finding 119: offline/failure is
+                              // not "No results found".
+                              _searchFailed
+                                  ? 'Search nahi ho saka. Internet check karke dobara try karo.'
+                                  : _controller.text.isEmpty
+                                      ? 'Type to search over 50,000+ movies & TV shows'
+                                      : 'No results found for "${_controller.text}"',
+                              textAlign: TextAlign.center,
                               style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 13.5, fontWeight: FontWeight.w500),
                             ),
+                            if (_searchFailed) ...[
+                              const SizedBox(height: 14),
+                              ElevatedButton.icon(
+                                onPressed: () =>
+                                    _executeSearch(_controller.text),
+                                icon: const Icon(Icons.refresh_rounded,
+                                    size: 18),
+                                label: const Text('Retry'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFE50914),
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(10)),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       )
@@ -485,7 +524,17 @@ class _SearchScreenState extends State<SearchScreen> {
                                 MaterialPageRoute(
                                   builder: (_) => MovieDetailScreen(
                                     movie: movie,
-                                    initialHindiAudio: _isHindiFilter || movie.isHindi || movie.isHindiDubbed,
+                                    // Finding 118: Hindi mode
+                                    // from the chip or THIS
+                                    // query's trailing phrase,
+                                    // never a sticky flag.
+                                    initialHindiAudio:
+                                        _selectedCategory == 'In Hindi' ||
+                                            cleanSearchQuery(
+                                                    _controller.text)
+                                                .targetedHindi ||
+                                            movie.isHindi ||
+                                            movie.isHindiDubbed,
                                   ),
                                 ),
                               );

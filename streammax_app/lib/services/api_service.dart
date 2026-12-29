@@ -671,11 +671,16 @@ class ApiService {
 
   /// Finding 69: paged search with TMDB total_pages for load-more.
   /// Only page 1 uses/populates the query cache.
-  static Future<({List<Movie> results, int page, int totalPages})>
+  /// Finding 119: [failed] distinguishes a network/server
+  /// failure from a genuine zero-result answer. Failures return
+  /// NO results — the old sample-title fallback presented
+  /// hardcoded titles as real search results offline.
+  static Future<
+      ({List<Movie> results, int page, int totalPages, bool failed})>
       searchPage(String query, {int page = 1}) async {
     final clean = query.trim().toLowerCase();
     if (clean.isEmpty) {
-      return (results: <Movie>[], page: page, totalPages: page);
+      return (results: <Movie>[], page: page, totalPages: page, failed: false);
     }
 
     final cachedAt = _searchCacheAt[clean];
@@ -692,6 +697,7 @@ class ApiService {
         results: List<Movie>.of(cached),
         page: 1,
         totalPages: 1 << 30,
+        failed: false,
       );
     }
     if (page == 1) {
@@ -733,13 +739,19 @@ class ApiService {
             _searchCacheAt.remove(oldest);
           }
         }
-        return (results: results, page: page, totalPages: totalPages);
+        return (
+          results: results,
+          page: page,
+          totalPages: totalPages,
+          failed: false,
+        );
       }
     } catch (_) {}
 
-    // If network fails, filter offline samples
-    final fallbackMatches = _getSampleMovies().where((m) => m.title.toLowerCase().contains(clean)).toList();
-    return (results: fallbackMatches, page: page, totalPages: page);
+    // Network error / timeout / non-200: an honest failure the
+    // UI can show with Retry (finding 119), never sample titles
+    // dressed as results and never a fake "No results".
+    return (results: <Movie>[], page: page, totalPages: page, failed: true);
   }
 
   /// Finding 69: first occurrence wins, keyed by media type + id
