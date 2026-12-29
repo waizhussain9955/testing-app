@@ -1502,7 +1502,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// Only direct .m3u8/.mp4 streams can be cast; embed/iframe servers
   /// whose video cannot be reached show a clear "nahi play hogi"
   /// message instead of failing silently.
-  bool _isCasting = false;
+  // Finding 123: shared across player screens.
+  static bool _castingActive = false;
+  bool get _isCasting => _castingActive;
+  set _isCasting(bool v) => _castingActive = v;
 
   Future<void> _castToTv() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -1576,6 +1579,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (!mounted) return;
       if (result == 'playing') {
         setState(() => _isCasting = true);
+        _webController.runJavaScript(
+          "document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});",
+        ).catchError((_) {});
+        _saveProgressNow(force: true);
       }
       messenger.showSnackBar(
         SnackBar(

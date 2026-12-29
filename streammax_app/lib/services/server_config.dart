@@ -68,6 +68,11 @@ class ServerConfigEntry {
   }) {
     final template = isTv ? tvUrlTemplate : movieUrlTemplate;
     if (template == null || template.isEmpty) return null;
+    // Finding 125: template must identify title/episode.
+    if (!template.contains('{tmdb}') && !template.contains('{imdb}')) return null;
+    if (isTv && !template.contains('{season}') && !template.contains('{season2}')) return null;
+    if (isTv && !template.contains('{episode}') && !template.contains('{episode2}')) return null;
+    if (!isTv && (template.contains('{season}') || template.contains('{season2}') || template.contains('{episode}') || template.contains('{episode2}'))) return null;
     if (template.contains('{imdb}') && (imdbId == null || imdbId.isEmpty)) {
       return null;
     }
@@ -571,8 +576,12 @@ class ServerConfig {
           final id = softString(map['id'])?.trim() ?? '';
           if (id.isEmpty || !seen.add(id)) continue;
           final fallback = defaults.byId(id);
-          final kind =
-              softString(map['kind'])?.trim() ?? fallback?.kind ?? 'embed';
+          var kind =
+              softString(map['kind'])?.trim().toLowerCase() ?? fallback?.kind ?? 'embed';
+          if (kind != 'embed' && kind != 'provider') {
+            if (fallback == null) continue;
+            kind = fallback.kind;
+          }
           final movieTemplate =
               softString(map['movieUrlTemplate']) ??
               fallback?.movieUrlTemplate;
@@ -611,7 +620,7 @@ class ServerConfig {
                   : (fallback?.enabled ?? true),
               status: const {'alive', 'slow', 'dead'}.contains(statusRaw)
                   ? statusRaw
-                  : 'alive',
+                  : (fallback?.status ?? 'dead'),
               orderEnglish: orderValue('orderEnglish', fallback?.orderEnglish),
               orderHindi: orderValue('orderHindi', fallback?.orderHindi),
               quality:
