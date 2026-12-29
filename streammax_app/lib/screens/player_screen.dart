@@ -84,6 +84,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isLoading = true;
   bool _hasLoadedSuccessfully = false;
   bool _playbackStarted = false;
+  // True while the active server loads through the iframe
+  // wrapper (Vidly-type hosts that refuse direct loads): the
+  // video then lives in a cross-origin frame the monitor cannot
+  // see, so PLAYBACK_STARTED may never fire and the watchdog
+  // must stand down once the wrapper page has loaded instead of
+  // falling back mid-movie. Manual server switch still works.
+  bool _activeUsesIframeWrapper = false;
   // True between the first PLAYBACK_STARTED and the duration gate
   // finishing (Finding 44): the watchdog must not fire on a
   // slow-but-playing server while the gate is still reading
@@ -1715,6 +1722,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     _loadWatchdogTimer?.cancel();
     final loadToken = _activeLoadToken;
     _loadWatchdogTimer = Timer(const Duration(seconds: 14), () {
+      if (_activeUsesIframeWrapper && _hasLoadedSuccessfully) {
+        // Iframe-wrapper server: playback inside the cross-origin
+        // frame is invisible to the monitor, so no
+        // PLAYBACK_STARTED is coming. The wrapper loaded; leave
+        // the server alone (user can switch manually).
+        return;
+      }
       if (mounted &&
           loadToken == _activeLoadToken &&
           !_playbackStarted &&
@@ -2025,6 +2039,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _loadActiveStream(String url) {
+    _activeUsesIframeWrapper = false;
     _activeStreamCleanUrl = url.split('#').first.trim();
     final kind = StreamResolverService.detectMediaKind(url);
     if (kind == StreamMediaKind.invalid) {
@@ -2071,7 +2086,18 @@ class _PlayerScreenState extends State<PlayerScreen>
         _handleAutoFallback('Malformed mirror URL');
         return;
       }
-      _webController.loadRequest(uri);
+      if (AdBlockerService.needsIframeWrapper(url)) {
+        // Vidly-type host: direct load is refused ("works inside
+        // websites"), so embed it in the wrapper page exactly
+        // like the Server Test screen does.
+        _activeUsesIframeWrapper = true;
+        _webController.loadHtmlString(
+          AdBlockerService.buildIframeWrapperHtml(url),
+          baseUrl: AdBlockerService.iframeWrapperBaseUrl,
+        );
+      } else {
+        _webController.loadRequest(uri);
+      }
     }
   }
 
