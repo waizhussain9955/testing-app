@@ -16,6 +16,7 @@ import 'settings_service.dart';
 
 enum DownloadStatus {
   resolving,
+  queued,
   downloading,
   paused,
   completed,
@@ -56,6 +57,13 @@ class SeasonDownloadResult {
   final List<String> failed;
   final bool blockedWifiOnly;
 
+  /// Episodes never attempted because the season queue was
+  /// cancelled (finding 74).
+  final int cancelled;
+
+  /// Another season queue was already running; nothing was queued.
+  final bool alreadyRunning;
+
   /// When the queue was requested from one specific server, its name so the
   /// summary says which server could not provide a file.
   final String? serverName;
@@ -69,11 +77,16 @@ class SeasonDownloadResult {
     this.failed = const [],
     this.blockedWifiOnly = false,
     this.serverName,
+    this.cancelled = 0,
+    this.alreadyRunning = false,
   });
 
   /// One-line summary for a SnackBar: never claims episodes downloaded
   /// when they did not.
   String get message {
+    if (alreadyRunning) {
+      return 'A season download is already queueing. Cancel it from My Downloads first.';
+    }
     if (blockedWifiOnly) {
       return 'Wi-Fi Only download is enabled. Connect to Wi-Fi or turn it off in Profile Settings.';
     }
@@ -93,6 +106,7 @@ class SeasonDownloadResult {
     if (failed.isNotEmpty) {
       parts.add('${failed.length} failed: ${failed.join(', ')}');
     }
+    if (cancelled > 0) parts.add('$cancelled cancelled');
     if (parts.isEmpty) return 'Nothing to download for Season $seasonNumber.';
     return parts.join(' • ');
   }
@@ -173,8 +187,11 @@ class DownloadItem {
 
   bool get isFailed => status == DownloadStatus.failed;
   bool get isPaused => status == DownloadStatus.paused;
+  bool get isQueued => status == DownloadStatus.queued;
   bool get isActive =>
-      status == DownloadStatus.resolving || status == DownloadStatus.downloading;
+      status == DownloadStatus.resolving ||
+      status == DownloadStatus.queued ||
+      status == DownloadStatus.downloading;
 
   Map<String, dynamic> toJson() => {
         'movie': movie.toJson(),
@@ -209,6 +226,7 @@ class DownloadItem {
 
     // If app restarted while a download was active, transition to paused/failed safely
     if (parsedStatus == DownloadStatus.resolving ||
+        parsedStatus == DownloadStatus.queued ||
         parsedStatus == DownloadStatus.downloading) {
       parsedStatus = DownloadStatus.paused;
     }
@@ -241,8 +259,24 @@ class _ActiveDownloadTask {
   bool cancelRequested = false;
   bool pauseRequested = false;
 
+  /// Finding 73: this task currently holds one of the global
+  /// parallel byte-download slots. Released exactly once (the flag
+  /// makes release idempotent across pause/cancel/done/error).
+  bool slotHeld = false;
+
   _ActiveDownloadTask([this.client]);
 }
+
+/// One download waiting for a byte-download slot (finding 73).
+class _ByteSlotWaiter {
+  final String key;
+  final _ActiveDownloadTask task;
+  final Completer<void> completer = Completer<void>();
+  _ByteSlotWaiter(this.key, this.task);
+}
+
+/// Result of verifying a completed download on disk (finding 75).
+enum _CompletedCheck { ok, missing, truncated }
 
 /// One variant stream listed in an HLS master playlist (#EXT-X-STREAM-INF).
 class _HlsVariant {
@@ -332,6 +366,133 @@ class DownloadService {
   /// synchronously before any await so a double-tap / auto-resume
   /// race can never start the same download twice.
   final Set<String> _preparingKeys = {};
+
+  // ── Finding 73: global byte-download concurrency limit ────────
+  // At most this many downloads move bytes at once (direct streams
+  // and HLS segment workers alike); the rest wait as Queued.
+  static const int maxParallelByteDownloads = 2;
+  int _byteSlotsInUse = 0;
+  final List<_ByteSlotWaiter> _byteSlotWaiters = [];
+
+  bool _tryAcquireByteSlot(_ActiveDownloadTask task) {
+    if (task.slotHeld) return true;
+    if (_byteSlotsInUse < maxParallelByteDownloads &&
+        _byteSlotWaiters.isEmpty) {
+      _byteSlotsInUse++;
+      task.slotHeld = true;
+      return true;
+    }
+    return false;
+  }
+
+  /// Waits (as Queued) for a byte slot. Returns false when the
+  /// download was paused/cancelled/removed while waiting; the slot
+  /// is then already released and nothing must start.
+  Future<bool> _waitForByteSlot(
+      DownloadItem item, _ActiveDownloadTask task) async {
+    if (_tryAcquireByteSlot(task)) return true;
+    if (task.cancelRequested || task.pauseRequested) return false;
+    item.status = DownloadStatus.queued;
+    item.speed = 'Queued';
+    item.errorMessage = null;
+    _notify();
+    await _saveToStorage();
+    final waiter = _ByteSlotWaiter(item.key, task);
+    _byteSlotWaiters.add(waiter);
+    await waiter.completer.future;
+    if (task.cancelRequested ||
+        task.pauseRequested ||
+        !items.contains(item)) {
+      _releaseByteSlot(task);
+      return false;
+    }
+    item.status = DownloadStatus.resolving;
+    item.speed = 'Starting...';
+    _notify();
+    return true;
+  }
+
+  /// Idempotent slot release: hands the slot to the next waiter
+  /// that has not been paused/cancelled, else frees it.
+  void _releaseByteSlot(_ActiveDownloadTask task) {
+    if (!task.slotHeld) return;
+    task.slotHeld = false;
+    while (_byteSlotWaiters.isNotEmpty) {
+      final waiter = _byteSlotWaiters.removeAt(0);
+      if (waiter.task.cancelRequested || waiter.task.pauseRequested) {
+        if (!waiter.completer.isCompleted) waiter.completer.complete();
+        continue;
+      }
+      waiter.task.slotHeld = true;
+      if (!waiter.completer.isCompleted) waiter.completer.complete();
+      return;
+    }
+    _byteSlotsInUse--;
+    if (_byteSlotsInUse < 0) _byteSlotsInUse = 0;
+  }
+
+  /// Wakes a queued waiter so pause/cancel takes effect at once
+  /// instead of when a slot happens to free up.
+  void _cancelByteWaiter(String key) {
+    final woken =
+        _byteSlotWaiters.where((w) => w.key == key).toList();
+    _byteSlotWaiters.removeWhere((w) => w.key == key);
+    for (final waiter in woken) {
+      if (!waiter.completer.isCompleted) waiter.completer.complete();
+    }
+  }
+
+  // ── Finding 74: season queue identity + cancellation ──────────
+  int _seasonQueueSeq = 0;
+  int? _activeSeasonQueueId;
+  int? _seasonQueueMovieId;
+  int? _seasonQueueSeason;
+  bool _seasonQueueCancelRequested = false;
+
+  bool get isSeasonQueueRunning => _activeSeasonQueueId != null;
+
+  /// True while a season queue is resolving episodes or its queued
+  /// episode downloads are still waiting for a byte slot, so My
+  /// Downloads can offer "Cancel season queue".
+  bool get hasSeasonQueueToCancel =>
+      isSeasonQueueRunning ||
+      items.any((i) =>
+          i.status == DownloadStatus.queued &&
+          i.isEpisode &&
+          i.movie.id == _seasonQueueMovieId &&
+          i.seasonNumber == _seasonQueueSeason);
+
+  /// Stops the running season queue before its next episode and
+  /// cancels that season's still-queued episode downloads.
+  /// Episodes already downloading keep going.
+  Future<void> cancelSeasonQueue() async {
+    if (!isSeasonQueueRunning && _seasonQueueMovieId == null) return;
+    _seasonQueueCancelRequested = true;
+    final queued = items
+        .where((i) =>
+            i.status == DownloadStatus.queued &&
+            i.isEpisode &&
+            i.movie.id == _seasonQueueMovieId &&
+            i.seasonNumber == _seasonQueueSeason)
+        .toList();
+    for (final item in queued) {
+      await cancelDownload(item.movie.id,
+          season: item.seasonNumber, episode: item.episodeNumber);
+    }
+    _notify();
+  }
+
+  /// Cancels every resolving/queued/downloading item and stops
+  /// the season queue. Completed and paused items are kept.
+  Future<void> cancelAllDownloads() async {
+    _seasonQueueCancelRequested = true;
+    final targets = items.where((i) => i.isActive).toList();
+    for (final item in targets) {
+      await cancelDownload(item.movie.id,
+          season: item.seasonNumber, episode: item.episodeNumber);
+    }
+    _notify();
+  }
 
   /// Optional directory override for deterministic unit testing without path_provider platform channel.
   Directory? testDownloadDirectory;
@@ -556,6 +717,61 @@ class DownloadService {
     } catch (_) {}
   }
 
+  /// Finding 75: a completed record is only trusted when its file
+  /// is really there and whole. Direct files are size-checked
+  /// against [DownloadItem.totalBytes]; HLS folders must contain
+  /// every segment their local playlists reference, with segment
+  /// bytes matching the recorded total.
+  _CompletedCheck _verifyCompletedItem(DownloadItem item) {
+    try {
+      final lp = item.localPath;
+      if (lp == null || lp.isEmpty) return _CompletedCheck.missing;
+      final file = File(lp);
+      if (!file.existsSync() || file.lengthSync() <= 0) {
+        return _CompletedCheck.missing;
+      }
+      if (lp.toLowerCase().endsWith('.m3u8')) {
+        final dir = file.parent;
+        if (!dir.existsSync()) return _CompletedCheck.missing;
+        final masterText = file.readAsStringSync();
+        final playlists = <File>[File('${dir.path}/video.m3u8')];
+        if (masterText.contains('audio.m3u8')) {
+          playlists.add(File('${dir.path}/audio.m3u8'));
+        }
+        var segmentCount = 0;
+        var segmentBytes = 0;
+        for (final playlist in playlists) {
+          if (!playlist.existsSync() || playlist.lengthSync() <= 0) {
+            return _CompletedCheck.missing;
+          }
+          for (final line in playlist.readAsStringSync().split('\n')) {
+            final name = line.trim();
+            if (name.isEmpty || name.startsWith('#')) continue;
+            final segment = File('${dir.path}/$name');
+            if (!segment.existsSync() || segment.lengthSync() <= 0) {
+              return _CompletedCheck.missing;
+            }
+            segmentCount++;
+            segmentBytes += segment.lengthSync();
+          }
+        }
+        if (segmentCount == 0) return _CompletedCheck.missing;
+        if (item.totalBytes > 0 &&
+            segmentBytes < item.totalBytes * 0.90) {
+          return _CompletedCheck.truncated;
+        }
+        return _CompletedCheck.ok;
+      }
+      if (item.totalBytes > 0 &&
+          file.lengthSync() < item.totalBytes * 0.99) {
+        return _CompletedCheck.truncated;
+      }
+      return _CompletedCheck.ok;
+    } catch (_) {
+      return _CompletedCheck.missing;
+    }
+  }
+
   /// Initialize and load saved downloads from local persistent storage.
   Future<void> init() async {
     if (_isInitialized) return;
@@ -568,17 +784,48 @@ class DownloadService {
       // paused themselves. These auto-resume below.
       final interrupted = <DownloadItem>[];
 
+      var restoreChanged = false;
+      Directory? saveDir;
+      try {
+        saveDir = await _getSaveDirectory();
+      } catch (_) {}
       for (final raw in savedList) {
         try {
           final decoded = json.decode(raw) as Map<String, dynamic>;
           final rawStatus = decoded['status'] as String?;
           final item = DownloadItem.fromJson(decoded);
           if (item.isCompleted) {
-            // Verify completed file actually exists on disk with non-zero bytes
-            if (item.localPath != null &&
-                File(item.localPath!).existsSync() &&
-                File(item.localPath!).lengthSync() > 0) {
+            // Finding 75: verify size / HLS segments, not just
+            // existence. A missing or truncated file keeps its
+            // record as a clear re-download state instead of
+            // vanishing, and orphan HLS folders are cleaned up.
+            final check = _verifyCompletedItem(item);
+            if (check == _CompletedCheck.ok) {
               loadedItems.add(item);
+            } else {
+              final missing = check == _CompletedCheck.missing;
+              item.isCompleted = false;
+              item.status = DownloadStatus.failed;
+              item.progress = 0.0;
+              item.speed = missing ? 'File missing' : 'File incomplete';
+              item.errorMessage = missing
+                  ? 'File missing, download again.'
+                  : 'File incomplete, download again.';
+              loadedItems.add(item);
+              restoreChanged = true;
+              final lp = item.localPath;
+              if (lp != null && lp.toLowerCase().endsWith('.m3u8')) {
+                final parent = File(lp).parent;
+                if (parent.path.endsWith('_hls')) {
+                  await _safeDeleteDir(parent);
+                }
+              } else if (!missing && lp != null) {
+                await _safeDeleteFile(File(lp));
+              }
+              if (saveDir != null) {
+                await _safeDeleteDir(
+                    Directory('${saveDir.path}/${item.fileBase}_hls'));
+              }
             }
           } else if (item.movie.id == 0) {
             // Legacy Home provider downloads all shared ID 0 and one
@@ -590,6 +837,7 @@ class DownloadService {
               item.status == DownloadStatus.failed) {
             loadedItems.add(item);
             if (rawStatus == DownloadStatus.downloading.name ||
+                rawStatus == DownloadStatus.queued.name ||
                 rawStatus == DownloadStatus.resolving.name) {
               interrupted.add(item);
             }
@@ -599,28 +847,35 @@ class DownloadService {
 
       downloadsNotifier.value = loadedItems;
       _isInitialized = true;
+      if (restoreChanged) await _saveToStorage();
 
       // Auto-resume downloads interrupted by the app being closed, so
       // reopening the app picks them straight back up. Downloads the
       // user paused manually stay paused. Fire-and-forget: init() is
-      // awaited before runApp and must not block startup.
-      for (final item in interrupted) {
-        debugPrint(
-            '[DownloadService] Auto-resuming interrupted download: ${item.movie.title}');
-        unawaited(resumeDownload(
-          item.movie.id,
-          season: item.seasonNumber,
-          episode: item.episodeNumber,
-        ).catchError((Object e) {
-          debugPrint('[DownloadService] Auto-resume failed: $e');
-          return const DownloadResult(
-            outcome: DownloadOutcome.failed,
-            message: 'Auto-resume failed.',
-          );
-        }));
+      // awaited before runApp and must not block startup. Finding
+      // 73: resumes run one at a time through the byte-slot queue
+      // instead of all firing at once.
+      if (interrupted.isNotEmpty) {
+        unawaited(_autoResumeInterrupted(interrupted));
       }
     } catch (e) {
       debugPrint('[DownloadService] Error loading persistent downloads: $e');
+    }
+  }
+
+  Future<void> _autoResumeInterrupted(List<DownloadItem> interrupted) async {
+    for (final item in interrupted) {
+      debugPrint(
+          '[DownloadService] Auto-resuming interrupted download: ${item.movie.title}');
+      try {
+        await resumeDownload(
+          item.movie.id,
+          season: item.seasonNumber,
+          episode: item.episodeNumber,
+        );
+      } catch (e) {
+        debugPrint('[DownloadService] Auto-resume failed: $e');
+      }
     }
   }
 
@@ -660,6 +915,7 @@ class DownloadService {
     final active = items
         .where((i) =>
             i.status == DownloadStatus.downloading ||
+            i.status == DownloadStatus.queued ||
             i.status == DownloadStatus.resolving)
         .toList();
     if (active.isEmpty) {
@@ -682,7 +938,9 @@ class DownloadService {
         : 'Downloading ${active.length} titles';
     final text = first.status == DownloadStatus.resolving
         ? 'Preparing download...'
-        : '$percent% • ${first.speed}';
+        : first.status == DownloadStatus.queued
+            ? 'Queued — will start automatically'
+            : '$percent% • ${first.speed}';
     // Throttle: key on title + integer percent + status only, NOT on the
     // speed text (which changes on every chunk). At most ~100 updates
     // per download reach Android.
@@ -1097,10 +1355,10 @@ class DownloadService {
     final existing =
         items.where((item) => item.key == itemKey).firstOrNull;
     if (existing != null) {
+      // Finding 75: alreadyCompleted only for a verified file; a
+      // missing/truncated one falls through to re-download below.
       if (existing.isCompleted &&
-          existing.localPath != null &&
-          File(existing.localPath!).existsSync() &&
-          File(existing.localPath!).lengthSync() > 0) {
+          _verifyCompletedItem(existing) == _CompletedCheck.ok) {
         return (
           item: null,
           blocked: const DownloadResult(
@@ -1122,8 +1380,7 @@ class DownloadService {
       if (existing.status == DownloadStatus.failed ||
           existing.status == DownloadStatus.cancelled ||
           (existing.isCompleted &&
-              (existing.localPath == null ||
-                  !File(existing.localPath!).existsSync()))) {
+              _verifyCompletedItem(existing) != _CompletedCheck.ok)) {
         await removeDownload(movie.id, season: season, episode: episode);
       }
     }
@@ -1442,7 +1699,88 @@ class DownloadService {
   /// Downloads one direct media file (MP4/MKV) with resume, progress,
   /// storage checks and integrity validation. Runs the byte stream in the
   /// background and returns "started" immediately, like before.
+  /// Finding 73 gate: at most [maxParallelByteDownloads] direct/HLS
+  /// downloads move bytes at once. With a free slot this runs the
+  /// existing path unchanged (caller still gets header/storage
+  /// results); without one the item waits as Queued in the
+  /// background and the caller returns at once. The slot is
+  /// released on every exit: early returns below, and stream
+  /// done/error/pause/cancel via [_closeTaskHandles].
   Future<DownloadResult> _downloadDirectFile(
+    DownloadItem item,
+    _ActiveDownloadTask task,
+    Directory saveDir,
+    String cleanUrl,
+    String? refererHeader, {
+    bool allowFreshRetry = true,
+  }) async {
+    if (_tryAcquireByteSlot(task)) {
+      try {
+        final result = await _downloadDirectFileInner(
+            item, task, saveDir, cleanUrl, refererHeader,
+            allowFreshRetry: allowFreshRetry);
+        // No live stream (early return / fresh-retry recursion):
+        // the slot ends here. A running stream releases it in
+        // _closeTaskHandles on done/error/pause/cancel.
+        if (task.subscription == null) _releaseByteSlot(task);
+        return result;
+      } catch (_) {
+        if (task.subscription == null) _releaseByteSlot(task);
+        rethrow;
+      }
+    }
+    item.status = DownloadStatus.queued;
+    item.speed = 'Queued';
+    item.errorMessage = null;
+    _notify();
+    await _saveToStorage();
+    unawaited(_runQueuedDirect(item, task, saveDir, cleanUrl,
+        refererHeader,
+        allowFreshRetry: allowFreshRetry));
+    return const DownloadResult(
+      outcome: DownloadOutcome.started,
+      message: 'Queued — download will start automatically.',
+    );
+  }
+
+  Future<void> _runQueuedDirect(
+    DownloadItem item,
+    _ActiveDownloadTask task,
+    Directory saveDir,
+    String cleanUrl,
+    String? refererHeader, {
+    bool allowFreshRetry = true,
+  }) async {
+    final granted = await _waitForByteSlot(item, task);
+    if (!granted) {
+      if (task.pauseRequested &&
+          items.contains(item) &&
+          !item.isCompleted) {
+        item.status = DownloadStatus.paused;
+        item.speed = 'Paused';
+        _notify();
+        await _saveToStorage();
+      }
+      return;
+    }
+    try {
+      await _downloadDirectFileInner(
+          item, task, saveDir, cleanUrl, refererHeader,
+          allowFreshRetry: allowFreshRetry);
+      if (task.subscription == null) _releaseByteSlot(task);
+    } catch (e) {
+      if (task.subscription == null) _releaseByteSlot(task);
+      if (items.contains(item) && !item.isCompleted) {
+        item.status = DownloadStatus.failed;
+        item.speed = 'Failed';
+        item.errorMessage = 'Download failed: $e';
+        _notify();
+        await _saveToStorage();
+      }
+    }
+  }
+
+  Future<DownloadResult> _downloadDirectFileInner(
     DownloadItem item,
     _ActiveDownloadTask task,
     Directory saveDir,
@@ -1599,11 +1937,27 @@ class DownloadService {
         }));
       } catch (_) {}
 
-      // Check free storage space if expectedTotalBytes is known
+      // Check free storage space if expectedTotalBytes is known.
+      // Finding 73: count the remaining bytes of other active and
+      // queued downloads too, so a queue cannot promise more than
+      // the device can hold.
       if (expectedTotalBytes > 0) {
+        final otherRemaining = items
+            .where((i) =>
+                i.key != item.key && i.isActive && i.totalBytes > 0)
+            .fold<int>(
+                0,
+                (sum, i) =>
+                    sum +
+                    (i.totalBytes - i.receivedBytes)
+                        .clamp(0, i.totalBytes));
         final freeBytes = await SettingsService().getAvailableStorageBytes();
         if (freeBytes != null &&
-            freeBytes < (expectedTotalBytes - resumeOffset + 10 * 1024 * 1024)) {
+            freeBytes <
+                (expectedTotalBytes -
+                    resumeOffset +
+                    otherRemaining +
+                    10 * 1024 * 1024)) {
           client.close();
           _activeTasks.remove(itemKey);
           item.status = DownloadStatus.failed;
@@ -1828,7 +2182,38 @@ class DownloadService {
   /// A paused HLS download restarts its segments from scratch on resume
   /// (the partial folder is deleted and re-downloaded); byte downloads
   /// keep their .part resume behaviour.
+  /// Finding 73 gate for HLS: waits as Queued for a byte slot
+  /// (callers already run this unawaited), then runs the segment
+  /// download; the slot is released in finally on every exit.
   Future<void> _downloadHls(
+    DownloadItem item,
+    _ActiveDownloadTask task,
+    Directory saveDir,
+    String m3u8Url,
+    String? refererHeader, {
+    bool preferHindi = false,
+  }) async {
+    final granted = await _waitForByteSlot(item, task);
+    if (!granted) {
+      if (task.pauseRequested &&
+          items.contains(item) &&
+          !item.isCompleted) {
+        item.status = DownloadStatus.paused;
+        item.speed = 'Paused';
+        _notify();
+        await _saveToStorage();
+      }
+      return;
+    }
+    try {
+      await _downloadHlsInner(item, task, saveDir, m3u8Url, refererHeader,
+          preferHindi: preferHindi);
+    } finally {
+      _releaseByteSlot(task);
+    }
+  }
+
+  Future<void> _downloadHlsInner(
     DownloadItem item,
     _ActiveDownloadTask task,
     Directory saveDir,
@@ -2439,14 +2824,39 @@ class DownloadService {
     int? serverIndex,
     bool isHindiAudio = false,
   }) async {
+    // Finding 74: one season queue at a time. A second tap while a
+    // queue is resolving episodes is blocked here (service guard)
+    // and in the detail screen, instead of starting a second queue.
+    if (_activeSeasonQueueId != null) {
+      return SeasonDownloadResult(
+        seasonNumber: seasonNumber,
+        total: episodes.length,
+        started: 0,
+        already: 0,
+        alreadyRunning: true,
+        serverName: server?.name,
+      );
+    }
+    final queueId = ++_seasonQueueSeq;
+    _activeSeasonQueueId = queueId;
+    _seasonQueueMovieId = movie.id;
+    _seasonQueueSeason = seasonNumber;
+    _seasonQueueCancelRequested = false;
     var started = 0;
     var already = 0;
+    var cancelled = 0;
     final unavailable = <String>[];
     final failed = <String>[];
     var blocked = false;
     var stopQueue = false;
 
-    for (final ep in episodes) {
+    try {
+    for (var epIndex = 0; epIndex < episodes.length; epIndex++) {
+      final ep = episodes[epIndex];
+      if (_seasonQueueCancelRequested) {
+        cancelled = episodes.length - epIndex;
+        break;
+      }
       final label = 'S$seasonNumber E${ep.episodeNumber}';
       final DownloadResult result;
       if (serverIndex != null) {
@@ -2503,6 +2913,10 @@ class DownloadService {
             serverIndex < epServers.length) {
           epServer = epServers[serverIndex];
         }
+        if (_seasonQueueCancelRequested) {
+          cancelled = episodes.length - epIndex;
+          break;
+        }
         result = epServer == null
             ? await startDownload(
                 movie,
@@ -2519,6 +2933,10 @@ class DownloadService {
                 isHindiAudio: isHindiAudio,
               );
       } else {
+        if (_seasonQueueCancelRequested) {
+          cancelled = episodes.length - epIndex;
+          break;
+        }
         result = await startDownload(
           movie,
           season: seasonNumber,
@@ -2543,6 +2961,10 @@ class DownloadService {
           failed.add(label);
       }
       if (blocked || stopQueue) break;
+      if (_seasonQueueCancelRequested) {
+        cancelled = episodes.length - epIndex - 1;
+        break;
+      }
     }
 
     return SeasonDownloadResult(
@@ -2554,7 +2976,13 @@ class DownloadService {
       failed: failed,
       blockedWifiOnly: blocked,
       serverName: server?.name,
+      cancelled: cancelled,
     );
+    } finally {
+      if (_activeSeasonQueueId == queueId) {
+        _activeSeasonQueueId = null;
+      }
+    }
   }
 
   /// Returns the flush/close error, if any (Finding 39: storage-full
@@ -2573,6 +3001,9 @@ class DownloadService {
     if (identical(_activeTasks[itemKey], task)) {
       _activeTasks.remove(itemKey);
     }
+    // Finding 73: stream done/error and pause/cancel/remove all
+    // pass through here; release the byte slot exactly once.
+    _releaseByteSlot(task);
     return error;
   }
 
@@ -2605,6 +3036,7 @@ class DownloadService {
     final item = items.where((i) => i.key == key).firstOrNull;
     if (task != null) {
       task.pauseRequested = true;
+      _cancelByteWaiter(key);
       await task.subscription?.cancel();
       await _closeTaskHandles(key, task);
     }
@@ -2676,6 +3108,7 @@ class DownloadService {
     final task = _activeTasks[key];
     if (task != null) {
       task.cancelRequested = true;
+      _cancelByteWaiter(key);
       await task.subscription?.cancel();
       await _closeTaskHandles(key, task);
     }
@@ -2688,6 +3121,7 @@ class DownloadService {
     final task = _activeTasks[key];
     if (task != null) {
       task.cancelRequested = true;
+      _cancelByteWaiter(key);
       await task.subscription?.cancel();
       await _closeTaskHandles(key, task);
     }

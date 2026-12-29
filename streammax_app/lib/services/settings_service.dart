@@ -44,23 +44,78 @@ class SettingsService {
 
   bool _initialized = false;
 
+  // Finding 72: soft, type-checked reads. SharedPreferences typed
+  // getters throw when a stored value has the wrong type (corrupt /
+  // older-build data); one bad key must never abort the whole load
+  // and silently turn the parental PIN off.
+  static String? _softString(SharedPreferences prefs, String key) {
+    try {
+      final v = prefs.get(key);
+      return v is String ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool? _softBool(SharedPreferences prefs, String key) {
+    try {
+      final v = prefs.get(key);
+      return v is bool ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static int? _softInt(SharedPreferences prefs, String key) {
+    try {
+      final v = prefs.get(key);
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> init() async {
     if (_initialized) return;
+    SharedPreferences prefs;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final savedQuality = prefs.getString(_kVideoQualityKey);
+      prefs = await SharedPreferences.getInstance();
+    } catch (e) {
+      debugPrint('[SettingsService] Init error: $e');
+      return; // not initialized: a later init() retries
+    }
+    // Parental PIN first and independently: no other setting, bad
+    // or otherwise, may block or reset it.
+    try {
+      parentalEnabledNotifier.value = await _loadParentalEnabled(prefs);
+    } catch (e) {
+      debugPrint('[SettingsService] Parental load error, re-reading: $e');
+      try {
+        parentalEnabledNotifier.value = await _loadParentalEnabled(prefs);
+      } catch (_) {
+        // Keep the current notifier value; never silently OFF.
+      }
+    }
+    try {
+      final savedQuality = _softString(prefs, _kVideoQualityKey);
       if (savedQuality != null && qualityOptions.contains(savedQuality)) {
         defaultQualityNotifier.value = savedQuality;
       }
-      wifiOnlyNotifier.value = prefs.getBool(_kWifiOnlyKey) ?? false;
-      parentalEnabledNotifier.value = await _loadParentalEnabled(prefs);
-      profileNameNotifier.value = prefs.getString(_kProfileNameKey) ?? '';
+    } catch (_) {}
+    try {
+      wifiOnlyNotifier.value = _softBool(prefs, _kWifiOnlyKey) ?? false;
+    } catch (_) {}
+    try {
+      profileNameNotifier.value =
+          _softString(prefs, _kProfileNameKey) ?? '';
+    } catch (_) {}
+    try {
       profileColorNotifier.value =
-          prefs.getInt(_kProfileColorKey) ?? 0xFFE50914;
-      _initialized = true;
-    } catch (e) {
-      debugPrint('[SettingsService] Init error: $e');
-    }
+          _softInt(prefs, _kProfileColorKey) ?? 0xFFE50914;
+    } catch (_) {}
+    _initialized = true;
   }
 
   Future<void> setDefaultQuality(String quality) async {
@@ -86,15 +141,24 @@ class SettingsService {
   Future<bool> _loadParentalEnabled(SharedPreferences prefs) async {
     final record = _readPinRecord(prefs);
     if (record != null) return record['enabled'] == true;
+    // Finding 72: a PIN record key exists but does not parse (wrong
+    // type / corrupt JSON). Fail closed: protection stays ON rather
+    // than silently turning OFF.
+    try {
+      if (prefs.get(_kPinRecordKey) != null) return true;
+    } catch (_) {
+      return true;
+    }
     // Legacy state (pre-finding-58 builds): three separate keys.
-    final legacyHash = prefs.getString(_kPinHashKey);
-    final legacySalt = prefs.getString(_kPinSaltKey);
-    final legacyEnabled = prefs.getBool(_kParentalEnabledKey) ?? false;
+    final legacyHash = _softString(prefs, _kPinHashKey);
+    final legacySalt = _softString(prefs, _kPinSaltKey);
+    final legacyEnabled = _softBool(prefs, _kParentalEnabledKey) ?? false;
     if (legacyHash == null ||
         legacyHash.isEmpty ||
         legacySalt == null ||
         legacySalt.isEmpty) {
-      return false;
+      // Enabled flag set but hash/salt missing/corrupt: fail closed.
+      return legacyEnabled;
     }
     if (!legacyEnabled) return false;
     // Migrate to the atomic record; only drop the legacy keys once
@@ -110,7 +174,7 @@ class SettingsService {
 
   Map<String, dynamic>? _readPinRecord(SharedPreferences prefs) {
     try {
-      final raw = prefs.getString(_kPinRecordKey);
+      final raw = _softString(prefs, _kPinRecordKey);
       if (raw == null || raw.isEmpty) return null;
       final decoded = json.decode(raw);
       if (decoded is! Map<String, dynamic>) return null;
@@ -139,7 +203,7 @@ class SettingsService {
     });
     final ok = await prefs.setString(_kPinRecordKey, encoded);
     if (!ok) return false;
-    return prefs.getString(_kPinRecordKey) == encoded;
+    return _softString(prefs, _kPinRecordKey) == encoded;
   }
 
   /// Sets a new salted SHA-256 hashed 4-6 digit parental PIN (never stored in plain text).
@@ -173,9 +237,10 @@ class SettingsService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final record = _readPinRecord(prefs);
-      final salt = record?['salt'] as String? ?? prefs.getString(_kPinSaltKey);
+      final salt =
+          record?['salt'] as String? ?? _softString(prefs, _kPinSaltKey);
       final storedHash =
-          record?['hash'] as String? ?? prefs.getString(_kPinHashKey);
+          record?['hash'] as String? ?? _softString(prefs, _kPinHashKey);
       if (salt == null || storedHash == null || storedHash.isEmpty) {
         return false;
       }
@@ -209,10 +274,10 @@ class SettingsService {
       ];
       final cleared =
           results.every((r) => r) &&
-          prefs.getString(_kPinRecordKey) == null &&
-          prefs.getString(_kPinHashKey) == null &&
-          prefs.getString(_kPinSaltKey) == null &&
-          (prefs.getBool(_kParentalEnabledKey) ?? false) == false;
+          _softString(prefs, _kPinRecordKey) == null &&
+          _softString(prefs, _kPinHashKey) == null &&
+          _softString(prefs, _kPinSaltKey) == null &&
+          (_softBool(prefs, _kParentalEnabledKey) ?? false) == false;
       if (!cleared) return false;
       parentalEnabledNotifier.value = false;
       return true;

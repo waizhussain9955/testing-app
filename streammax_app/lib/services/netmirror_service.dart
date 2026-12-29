@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'netmirror_match_logic.dart';
 
 class NetMirrorService {
   static String? _resolvedApiUrl;
@@ -179,6 +180,7 @@ class NetMirrorService {
     int season = 1,
     int episode = 1,
     int? tmdbId,
+    String? year,
   }) async {
     // Known-title alias: search NetMirror under the catalogue title.
     final searchTitle = (tmdbId != null && _knownTitles.containsKey(tmdbId))
@@ -219,53 +221,62 @@ class NetMirrorService {
         }),
       );
 
-      List results = [];
-      String activeOtt = 'nf';
+      // Finding 71: merge ALL OTT batches and pick the best scored
+      // match. The old code took the first non-empty batch and, with
+      // no match, played its first result (a different movie); a
+      // blank title also won the contains check. Now: empty titles
+      // are skipped, no reasonable match means null (server hidden),
+      // and the first result is never auto-played.
+      final merged = <({String ott, Map<String, dynamic> item})>[];
+      final seenKeys = <String>{};
       for (final batch in searchBatches) {
-        if (batch.$2.isNotEmpty) {
-          activeOtt = batch.$1;
-          results = batch.$2;
-          break;
+        for (final raw in batch.$2) {
+          if (raw is! Map) continue;
+          final item = Map<String, dynamic>.from(raw);
+          final candidateTitle =
+              (item['t'] ?? item['title'] ?? item['name'] ?? '')
+                  .toString()
+                  .trim();
+          if (candidateTitle.isEmpty) continue;
+          final dedupeKey = '${batch.$1}:${item['id']}';
+          if (!seenKeys.add(dedupeKey)) continue;
+          merged.add((ott: batch.$1, item: item));
         }
       }
+      if (merged.isEmpty) return null;
 
-      if (results.isEmpty) return null;
-
-      final ottHeaders = {..._headers, 'Ott': activeOtt};
-
-      // Find best title match (exact -> clean -> contains -> first)
-      Map<String, dynamic>? match;
-      final fullLower = searchTitle.toLowerCase().trim();
-      final cleanLower = cleanTitle.toLowerCase().trim();
-
-      for (final r in results) {
-        final t = (r['t'] ?? '').toString().toLowerCase().trim();
-        if (t == fullLower) {
-          match = r as Map<String, dynamic>;
-          break;
-        }
+      int? yearOf(Object? raw) {
+        if (raw == null) return null;
+        final m = RegExp(r'(19|20)\d{2}').firstMatch(raw.toString());
+        return m == null ? null : int.tryParse(m.group(0)!);
       }
-      if (match == null) {
-        for (final r in results) {
-          final t = (r['t'] ?? '').toString().toLowerCase().trim();
-          if (t == cleanLower) {
-            match = r as Map<String, dynamic>;
-            break;
-          }
-        }
+
+      final bestIndex = bestNetMirrorMatchIndex(
+        fullTitle: searchTitle,
+        cleanTitle: cleanTitle,
+        candidates: merged
+            .map((e) =>
+                (e.item['t'] ?? e.item['title'] ?? e.item['name'] ?? '')
+                    .toString())
+            .toList(),
+        candidateYears: merged
+            .map((e) => yearOf(
+                e.item['y'] ?? e.item['year'] ?? e.item['releaseYear']))
+            .toList(),
+        queryYear: yearOf(year),
+        isTv: isTv,
+        season: season,
+      );
+      if (bestIndex < 0) {
+        debugPrint(
+            '[NetMirror] No reasonable title match for "$searchTitle" '
+            'in ${merged.length} results; hiding server');
+        return null;
       }
-      if (match == null) {
-        for (final r in results) {
-          final t = (r['t'] ?? '').toString().toLowerCase().trim();
-          if (t.contains(cleanLower) || cleanLower.contains(t)) {
-            match = r as Map<String, dynamic>;
-            break;
-          }
-        }
-      }
-      match ??= results.first as Map<String, dynamic>;
+      final match = merged[bestIndex].item;
+      final ottHeaders = {..._headers, 'Ott': merged[bestIndex].ott};
       final targetShowId = match['id']?.toString();
-      if (targetShowId == null) return null;
+      if (targetShowId == null || targetShowId.isEmpty) return null;
 
       // 2. Fetch Post Details (seasons & episodes)
       final postRes = await http.get(

@@ -595,6 +595,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   /// same list position is regenerated for every episode, since server
   /// URLs embed the episode number.
   Future<void> _downloadSeason() async {
+    // Finding 74: one season queue at a time (service guard too).
+    if (DownloadService().isSeasonQueueRunning) {
+      _showEpisodeDownloadSnack(
+          'Season download already queueing. Cancel it from My Downloads first.',
+          false);
+      return;
+    }
     final season = _selectedSeasonNumber;
     var eps = List<Episode>.from(_episodes);
     // Never queue another season's list under this season's name.
@@ -661,6 +668,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
               ),
       onSelectServer: (server, index) async {
         if (!mounted) return;
+        if (DownloadService().isSeasonQueueRunning) {
+          _showEpisodeDownloadSnack(
+              'Season download already queueing. Cancel it from My Downloads first.',
+              false);
+          return;
+        }
         final messenger = ScaffoldMessenger.of(context);
         messenger.showSnackBar(
           SnackBar(

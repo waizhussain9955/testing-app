@@ -101,6 +101,7 @@ class StreamResolverService {
           season: season,
           episode: episode,
           tmdbId: movie.id,
+          year: movie.year,
         ).timeout(const Duration(seconds: 4), onTimeout: () => null).catchError((_) => null),
         // HDHub4u Watch Online, availability-gated: only a resolved
         // watch player URL adds the server. Sitemap cache is warmed

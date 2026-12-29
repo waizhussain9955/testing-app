@@ -424,8 +424,49 @@ class RealDownloadsTab extends StatelessWidget {
             );
           }
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(12),
+          return Column(
+              children: [
+                // Finding 74: stop a running season queue / cancel
+                // everything in progress, right from My Downloads.
+                if (DownloadService().hasSeasonQueueToCancel ||
+                    downloads.any((d) => d.isActive))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                    child: Row(
+                      children: [
+                        if (DownloadService().hasSeasonQueueToCancel)
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  DownloadService().cancelSeasonQueue(),
+                              icon: const Icon(Icons.queue_outlined,
+                                  size: 18, color: Color(0xFFE50914)),
+                              label: const Text('Cancel season queue',
+                                  style: TextStyle(
+                                      color: Colors.white, fontSize: 12)),
+                            ),
+                          ),
+                        if (DownloadService().hasSeasonQueueToCancel &&
+                            downloads.any((d) => d.isActive))
+                          const SizedBox(width: 8),
+                        if (downloads.any((d) => d.isActive))
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  DownloadService().cancelAllDownloads(),
+                              icon: const Icon(Icons.cancel_outlined,
+                                  size: 18, color: Color(0xFFE50914)),
+                              label: const Text('Cancel all',
+                                  style: TextStyle(
+                                      color: Colors.white, fontSize: 12)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                Expanded(
+                  child: ListView.builder(
+              padding: const EdgeInsets.all(12),
             itemCount: downloads.length,
             itemBuilder: (context, idx) {
               final item = downloads[idx];
@@ -484,7 +525,9 @@ class RealDownloadsTab extends StatelessWidget {
                                     ? (item.errorMessage ?? 'Download failed')
                                     : item.isPaused
                                         ? 'Paused • ${(item.progress * 100).toInt()}% (${item.size})'
-                                        : 'Downloading • ${(item.progress * 100).toInt()}% (${item.speed})',
+                                        : item.isQueued
+                                            ? 'Queued • will start automatically'
+                                            : 'Downloading • ${(item.progress * 100).toInt()}% (${item.speed})',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -499,7 +542,11 @@ class RealDownloadsTab extends StatelessWidget {
                           const SizedBox(height: 8),
                           if (item.isActive || item.isPaused)
                             LinearProgressIndicator(
-                              value: item.progress > 0 ? item.progress : null,
+                              value: item.isQueued
+                                  ? 0
+                                  : item.progress > 0
+                                      ? item.progress
+                                      : null,
                               backgroundColor: Colors.white12,
                               color: item.isPaused
                                   ? Colors.amber
@@ -599,7 +646,10 @@ class RealDownloadsTab extends StatelessWidget {
                 ),
               );
             },
-          );
+                  ),
+                ),
+              ],
+            );
         },
       ),
     );
