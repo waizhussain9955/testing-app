@@ -8,6 +8,7 @@ import '../services/moviebox_service.dart';
 import '../services/player/stream_resolver_service.dart';
 import '../widgets/home/top_latest_slider.dart';
 import '../widgets/streammax_logo.dart';
+import '../utils/nav_guard.dart';
 import 'movie_detail_screen.dart';
 import 'player_screen.dart';
 import 'provider_search_screen.dart';
@@ -268,7 +269,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (!mounted) return;
 
-    Navigator.push(
+    NavGuard.push(
       context,
       MaterialPageRoute(
         builder: (_) => PlayerScreen(
@@ -450,7 +451,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   isLoading: _isLoading,
                   onRetry: _loadFeed,
                   onPlayNow: _playFeaturedMovie,
-                  onDetails: (movie) => Navigator.push(
+                  onDetails: (movie) => NavGuard.push(
                     context,
                     MaterialPageRoute(builder: (_) => MovieDetailScreen(movie: movie)),
                   ),
@@ -469,7 +470,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
                   child: InkWell(
-                    onTap: () => Navigator.push(
+                    onTap: () => NavGuard.push(
                       context,
                       MaterialPageRoute(
                         builder: (_) => const ProviderSearchScreen(),
@@ -661,7 +662,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildContinueCard(WatchEntry entry) {
     final imageUrl = entry.backdropUrl ?? entry.posterUrl;
     return GestureDetector(
-      onTap: () => Navigator.push(
+      onTap: () => NavGuard.push(
         context,
         MaterialPageRoute(
           builder: (_) => MovieDetailScreen(
@@ -902,7 +903,7 @@ class _HomeScreenState extends State<HomeScreen> {
         movie.isSouthIndian ||
         movie.id == 1399; // Game of Thrones (Hindi full eps via Providers)
     return GestureDetector(
-      onTap: () => Navigator.push(
+      onTap: () => NavGuard.push(
         context,
         MaterialPageRoute(
           builder: (_) => MovieDetailScreen(
@@ -1122,7 +1123,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     movie.isSouthIndian ||
                     movie.id == 1399; // Game of Thrones (Hindi via Providers)
                 return GestureDetector(
-                  onTap: () => Navigator.push(
+                  onTap: () => NavGuard.push(
                     context,
                     MaterialPageRoute(
                       builder: (_) => MovieDetailScreen(

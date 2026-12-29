@@ -275,9 +275,20 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(slides.length, (idx) {
               final active = idx == _currentIndex;
-              return GestureDetector(
+              // Finding 225: 48dp hit area + TalkBack label,
+              // visual dot stays small.
+              return Semantics(
+                button: true,
+                selected: active,
+                label: 'Slide ${idx + 1} of ${slides.length}',
+                child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () => _goToPage(idx),
-                child: AnimatedContainer(
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  alignment: Alignment.center,
+                  child: AnimatedContainer(
                   duration: const Duration(milliseconds: 240),
                   margin: const EdgeInsets.symmetric(horizontal: 4),
                   width: active ? 22 : 7,
@@ -286,6 +297,8 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
                     color: active ? const Color(0xFFE50914) : const Color(0xFF2B3244),
                     borderRadius: BorderRadius.circular(4),
                   ),
+                  ),
+                ),
                 ),
               );
             }),

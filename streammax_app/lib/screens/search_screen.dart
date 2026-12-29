@@ -6,6 +6,7 @@ import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/firebase_service.dart';
 import '../services/search_query_logic.dart';
+import '../utils/nav_guard.dart';
 import 'movie_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -148,6 +149,10 @@ class _SearchScreenState extends State<SearchScreen> {
   ];
 
   void _onQueryChanged(String query) {
+    // Finding 223: pending state immediately, no No-results flash.
+    if (query.trim().isNotEmpty && mounted) {
+      setState(() => _isSearching = true);
+    }
     if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 350), () {
       _executeSearch(query);
@@ -560,7 +565,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           return GestureDetector(
                             onTap: () {
                               _saveToHistory(_controller.text);
-                              Navigator.push(
+                              NavGuard.push(
                                 context,
                                 MaterialPageRoute(
                                   builder: (_) => MovieDetailScreen(

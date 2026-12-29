@@ -53,6 +53,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
   int _searchSeq = 0;
   int _listingOpenSeq = 0; // Finding 187
   bool _searchFailed = false; // Finding 190
+  String _lastSearchedQuery = ''; // Finding 222
 
   /// Hidden WebView that lets the MLSBD provider fetch past Cloudflare.
   /// Mounted as a 1x1 box at the bottom of this screen (see build).
@@ -111,6 +112,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
       return;
     }
     final seq = ++_searchSeq;
+    _lastSearchedQuery = q;
     final providerId = _selectedProvider;
     setState(() {
       _isSearching = true;
@@ -626,6 +628,16 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
                     ),
                     child: TextField(
                       controller: _controller,
+                      onChanged: (val) {
+                        // Finding 222: edited query = stale results.
+                        if (val.trim() != _lastSearchedQuery &&
+                            _results.isNotEmpty) {
+                          setState(() {
+                            _results = [];
+                            _hasSearched = false;
+                          });
+                        }
+                      },
                       style:
                           const TextStyle(color: Colors.white, fontSize: 13.5),
                       decoration: const InputDecoration(
@@ -788,7 +800,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
             _searchFailed
                 ? 'Search failed — provider ya connection ka masla hai. Dobara try karo.'
                 : _hasSearched
-                    ? 'No results found for "${_controller.text}"'
+                    ? 'No results found for "$_lastSearchedQuery"'
                     : 'Search MLSBD & HDHub4u for dual-audio titles',
             textAlign: TextAlign.center,
             style: const TextStyle(
