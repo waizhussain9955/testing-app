@@ -455,24 +455,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     return servers.take(5).toList();
   }
 
-  List<StreamServer> _renumberDetailServers(
-    List<StreamServer> servers, {
-    required bool hindi,
-  }) {
-    return [
-      for (var i = 0; i < servers.length; i++)
-        StreamServer(
-          id: i + 1,
-          name: 'Server ${i + 1} (${hindi ? 'HD Hindi Server' : 'HD Server'})',
-          quality: servers[i].quality,
-          url: servers[i].url,
-          backupUrl: servers[i].backupUrl,
-          status: servers[i].status,
-          configId: servers[i].configId,
-        ),
-    ];
-  }
-
   List<StreamServer> _preferredServerFirst(
     List<StreamServer> servers,
     String? preferredConfigId, {
@@ -487,7 +469,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         ordered.insert(0, selected);
       }
     }
-    return _renumberDetailServers(ordered, hindi: hindi);
+    // Keep each server's original ranking number: tapping
+    // Server 3 must open a player that still calls it Server 3,
+    // not renumber it to Server 1 (Abdul phone test 2026-12-29).
+    return ordered;
   }
 
   void _launchDetailServer(StreamServer server, {required bool hindi}) {

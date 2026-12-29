@@ -206,7 +206,10 @@ class StreamResolverService {
   /// (MovieBox, NetMirror, HDHub4u, Play4u) are already
   /// availability-gated and are not probed here.
   ///
-  /// The list is renumbered after filtering. If every server is
+  /// Server numbers are NOT renumbered after filtering: Server 3
+  /// must stay the config's third-ranked server even when a server
+  /// above it is hidden for this title, so the number the user
+  /// taps is the number that plays (2026-12-29). If every server is
   /// rejected/banned the result is EMPTY (finding 113): the
   /// player shows its unavailable view. The old behaviour put
   /// servers.first back — the very wrong-title/banned server
@@ -315,12 +318,31 @@ class StreamResolverService {
           return entry.orderEnglish >= 170 ? 1 : 0;
         }
 
+        // Ranking tier lock (Abdul phone test 2026-12-29): a
+        // probe-confirmed BACKUP must never overtake the visible
+        // top-5 ranking. Nxsha/APIPlayer pages name the title, so
+        // confirmed-first promoted them to Server 3/5 ahead of
+        // inconclusive Vidrift/OllyEmbed/VidSrc.pk and renumbering
+        // hid the swap. Confirmed-first now applies only inside
+        // a tier: visible 5, then named backups, then pool.
+        int tier(StreamServer s) {
+          final entry =
+              s.configId == null ? null : config.byId(s.configId!);
+          if (entry == null) return 2;
+          final order = isHindiAudio ? entry.orderHindi : entry.orderEnglish;
+          if (order <= 50) return 0;
+          if (order <= (isHindiAudio ? 90 : 100)) return 1;
+          return 2;
+        }
+
         final indexed = [
           for (var i = 0; i < kept.length; i++) (i, kept[i]),
         ];
         indexed.sort((a, b) {
           final byBand = band(a.$2).compareTo(band(b.$2));
           if (byBand != 0) return byBand;
+          final byTier = tier(a.$2).compareTo(tier(b.$2));
+          if (byTier != 0) return byTier;
           final byConfirmed = (isConfirmed(a.$2) ? 0 : 1)
               .compareTo(isConfirmed(b.$2) ? 0 : 1);
           if (byConfirmed != 0) return byConfirmed;
@@ -330,24 +352,7 @@ class StreamResolverService {
       }
     }
 
-    return _renumber(kept);
-  }
-
-  static List<StreamServer> _renumber(List<StreamServer> servers) {
-    final labelRe = RegExp(r'^Server \d+ \((.*)\)$');
-    return [
-      for (var i = 0; i < servers.length; i++)
-        StreamServer(
-          id: i + 1,
-          name:
-              'Server ${i + 1} (${labelRe.firstMatch(servers[i].name)?.group(1) ?? servers[i].name})',
-          quality: servers[i].quality,
-          url: servers[i].url,
-          backupUrl: servers[i].backupUrl,
-          status: servers[i].status,
-          configId: servers[i].configId,
-        ),
-    ];
+    return kept;
   }
 
   /// Three-state embed probe. [_ProbeVerdict.reject] only on a

@@ -801,13 +801,16 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// First open goes through widget.servers, not the resolver, so
   /// apply the same server-list honesty filter here before loading:
   /// remembered per-title failures and definite not-found embeds are
-  /// hidden and the list is renumbered. Bounded and fail-open.
+  /// hidden; numbers stay as ranked. Bounded and fail-open.
   Future<void> _filterInitialServersThenSetup() async {
     // Special initial selections (GOT Hindi, Money Heist Hindi)
     // must survive the re-ranking filter; a plain open should
     // start on the best confirmed server after filtering.
-    final preserveSelection =
-        widget.movie.id == 1399 || widget.movie.id == 71446;
+    // Always preserve the server the user actually chose (details
+    // Server button / Play default): the honesty filter re-sorts,
+    // and keeping index 0 silently played a different server than
+    // the number tapped (2026-12-29).
+    const preserveSelection = true;
     final selectedKey = _selectedServerIndex >= 0 &&
             _selectedServerIndex < _currentServers.length
         ? (_currentServers[_selectedServerIndex].configId ??
@@ -1827,6 +1830,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                 '[Player] Blocked local-file navigation: ${request.url}');
             return NavigationDecision.prevent;
           }
+          // Navigation lock (round 4): a provider logo/home link
+          // must never replace the embed with its homepage
+          // (APIPlayer screenshot 2026-12-29), main frame or iframe.
+          if (AdBlockerService.isHomepageEscapeUrl(
+              request.url, _activeStreamCleanUrl)) {
+            debugPrint(
+                '[AdBlocker] Blocked provider homepage escape: ${request.url}');
+            return NavigationDecision.prevent;
+          }
           if (!request.isMainFrame) {
             if (!AdBlockerService.isSafeSubframeUrl(request.url)) {
               debugPrint('[AdBlocker] Blocked ad/unsafe subframe: ${request.url}');
@@ -2001,7 +2013,14 @@ class _PlayerScreenState extends State<PlayerScreen>
               low.indexOf('checking the security of connection') !== -1 ||
               low.indexOf("i'm not a robot") !== -1 ||
               (low.indexOf('confirm that you') !== -1 &&
-                  low.indexOf('over 18') !== -1);
+                  low.indexOf('over 18') !== -1) ||
+              // 18+ age-gate ad card that survived cleanup
+              // (Nxsha screenshot 2026-12-29): persist ~6s with no
+              // playing video, then fall back instead of blank.
+              low.indexOf('are you over 18') !== -1 ||
+              low.indexOf('age-restricted content') !== -1 ||
+              low.indexOf('confirm your age to continue') !== -1 ||
+              low.indexOf('click allow if you are not a robot') !== -1;
           if (deadEnd) {
             window.__smDeadEndSeen = (window.__smDeadEndSeen || 0) + 1;
           } else {

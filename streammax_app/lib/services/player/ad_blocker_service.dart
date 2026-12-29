@@ -257,6 +257,14 @@ class AdBlockerService {
     't.co',
     'pyppo.com',
     'inkvm.com',
+    // WhatsApp/Telegram channel escapes (Nxsha/ZxcStream
+    // screenshots 2026-12-29): https channel links, not only
+    // whatsapp:// schemes, must never load in the player.
+    'whatsapp.com',
+    'whatsapp.net',
+    't.me',
+    'telegram.me',
+    'telegram.org',
   };
 
   static const List<String> _blockedSchemes = [
@@ -363,6 +371,11 @@ class AdBlockerService {
   /// screen and the real player, never via a direct request.
   static const Set<String> _iframeWrapperHosts = {
     'vidly.pro',
+    // APIPlayer direct load can land on its marketing homepage
+    // instead of the embed player (Abdul screenshot 2026-12-29);
+    // the exact test-screen template inside an iframe wrapper
+    // is the route that played on his phone.
+    'apiplayer.ru',
   };
 
   /// Base URL for the wrapper page, so the embedded player sees a
@@ -434,6 +447,45 @@ class AdBlockerService {
     }
 
     return false;
+  }
+
+  /// True when [rawUrl] leaves the active embed for the same
+  /// provider's homepage/marketing pages (logo click, home link,
+  /// redirect to root). Provider-internal embed/player paths are
+  /// allowed; root and known marketing paths are not, once the
+  /// active server URL is an embed/movie/tv/player path.
+  static bool isHomepageEscapeUrl(String rawUrl, String? activeUrl) {
+    if (activeUrl == null || activeUrl.isEmpty) return false;
+    final target = Uri.tryParse(rawUrl.trim());
+    final active = Uri.tryParse(activeUrl.trim());
+    if (target == null || active == null) return false;
+    if (target.host.toLowerCase() != active.host.toLowerCase()) {
+      return false;
+    }
+    final activePath = active.path.toLowerCase();
+    final isEmbedActive = activePath.contains('/embed') ||
+        activePath.contains('/movie') ||
+        activePath.contains('/tv/') ||
+        activePath.contains('/player') ||
+        activePath.contains('/watch');
+    if (!isEmbedActive) return false;
+    final path = target.path.toLowerCase();
+    if (path == activePath) return false;
+    const marketing = {
+      '/',
+      '',
+      '/home',
+      '/index.html',
+      '/pricing',
+      '/docs',
+      '/api',
+      '/generate',
+      '/login',
+      '/register',
+    };
+    return marketing.contains(path) ||
+        path.startsWith('/docs/') ||
+        path.startsWith('/pricing');
   }
 
   /// Checks whether a URL looks like a direct downloadable media asset.
@@ -874,7 +926,7 @@ class AdBlockerService {
               'advertisement', 'sponsored', 'get the app',
               'install the app', 'download now', 'watch in hd'
             ];
-            var nodes = document.querySelectorAll('div, section, aside');
+            var nodes = document.querySelectorAll('div, section, aside, dialog, [role="dialog"], [role="alertdialog"]');
             for (var i = 0; i < nodes.length; i++) {
               var el = nodes[i];
               if (!el.parentElement) continue;
@@ -1414,17 +1466,44 @@ class AdBlockerService {
 
         ${preferHindiAudio ? '''
         var trySelectHindiAudio = function() {
-          var v = document.querySelector('video');
-          if (v && v.audioTracks) {
-            for (var i = 0; i < v.audioTracks.length; i++) {
-              var track = v.audioTracks[i];
-              var lang = (track.language || '').toLowerCase();
-              var label = (track.label || '').toLowerCase();
-              if (lang.includes('hi') || label.includes('hindi')) {
-                track.enabled = true;
+          try {
+            var vids = document.querySelectorAll('video');
+            for (var vi = 0; vi < vids.length; vi++) {
+              var v = vids[vi];
+              if (v.audioTracks) {
+                for (var i = 0; i < v.audioTracks.length; i++) {
+                  var track = v.audioTracks[i];
+                  var lang = (track.language || '').toLowerCase();
+                  var label = (track.label || '').toLowerCase();
+                  if (lang === 'hi' || lang.indexOf('hi-') === 0 ||
+                      label.indexOf('hindi') !== -1) {
+                    track.enabled = true;
+                  }
+                }
               }
             }
-          }
+            // Player audio menu already open in the main frame:
+            // pick the Hindi audio option once. Exact short labels
+            // only, and never a subtitle/caption entry, so Hindi
+            // subtitles cannot be mistaken for Hindi audio
+            // (Server 4 screenshot 2026-12-29).
+            if (!window.__smHindiAudioPicked) {
+              var opts = document.querySelectorAll(
+                  'button, li, [role="menuitem"], [role="option"]');
+              for (var oi = 0; oi < opts.length; oi++) {
+                var otxt = (opts[oi].textContent || '')
+                    .trim().toLowerCase();
+                if ((otxt === 'hindi' || otxt === 'hindi dubbed' ||
+                     otxt === 'hindi audio') &&
+                    otxt.indexOf('subtitle') === -1 &&
+                    otxt.indexOf('caption') === -1) {
+                  window.__smHindiAudioPicked = true;
+                  opts[oi].click();
+                  break;
+                }
+              }
+            }
+          } catch(e) {}
         };
         setInterval(trySelectHindiAudio, 2000);
         ''' : ''}
