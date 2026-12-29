@@ -526,11 +526,18 @@ class ProfileTab extends StatelessWidget {
                         CircleAvatar(
                           radius: 40,
                           backgroundColor: Color(color),
-                          child: name.trim().isEmpty
+                          // Finding 129: emoji/flag/symbol-first
+                          // names get the person icon, never a
+                          // broken surrogate glyph.
+                          child: name.trim().isEmpty ||
+                                  !RegExp(r'^[\p{L}\p{N}]', unicode: true)
+                                      .hasMatch(name.trim())
                               ? const Icon(Icons.person,
                                   size: 48, color: Colors.white)
                               : Text(
-                                  name.trim()[0].toUpperCase(),
+                                  String.fromCharCode(
+                                          name.trim().runes.first)
+                                      .toUpperCase(),
                                   // Finding 81: fixed-radius circle;
                                   // a 2x system font would spill out.
                                   textScaler: const TextScaler.linear(1.0),

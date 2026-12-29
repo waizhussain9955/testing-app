@@ -39,6 +39,23 @@ import java.io.File
 import kotlin.math.roundToInt
 
 class MainActivity : FlutterFragmentActivity() {
+    private var pushChannel: MethodChannel? = null
+
+    // Finding 127: foreground-notification tap carries routing data.
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val data = HashMap<String, String>()
+        intent.extras?.keySet()?.forEach { key ->
+            if (key.startsWith("push_")) {
+                data[key.removePrefix("push_")] =
+                    intent.extras?.getString(key) ?: ""
+            }
+        }
+        if (data.isNotEmpty()) {
+            pushChannel?.invokeMethod("notificationTap", data)
+        }
+    }
     private val UPDATER_CHANNEL = "com.waiz.streammax/updater"
     private val AUDIO_CHANNEL = "com.waiz.streammax/audio"
     private val NETWORK_CHANNEL = "com.waiz.streammax/network"
@@ -320,7 +337,8 @@ class MainActivity : FlutterFragmentActivity() {
         // 7. Foreground push display. FCM does not show a tray
         // notification while the app is open, so Dart asks us to post
         // one natively with the StreamMax icon.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.waiz.streammax/push").setMethodCallHandler { call, result ->
+        pushChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.waiz.streammax/push")
+        pushChannel?.setMethodCallHandler { call, result ->
             if (call.method == "show") {
                 try {
                     val title = call.argument<String>("title") ?: "StreamMax"
@@ -341,6 +359,8 @@ class MainActivity : FlutterFragmentActivity() {
                     val openIntent = Intent(this, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        val data = call.argument<Map<String, String>>("data")
+                        data?.forEach { (k, v) -> putExtra("push_$k", v) }
                     }
                     val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

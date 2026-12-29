@@ -170,6 +170,16 @@ class FirebaseService {
     // permission/topic/token failure must never stop the rest.
     _messaging = FirebaseMessaging.instance;
     try {
+      const MethodChannel('com.waiz.streammax/push')
+          .setMethodCallHandler((call) async {
+        if (call.method == 'notificationTap' && call.arguments is Map) {
+          onNotificationTap?.call(
+              Map<String, dynamic>.from(call.arguments as Map));
+        }
+        return null;
+      });
+    } catch (_) {}
+    try {
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         debugPrint('[FCM] Foreground notification received: ${message.notification?.title}');
         final title = message.notification?.title ??
@@ -178,9 +188,14 @@ class FirebaseService {
         final body = message.notification?.body ??
             message.data['body'] as String? ??
             '';
-        const MethodChannel('com.waiz.streammax/push')
-            .invokeMethod('show', {'title': title, 'body': body})
-            .catchError((_) => null);
+        // Finding 127: routing data rides along so a foreground
+        // notification tap opens the title like background taps.
+        const MethodChannel('com.waiz.streammax/push').invokeMethod('show', {
+          'title': title,
+          'body': body,
+          'data': message.data.map(
+              (k, v) => MapEntry(k, v?.toString() ?? '')),
+        }).catchError((_) => null);
       });
     } catch (e) { debugPrint('[FCM] onMessage setup: $e'); }
     try {

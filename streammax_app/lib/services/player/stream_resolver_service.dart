@@ -370,19 +370,26 @@ class StreamResolverService {
   /// in their JS bundle even when the player page itself is fine.
   static Future<_ProbeVerdict> _embedProbe(
       String rawUrl, Movie movie) async {
+    final client = http.Client();
     try {
-      final res = await http.get(
-        Uri.parse(rawUrl.split('#').first),
-        headers: const {
-          'User-Agent':
-              'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
-        },
-      ).timeout(const Duration(milliseconds: 2500));
-      if (res.statusCode == 404 || res.statusCode == 410) {
+      // Finding 126: stream at most 128 KB, then close.
+      final req = http.Request('GET', Uri.parse(rawUrl.split('#').first))
+        ..headers['User-Agent'] =
+            'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36';
+      final streamed =
+          await client.send(req).timeout(const Duration(milliseconds: 2500));
+      if (streamed.statusCode == 404 || streamed.statusCode == 410) {
         return _ProbeVerdict.reject;
       }
-      if (res.statusCode != 200) return _ProbeVerdict.inconclusive;
-      final candidates = TitleIdentityLogic.extractCandidates(res.body);
+      if (streamed.statusCode != 200) return _ProbeVerdict.inconclusive;
+      final bytes = <int>[];
+      await for (final chunk in streamed.stream
+          .timeout(const Duration(milliseconds: 2500))) {
+        bytes.addAll(chunk);
+        if (bytes.length >= 131072) break;
+      }
+      final bodyText = String.fromCharCodes(bytes.take(131072));
+      final candidates = TitleIdentityLogic.extractCandidates(bodyText);
       final identity = TitleIdentityLogic.verdictForCandidates(
         movie.title,
         candidates,
@@ -391,7 +398,7 @@ class StreamResolverService {
       if (identity == TitleVerdict.mismatch) {
         return _ProbeVerdict.rejectTitle;
       }
-      var body = res.body.toLowerCase();
+      var body = bodyText.toLowerCase();
       body = body.replaceAll(
           RegExp(r'<script[\s\S]*?</script>'), ' ');
       body = body.replaceAll(RegExp(r'<style[\s\S]*?</style>'), ' ');
@@ -413,6 +420,8 @@ class StreamResolverService {
           : _ProbeVerdict.inconclusive;
     } catch (_) {
       return _ProbeVerdict.inconclusive;
+    } finally {
+      client.close();
     }
   }
 

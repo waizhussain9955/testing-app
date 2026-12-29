@@ -227,6 +227,10 @@ class WatchHistoryService {
   /// resurrect cleared history (or overwrite a newer position).
   Future<void> _mutationQueue = Future<void>.value();
 
+  /// Finding 128: keys removed optimistically; a progress save
+  /// queued before the removal must not resurrect the entry.
+  final Set<String> _removedKeys = {};
+
   Future<T> _serialized<T>(Future<T> Function() op) {
     final result = _mutationQueue.then((_) => op());
     _mutationQueue = result.then((_) {}, onError: (_) {});
@@ -300,6 +304,7 @@ class WatchHistoryService {
   Future<void> saveProgress(WatchEntry entry) {
     return _serialized(() async {
     try {
+      if (_removedKeys.contains(entry.key)) return;
       final all = await getAll();
       all.removeWhere((e) => e.key == entry.key);
       if (entry.isFinished && entry.mediaType == 'tv') {
@@ -332,22 +337,27 @@ class WatchHistoryService {
   }
 
   Future<void> remove(String key) {
+    // Finding 128: optimistic synchronous removal (Dismissible
+    // needs the item gone this frame) even when a progress save
+    // is queued ahead of persistence.
+    _removedKeys.add(key);
+    if (_cache != null && _cache!.any((e) => e.key == key)) {
+      _cache = _cache!.where((e) => e.key != key).toList();
+      revision.value++;
+    }
     return _serialized(() async {
     try {
-      if (_cache != null) {
-        if (!_cache!.any((e) => e.key == key)) return; // nothing changed
-        // Synchronous UI update first, storage write after.
-        _cache = _cache!.where((e) => e.key != key).toList();
-        revision.value++;
-        await _persist(_cache!, notify: false);
-        return;
-      }
       final all = await getAll();
-      if (!all.any((e) => e.key == key)) return;
-      all.removeWhere((e) => e.key == key);
-      await _persist(all);
+      final kept = all.where((e) => e.key != key).toList();
+      if (kept.length != all.length) {
+        await _persist(kept, notify: false);
+      } else if (_cache != null) {
+        await _persist(_cache!, notify: false);
+      }
     } catch (e) {
       debugPrint('[WatchHistory] remove failed: $e');
+    } finally {
+      _removedKeys.remove(key);
     }
     });
   }
