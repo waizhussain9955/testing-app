@@ -384,20 +384,9 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
             // season from the listing title ("Season 1" / "S08") and the
             // episode from the link label ("E01 - Drive"); season packs
             // (no episode in the label) use episode 0 for that season.
-            final seasonMatch =
-                RegExp(r'\bSeason\s*(\d{1,2})\b', caseSensitive: false)
-                        .firstMatch(listing.title) ??
-                    RegExp(r'\bS(\d{1,2})\b').firstMatch(listing.title);
-            final seasonNum = seasonMatch == null
-                ? null
-                : int.tryParse(seasonMatch.group(1)!);
-            final epMatch =
-                RegExp(r'\bE(\d{1,2})\b').firstMatch(link.label);
-            final epNum = seasonNum == null
-                ? null
-                : (epMatch == null
-                    ? 0
-                    : int.tryParse(epMatch.group(1)!) ?? 0);
+            final identity = _seasonEpisodeOf(listing, link);
+            final seasonNum = identity.season;
+            final epNum = identity.episode;
             // HubCDN "Instant" files are dead (Googleusercontent 404,
             // verified 2026-12-18); the same episode's Drive link
             // resolves to a live file, so download through that.
@@ -457,6 +446,11 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
                                   ...?widget.movie?.servers,
                                 ],
                                 initialHindiAudio: true,
+                                seasonNumber: seasonNum,
+                                episodeNumber:
+                                    (epNum == null || epNum == 0)
+                                        ? null
+                                        : epNum,
                               ),
                             ),
                           );
@@ -469,6 +463,24 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
         },
       ),
     );
+  }
+
+  /// Finding 179: shared season/episode identity for Watch,
+  /// download and Open Host.
+  ({int? season, int? episode}) _seasonEpisodeOf(
+      ProviderListing listing, ProviderLink link) {
+    final seasonMatch =
+        RegExp(r'\bSeason\s*(\d{1,2})\b', caseSensitive: false)
+                .firstMatch(listing.title) ??
+            RegExp(r'\bS(\d{1,2})\b').firstMatch(listing.title);
+    final season = seasonMatch == null
+        ? null
+        : int.tryParse(seasonMatch.group(1)!);
+    final epMatch = RegExp(r'\bE(\d{1,2})\b').firstMatch(link.label);
+    final episode = season == null
+        ? null
+        : (epMatch == null ? 0 : int.tryParse(epMatch.group(1)!) ?? 0);
+    return (season: season, episode: episode);
   }
 
   /// Opens a provider link in the existing WebView player. The provider
@@ -489,6 +501,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
       providerServer,
       ...?widget.movie?.servers,
     ];
+    final identity = _seasonEpisodeOf(listing, link);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -496,6 +509,16 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
           movie: movie,
           servers: servers,
           initialHindiAudio: true,
+          // Finding 179: Watch carries the same identity as
+          // download instead of defaulting to S1E1.
+          seasonNumber: identity.season,
+          episodeNumber:
+              (identity.episode == null || identity.episode == 0)
+                  ? null
+                  : identity.episode,
+          episodeTitle: identity.season == null
+              ? null
+              : 'S${identity.season} E${identity.episode ?? 1} Hindi',
         ),
       ),
     );

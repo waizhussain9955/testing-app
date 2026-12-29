@@ -75,6 +75,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   /// with Retry instead of silently leaving only S1E1 (finding 47).
   bool _tvDetailsFailed = false;
   bool _fetchingDetails = false;
+  Future<void>? _detailsFuture;
   bool _isOverviewExpanded = false;
   WatchEntry? _resumeEntry;
   bool _launchingPlayer = false;
@@ -109,7 +110,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _refreshHindiAvailability();
     });
-    _fetchDetails().then((_) {
+    _detailsFuture = _fetchDetails();
+    _detailsFuture!.then((_) {
       if (mounted) _loadResumeEntry();
     });
   }
@@ -618,6 +620,18 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     }
     _launchingPlayer = true;
     try {
+      // Finding 180: early Watch must not resolve on a snapshot
+      // without imdbId (HD Hindi would vanish). Wait briefly for
+      // the in-flight details fetch, then use the fresh movie.
+      if ((_currentMovie.imdbId == null ||
+              _currentMovie.imdbId!.isEmpty) &&
+          _detailsFuture != null) {
+        try {
+          await _detailsFuture!
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+        if (!mounted) return;
+      }
       await _launchPlayerInner(
         season: season,
         episode: episode,

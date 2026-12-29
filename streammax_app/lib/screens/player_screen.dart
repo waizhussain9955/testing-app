@@ -881,6 +881,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         : null;
     final hadGotPin = _currentServers.any(
         (s) => _isHindiWatchServer(s));
+    final filterStartToken = _activeLoadToken;
     try {
       // Memory filter first (fast, no probes): if the probe pass
       // below times out, the list shown is this memory-filtered
@@ -904,6 +905,14 @@ class _PlayerScreenState extends State<PlayerScreen>
       // the 9s watchdog and
       // auto-switches instead of sitting on a blank loader until
       // the user reloads.
+      // Finding 178: user switch/playback during the first await
+      // makes this result stale; never overwrite their choice.
+      if (_activeLoadToken != filterStartToken ||
+          _userPinnedServer ||
+          _playbackStarted ||
+          _playbackStartInProgress) {
+        return;
+      }
       if (memoryFiltered.isNotEmpty && mounted) {
         setState(() {
           _currentServers = memoryFiltered;

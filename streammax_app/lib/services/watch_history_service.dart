@@ -120,7 +120,7 @@ class WatchEntry {
       backdropUrl: backdropUrl,
       rating: rating,
       year: year,
-      mediaType: mediaType,
+      mediaType: WatchHistoryService.normalizeMediaType(mediaType),
       servers: const [],
       originalLanguage: originalLanguage,
       isHindiDubbed: isHindiDubbed,
@@ -132,7 +132,7 @@ class WatchEntry {
         'title': title,
         'posterUrl': posterUrl,
         'backdropUrl': backdropUrl,
-        'mediaType': mediaType,
+        'mediaType': WatchHistoryService.normalizeMediaType(mediaType),
         'year': year,
         'rating': rating,
         'season': season,
@@ -159,7 +159,8 @@ class WatchEntry {
       title: json['title']?.toString() ?? 'Untitled',
       posterUrl: json['posterUrl']?.toString(),
       backdropUrl: json['backdropUrl']?.toString(),
-      mediaType: json['mediaType']?.toString() ?? 'movie',
+      mediaType: WatchHistoryService.normalizeMediaType(
+          json['mediaType']?.toString()),
       year: json['year']?.toString() ?? '',
       rating: _softDouble(json['rating']),
       season: _softIntOrNull(json['season']),
@@ -242,9 +243,15 @@ class WatchHistoryService {
 
   /// Identity includes mediaType: TMDB movie and TV IDs are separate
   /// namespaces, so the same numeric ID can be two different titles.
+  // Finding 176: one normalization for every identity path.
+  static String normalizeMediaType(String? raw) {
+    final v = (raw ?? '').trim().toLowerCase();
+    return (v == 'tv' || v == 'series' || v == 'show') ? 'tv' : 'movie';
+  }
+
   static String entryKey(int movieId,
       {String mediaType = 'movie', int? season, int? episode}) {
-    final type = mediaType == 'tv' ? 'tv' : 'movie';
+    final type = normalizeMediaType(mediaType);
     if (season == null && episode == null) return '${type}_$movieId';
     return '${type}_${movieId}_s${season ?? 1}_e${episode ?? 1}';
   }
@@ -279,6 +286,9 @@ class WatchHistoryService {
         }
       }
       entries.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      // Finding 177: duplicate keys crash Dismissible lists.
+      final seenKeys = <String>{};
+      entries.retainWhere((e) => seenKeys.add(e.key));
       _cache = entries;
       _loadFailed = false;
       return List.of(entries);
@@ -307,7 +317,9 @@ class WatchHistoryService {
     final all = await getAll();
     for (final entry in all) {
       if (entry.movieId == movieId &&
-          (mediaType == null || entry.mediaType == mediaType)) {
+          (mediaType == null ||
+              normalizeMediaType(entry.mediaType) ==
+                  normalizeMediaType(mediaType))) {
         return entry;
       }
     }
@@ -399,7 +411,9 @@ class WatchHistoryService {
         final kept = all
             .where((e) =>
                 e.movieId != movieId ||
-                (mediaType != null && e.mediaType != mediaType))
+                (mediaType != null &&
+                    normalizeMediaType(e.mediaType) !=
+                        normalizeMediaType(mediaType)))
             .toList();
         if (kept.length == all.length) return; // nothing changed
         await _persist(kept);
