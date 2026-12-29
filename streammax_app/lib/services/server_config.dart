@@ -149,6 +149,7 @@ class ServerConfig {
         id: 'vidsrc-buzz',
         label: 'VidSrc Buzz - Direct Urdu',
         kind: 'embed',
+        enabled: false, // 2026-12-29: 2 bar phone test fail, app se hataya
         orderEnglish: 15,
         orderHindi: 220,
         movieUrlTemplate: 'https://vidsrc.buzz/embed/movie/{tmdb}',
@@ -176,6 +177,7 @@ class ServerConfig {
         id: 'xxiku',
         label: 'HD Player',
         kind: 'embed',
+        enabled: false, // 2026-12-29: 2 bar phone test fail, app se hataya
         orderEnglish: 40,
         orderHindi: 100,
         movieUrlTemplate: 'https://player.xxiku.com/embed/movie/{tmdb}',
@@ -278,6 +280,7 @@ class ServerConfig {
         id: '2embed',
         label: 'HD 2Embed',
         kind: 'embed',
+        enabled: false, // 2026-12-29: 2 bar phone test fail, app se hataya
         orderEnglish: 150,
         orderHindi: 210,
         movieUrlTemplate: 'https://www.2embed.cc/embed/{tmdb}',

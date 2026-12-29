@@ -27,7 +27,7 @@
       "id": "vidsrc-buzz",
       "label": "VidSrc Buzz - Direct Urdu",
       "kind": "embed",
-      "enabled": true,
+      "enabled": false,
       "status": "alive",
       "lastChecked": "2026-12-28",
       "lastLatencyMs": 766,
@@ -40,7 +40,7 @@
       "quality": "1080p HD",
       "movieUrlTemplate": "https://vidsrc.buzz/embed/movie/{tmdb}",
       "tvUrlTemplate": "https://vidsrc.buzz/embed/tv/{tmdb}/{season}/{episode}",
-      "notes": "One-title exception only (TMDB 233732 Urdu drama, no other source). App only adds it for that title; hidden pool otherwise.",
+      "notes": "One-title exception only (TMDB 233732 Urdu drama, no other source). App only adds it for that title; hidden pool otherwise. DISABLED 2026-12-29: 2 bar phone test ho chuka hai app mein lag kar, nahi chala. Movie Servers List tab mein rakha hai, baad mein dobara test hoga.",
       "consecutiveInconclusive": 2
     },
     {
@@ -87,7 +87,7 @@
       "id": "xxiku",
       "label": "HD Player",
       "kind": "embed",
-      "enabled": true,
+      "enabled": false,
       "status": "alive",
       "lastChecked": "2026-12-28",
       "consecutiveFailures": 1,
@@ -100,7 +100,7 @@
       "quality": "1080p HD",
       "movieUrlTemplate": "https://player.xxiku.com/embed/movie/{tmdb}",
       "tvUrlTemplate": "https://player.xxiku.com/embed/tv/{tmdb}/{season}/{episode}",
-      "notes": "New 2026-12-28 scorecard: cloud exact-title check, no ad scripts seen. Phone test pending.",
+      "notes": "New 2026-12-28 scorecard: cloud exact-title check, no ad scripts seen. Phone test pending. DISABLED 2026-12-29: 2 bar phone test ho chuka hai app mein lag kar, nahi chala. Movie Servers List tab mein rakha hai, baad mein dobara test hoga.",
       "lastLatencyMs": 93
     },
     {
@@ -306,7 +306,7 @@
       "id": "2embed",
       "label": "HD 2Embed",
       "kind": "embed",
-      "enabled": true,
+      "enabled": false,
       "status": "alive",
       "lastChecked": "2026-12-28",
       "lastLatencyMs": 846,
@@ -319,7 +319,7 @@
       "quality": "1080p HD",
       "movieUrlTemplate": "https://www.2embed.cc/embed/{tmdb}",
       "tvUrlTemplate": "https://www.2embed.cc/embedtv/{tmdb}?s={season}&e={episode}",
-      "notes": "Hidden pool last-resort backup, ad-heavy history.",
+      "notes": "Hidden pool last-resort backup, ad-heavy history. DISABLED 2026-12-29: 2 bar phone test ho chuka hai app mein lag kar, nahi chala. Movie Servers List tab mein rakha hai, baad mein dobara test hoga.",
       "consecutiveInconclusive": 2
     },
     {
