@@ -9,6 +9,7 @@ import '../services/api_service.dart';
 import '../services/download_service.dart';
 import '../services/firebase_service.dart';
 import '../services/moviebox_service.dart';
+import '../services/netmirror_service.dart';
 import '../services/server_config_service.dart';
 import '../services/server_failure_memory.dart';
 import '../services/watch_history_service.dart';
@@ -827,14 +828,34 @@ class _PlayerScreenState extends State<PlayerScreen>
       '${_isHindiAudio ? 'hi' : 'en'}|v${ServerConfigService.current.version}';
 
   void _rememberCurrentServerFailure({int days = 7}) {
-    // days <= 0 means do not remember at all (a user-pinned
-    // server that merely timed out: the network, not the server,
-    // may be at fault, and the user chose this server).
-    if (_isOfflineMode || days <= 0) return;
+    if (_isOfflineMode) return;
     if (_selectedServerIndex < 0 ||
         _selectedServerIndex >= _currentServers.length) {
       return;
     }
+    // Finding 77: a failed NetMirror stream evicts its cache
+    // entry immediately, so the next resolve fetches a fresh
+    // signed URL instead of replaying the dead one. This runs
+    // even when days <= 0 (pinned-server timeout is not
+    // remembered as a failure, but the stale URL still goes).
+    final current = _currentServers[_selectedServerIndex];
+    if (current.configId == 'netmirror' ||
+        (_netMirrorStreamUrl != null &&
+            current.url == _netMirrorStreamUrl)) {
+      NetMirrorService.evictCachedStreamByUrl(current.url);
+      NetMirrorService.evictCachedStream(
+        title: widget.movie.title,
+        isTv: widget.movie.mediaType == 'tv',
+        season: _progressSeason ?? widget.seasonNumber ?? 1,
+        episode: _progressEpisode ?? widget.episodeNumber ?? 1,
+        tmdbId: widget.movie.id,
+        year: widget.movie.year,
+      );
+    }
+    // days <= 0 means do not remember at all (a user-pinned
+    // server that merely timed out: the network, not the server,
+    // may be at fault, and the user chose this server).
+    if (days <= 0) return;
     ServerFailureMemory.recordFailure(
       mediaType: widget.movie.mediaType == 'tv' ? 'tv' : 'movie',
       tmdbId: widget.movie.id,
@@ -865,6 +886,28 @@ class _PlayerScreenState extends State<PlayerScreen>
     _webController = WebViewPlayerService.createController(
       onBridgeMessage: (msg) {
         if (!mounted) return;
+        // Finding 80: the bridge is reachable from every page and
+        // iframe in this WebView, so only the exact messages the
+        // player itself sends are honoured, with bounded payloads.
+        // Anything else (unknown verb, oversized text) is dropped.
+        const knownExact = {
+          'PLAYBACK_STARTED',
+          'EMBED_CONTAINER_READY',
+          'CONTENT_NOT_FOUND',
+          'ENTER_FULLSCREEN',
+          'EXIT_FULLSCREEN',
+        };
+        final isStreamError = msg.startsWith('STREAM_ERROR:');
+        final isPageTitle = msg.startsWith('PAGE_TITLE:');
+        if (!knownExact.contains(msg) && !isStreamError && !isPageTitle) {
+          return;
+        }
+        if (isStreamError && msg.length > 300) {
+          msg = msg.substring(0, 300);
+        }
+        if (isPageTitle && msg.length > 600) {
+          msg = msg.substring(0, 600);
+        }
         if (msg == 'PLAYBACK_STARTED') {
           _onPlaybackStarted();
         } else if (msg == 'EMBED_CONTAINER_READY') {
@@ -900,8 +943,15 @@ class _PlayerScreenState extends State<PlayerScreen>
           }
         } else if (msg.startsWith('PAGE_TITLE:')) {
           if (!_isOfflineMode) {
-            final pageTitle =
-                Uri.decodeComponent(msg.substring('PAGE_TITLE:'.length));
+            // A crafted title can carry malformed % escapes;
+            // decodeComponent would throw inside the bridge.
+            String pageTitle;
+            try {
+              pageTitle =
+                  Uri.decodeComponent(msg.substring('PAGE_TITLE:'.length));
+            } catch (_) {
+              return;
+            }
             final verdict = TitleIdentityLogic.verdictForCandidates(
               widget.movie.title,
               pageTitle.split(' | '),
@@ -996,6 +1046,24 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _webController.setNavigationDelegate(
       NavigationDelegate(
+        // Finding 80: offline playback is loopback HTTP only.
+        // Block file:/content: (and every non-http scheme except
+        // about:blank/blob:) so a downloaded playlist or segment
+        // can never navigate the WebView onto local files.
+        onNavigationRequest: (NavigationRequest request) {
+          final uri = Uri.tryParse(request.url.trim());
+          final scheme = uri?.scheme.toLowerCase() ?? '';
+          if (scheme == 'http' ||
+              scheme == 'https' ||
+              scheme == 'about' ||
+              scheme == 'blob' ||
+              scheme == 'data') {
+            return NavigationDecision.navigate;
+          }
+          debugPrint(
+              '[Player] Blocked offline navigation scheme: ${request.url}');
+          return NavigationDecision.prevent;
+        },
         onPageStarted: (_) {
           if (mounted) setState(() => _isLoading = false);
         },
@@ -1650,6 +1718,16 @@ class _PlayerScreenState extends State<PlayerScreen>
           }
         },
         onNavigationRequest: (NavigationRequest request) {
+          // Finding 80: file:/content: never navigate, main frame
+          // or subframe (the ad-blocker scheme checks below also
+          // reject them; this guard is explicit and first).
+          final navScheme =
+              Uri.tryParse(request.url.trim())?.scheme.toLowerCase() ?? '';
+          if (navScheme == 'file' || navScheme == 'content') {
+            debugPrint(
+                '[Player] Blocked local-file navigation: ${request.url}');
+            return NavigationDecision.prevent;
+          }
           if (!request.isMainFrame) {
             if (!AdBlockerService.isSafeSubframeUrl(request.url)) {
               debugPrint('[AdBlocker] Blocked ad/unsafe subframe: ${request.url}');

@@ -521,6 +521,7 @@ class RealDownloadsTab extends StatelessWidget {
                           Text(
                             item.isCompleted
                                 ? 'Ready offline • ${item.size}'
+                                    '${item.note != null ? ' • ${item.note}' : ''}'
                                 : item.isFailed
                                     ? (item.errorMessage ?? 'Download failed')
                                     : item.isPaused

@@ -26,14 +26,17 @@ class StreamResolverService {
     if (scheme != 'http' && scheme != 'https') return StreamMediaKind.invalid;
     if (uri.host.isEmpty) return StreamMediaKind.invalid;
 
+    // Finding 78: media kind comes from the URL PATH suffix only.
+    // A ".mp4"/".m3u8" substring in the query (e.g. an embed page
+    // carrying ?file=movie.mp4 or a redirect token) must not turn
+    // an embed page into a direct-media player, and a direct file
+    // is recognised by its real extension (.m3u8/.mp4/.mkv at the
+    // end of the path, query string ignored).
     final pathLower = uri.path.toLowerCase();
-    final fullLower = baseUrl.toLowerCase();
-    if (pathLower.endsWith('.m3u8') || fullLower.contains('.m3u8')) {
+    if (pathLower.endsWith('.m3u8')) {
       return StreamMediaKind.hls;
     }
-    if (pathLower.endsWith('.mp4') ||
-        pathLower.endsWith('.mkv') ||
-        fullLower.contains('.mp4')) {
+    if (pathLower.endsWith('.mp4') || pathLower.endsWith('.mkv')) {
       return StreamMediaKind.mp4;
     }
     return StreamMediaKind.embed;

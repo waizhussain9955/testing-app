@@ -6,7 +6,59 @@ import 'netmirror_match_logic.dart';
 class NetMirrorService {
   static String? _resolvedApiUrl;
   static DateTime? _apiResolvedAt;
-  static final Map<String, String> _streamCache = {};
+  /// Finding 77: resolved streams are cached with the title's
+  /// identity in the key and a 45-minute TTL. Signed CDN URLs
+  /// expire, and two different titles that share a search string
+  /// (remakes, same-name movies) must never share an entry.
+  static final Map<String, ({String url, DateTime savedAt})> _streamCache =
+      {};
+  static const Duration _streamCacheTtl = Duration(minutes: 45);
+
+  static String _streamCacheKey({
+    required String searchTitle,
+    required bool isTv,
+    required int season,
+    required int episode,
+    int? tmdbId,
+    String? year,
+  }) {
+    final yearPart = (year ?? '').trim();
+    return 'tmdb:${tmdbId ?? 0}|year:$yearPart|'
+        '${searchTitle.trim().toLowerCase()}|$isTv|$season|$episode';
+  }
+
+  /// Drop the cached stream for one title (finding 77): called
+  /// when playback of a NetMirror stream fails, so the next
+  /// resolve fetches a fresh signed URL instead of replaying the
+  /// dead one for the rest of the session.
+  static void evictCachedStream({
+    required String title,
+    bool isTv = false,
+    int season = 1,
+    int episode = 1,
+    int? tmdbId,
+    String? year,
+  }) {
+    final searchTitle = (tmdbId != null && _knownTitles.containsKey(tmdbId))
+        ? _knownTitles[tmdbId]!
+        : title;
+    _streamCache.remove(_streamCacheKey(
+      searchTitle: searchTitle,
+      isTv: isTv,
+      season: season,
+      episode: episode,
+      tmdbId: tmdbId,
+      year: year,
+    ));
+  }
+
+  /// Drop every cached entry pointing at [url] (finding 77).
+  /// Identity-free safety net for the player failure path, where
+  /// the exact resolve-time title/year may not be at hand.
+  static void evictCachedStreamByUrl(String? url) {
+    if (url == null || url.isEmpty) return;
+    _streamCache.removeWhere((_, entry) => entry.url == url);
+  }
 
   /// Known NetMirror search titles for TMDB ids whose catalogue title
   /// differs from the TMDB title (same pattern as
@@ -187,11 +239,23 @@ class NetMirrorService {
         ? _knownTitles[tmdbId]!
         : title;
 
-    final cacheKey = '${searchTitle.trim().toLowerCase()}_${isTv}_${season}_$episode';
-    if (_streamCache.containsKey(cacheKey)) {
-      final cached = _streamCache[cacheKey]!;
-      debugPrint('⚡ [NetMirror] Cache hit for $cacheKey: $cached');
-      return cached;
+    final cacheKey = _streamCacheKey(
+      searchTitle: searchTitle,
+      isTv: isTv,
+      season: season,
+      episode: episode,
+      tmdbId: tmdbId,
+      year: year,
+    );
+    final cachedEntry = _streamCache[cacheKey];
+    if (cachedEntry != null) {
+      if (DateTime.now().difference(cachedEntry.savedAt) <
+          _streamCacheTtl) {
+        debugPrint('⚡ [NetMirror] Cache hit for $cacheKey');
+        return cachedEntry.url;
+      }
+      // Expired signed URL: evict and resolve fresh below.
+      _streamCache.remove(cacheKey);
     }
 
     try {
@@ -383,8 +447,9 @@ class NetMirrorService {
 
       if (videoLink != null && videoLink.isNotEmpty) {
         // Abuse filter: reject the rate-limit clip so the player falls back
-        // to a clean embed server. Never cache a flagged stream — the cache
-        // has no expiry, so one bad resolve would poison the whole session.
+        // to a clean embed server. Never cache a flagged stream — even
+        // with the 45-minute TTL (finding 77) one bad resolve would
+        // poison every retry until it expired.
         if (await _isAbuseStream(videoLink, referer)) {
           debugPrint(
               '⚠️ [NetMirror] Abuse/rate-limit stream detected, falling back to clean embed server');
@@ -392,7 +457,7 @@ class NetMirrorService {
         }
 
         final fullStream = '$videoLink#referer=$referer';
-        _streamCache[cacheKey] = fullStream;
+        _streamCache[cacheKey] = (url: fullStream, savedAt: DateTime.now());
         debugPrint('🎯 [NetMirror] Found dual-audio HLS stream: $fullStream');
         return fullStream;
       }

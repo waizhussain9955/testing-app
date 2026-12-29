@@ -39,8 +39,14 @@ class WebViewPlayerService {
     if (Platform.isAndroid && controller.platform is AndroidWebViewController) {
       final androidCtrl = controller.platform as AndroidWebViewController;
       androidCtrl.setMediaPlaybackRequiresUserGesture(false);
-      androidCtrl.setAllowFileAccess(true);
-      androidCtrl.setAllowContentAccess(true);
+      // Finding 80: no file:// or content:// access from any page
+      // in this WebView. Offline playback does not need it — the
+      // downloaded file / HLS folder is served over the loopback
+      // HTTP servers below (127.0.0.1 + per-session token), and no
+      // file:// URL is ever loaded. Embed/ad pages therefore
+      // cannot reach local files through the player WebView.
+      androidCtrl.setAllowFileAccess(false);
+      androidCtrl.setAllowContentAccess(false);
       // Fixed text zoom + wide viewport so embed pages lay out at
       // device width instead of a zoomed desktop width.
       androidCtrl.setTextZoom(100);
@@ -165,6 +171,11 @@ class WebViewPlayerService {
           contentType = ContentType('video', 'mp4');
         } else if (lower.endsWith('.aac')) {
           contentType = ContentType('audio', 'aac');
+        } else if (lower.endsWith('.vtt')) {
+          // Downloaded subtitle segments (finding 76).
+          contentType = ContentType('text', 'vtt');
+        } else if (lower.endsWith('.srt')) {
+          contentType = ContentType('text', 'plain');
         } else {
           contentType = ContentType.binary;
         }

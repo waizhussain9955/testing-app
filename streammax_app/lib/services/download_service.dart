@@ -134,6 +134,11 @@ class DownloadItem {
   String? localPath;
   String? sourceUrl;
   String? errorMessage;
+
+  /// Non-failure note shown with a completed download, e.g.
+  /// "subtitles nahi aaye" when an HLS subtitle track could not
+  /// be saved (finding 76). The download itself still completed.
+  String? note;
   int receivedBytes;
   int totalBytes;
 
@@ -150,6 +155,7 @@ class DownloadItem {
     this.localPath,
     this.sourceUrl,
     this.errorMessage,
+    this.note,
     this.receivedBytes = 0,
     this.totalBytes = 0,
   }) : status = status ??
@@ -206,6 +212,7 @@ class DownloadItem {
         'localPath': localPath,
         'sourceUrl': sourceUrl,
         'errorMessage': errorMessage,
+        'note': note,
         'receivedBytes': receivedBytes,
         'totalBytes': totalBytes,
       };
@@ -246,6 +253,7 @@ class DownloadItem {
       localPath: json['localPath'],
       sourceUrl: json['sourceUrl'],
       errorMessage: json['errorMessage'],
+      note: json['note'] as String?,
       receivedBytes: (json['receivedBytes'] as num?)?.toInt() ?? 0,
       totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
     );
@@ -285,6 +293,7 @@ class _HlsVariant {
   final String? resolution;
   final String? codecs;
   final String? audioGroup;
+  final String? subtitlesGroup;
 
   const _HlsVariant({
     required this.uri,
@@ -292,6 +301,7 @@ class _HlsVariant {
     this.resolution,
     this.codecs,
     this.audioGroup,
+    this.subtitlesGroup,
   });
 }
 
@@ -308,6 +318,26 @@ class _HlsAudioRendition {
     this.language,
     this.name,
     required this.isDefault,
+    required this.uri,
+  });
+}
+
+/// One subtitle rendition from an HLS master playlist
+/// (#EXT-X-MEDIA TYPE=SUBTITLES, finding 76).
+class _HlsSubtitleRendition {
+  final String groupId;
+  final String? language;
+  final String? name;
+  final bool isDefault;
+  final bool isForced;
+  final String uri; // absolute URL of the subtitle media playlist
+
+  const _HlsSubtitleRendition({
+    required this.groupId,
+    this.language,
+    this.name,
+    required this.isDefault,
+    required this.isForced,
     required this.uri,
   });
 }
@@ -617,17 +647,22 @@ class DownloadService {
     return false;
   }
 
-  static ({List<_HlsVariant> variants, List<_HlsAudioRendition> audio})
-      _parseHlsMaster(String text, String baseUrl) {
+  static ({
+    List<_HlsVariant> variants,
+    List<_HlsAudioRendition> audio,
+    List<_HlsSubtitleRendition> subtitles,
+  }) _parseHlsMaster(String text, String baseUrl) {
     final variants = <_HlsVariant>[];
     final audio = <_HlsAudioRendition>[];
+    final subtitles = <_HlsSubtitleRendition>[];
     final lines = text.split('\n').map((l) => l.trim()).toList();
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       if (line.startsWith('#EXT-X-MEDIA:')) {
         final attrs =
             _parseHlsAttributes(line.substring('#EXT-X-MEDIA:'.length));
-        if ((attrs['TYPE'] ?? '').toUpperCase() == 'AUDIO') {
+        final mediaType = (attrs['TYPE'] ?? '').toUpperCase();
+        if (mediaType == 'AUDIO') {
           final uri = attrs['URI'];
           if (uri != null && uri.isNotEmpty) {
             audio.add(_HlsAudioRendition(
@@ -635,6 +670,20 @@ class DownloadService {
               language: attrs['LANGUAGE'],
               name: attrs['NAME'],
               isDefault: (attrs['DEFAULT'] ?? 'NO').toUpperCase() == 'YES',
+              uri: _resolveHlsUri(baseUrl, uri),
+            ));
+          }
+        } else if (mediaType == 'SUBTITLES') {
+          // Finding 76: subtitle renditions were dropped, so the
+          // offline copy silently lost every subtitle track.
+          final uri = attrs['URI'];
+          if (uri != null && uri.isNotEmpty) {
+            subtitles.add(_HlsSubtitleRendition(
+              groupId: attrs['GROUP-ID'] ?? '',
+              language: attrs['LANGUAGE'],
+              name: attrs['NAME'],
+              isDefault: (attrs['DEFAULT'] ?? 'NO').toUpperCase() == 'YES',
+              isForced: (attrs['FORCED'] ?? 'NO').toUpperCase() == 'YES',
               uri: _resolveHlsUri(baseUrl, uri),
             ));
           }
@@ -655,11 +704,12 @@ class DownloadService {
             resolution: attrs['RESOLUTION'],
             codecs: attrs['CODECS'],
             audioGroup: attrs['AUDIO'],
+            subtitlesGroup: attrs['SUBTITLES'],
           ));
         }
       }
     }
-    return (variants: variants, audio: audio);
+    return (variants: variants, audio: audio, subtitles: subtitles);
   }
 
   static _HlsMediaPlaylist _parseHlsMedia(String text, String baseUrl) {
@@ -735,8 +785,14 @@ class DownloadService {
         if (!dir.existsSync()) return _CompletedCheck.missing;
         final masterText = file.readAsStringSync();
         final playlists = <File>[File('${dir.path}/video.m3u8')];
-        if (masterText.contains('audio.m3u8')) {
-          playlists.add(File('${dir.path}/audio.m3u8'));
+        // Every local playlist the master references (audio +
+        // subtitle tracks, finding 76) must verify too.
+        for (final m
+            in RegExp(r'URI="([^"]+\.m3u8)"').allMatches(masterText)) {
+          final name = m.group(1)!;
+          if (name.contains('/') || name.contains('..')) continue;
+          final f = File('${dir.path}/$name');
+          if (!playlists.any((e) => e.path == f.path)) playlists.add(f);
         }
         var segmentCount = 0;
         var segmentBytes = 0;
@@ -2121,6 +2177,7 @@ class DownloadService {
           item.size = _formatBytes(receivedBytes, receivedBytes);
           item.localPath = finalPath;
           item.errorMessage = null;
+          item.note = null;
 
           _notify();
           await _saveToStorage();
@@ -2290,6 +2347,7 @@ class DownloadService {
       }
 
       item.speed = 'Fetching playlist...';
+      item.note = null;
       _notify();
 
       final masterText = await fetchText(m3u8Url);
@@ -2377,15 +2435,88 @@ class DownloadService {
         }
       }
 
+      // Finding 76: subtitle renditions for the chosen variant's
+      // SUBTITLES group (or every rendition when the variant does
+      // not name a group). A subtitle playlist that cannot be
+      // read never fails the download — the track is dropped and
+      // the completed item carries a note saying subtitles did
+      // not come offline.
+      final subtitleTracks =
+          <({_HlsSubtitleRendition rendition, _HlsMediaPlaylist playlist})>[];
+      var subtitlesFailed = false;
+      final subtitleGroup = chosen?.subtitlesGroup;
+      final subtitleCandidates = subtitleGroup != null
+          ? parsed.subtitles
+              .where((s) => s.groupId == subtitleGroup)
+              .toList()
+          : parsed.subtitles;
+      final videoDurationSeconds = video.segmentDurations
+          .fold<double>(0, (sum, d) => sum + d);
+      for (final sub in subtitleCandidates) {
+        var added = false;
+        try {
+          final subText = await fetchText(sub.uri);
+          if (subText != null &&
+              subText.contains('#EXTM3U') &&
+              !_hlsLooksEncrypted(subText)) {
+            final parsedSub = _parseHlsMedia(subText, sub.uri);
+            if (parsedSub.segmentUris.isNotEmpty) {
+              subtitleTracks
+                  .add((rendition: sub, playlist: parsedSub));
+              added = true;
+            }
+          } else if (subText != null && subText.trim().isNotEmpty) {
+            // Single-file subtitle rendition: the URI itself is
+            // one .vtt/.srt file, not a playlist. It downloads as
+            // a one-segment track below (relative URIs were
+            // already resolved against the master in parsing).
+            final subPath =
+                Uri.tryParse(sub.uri)?.path.toLowerCase() ?? '';
+            if (subPath.endsWith('.vtt') ||
+                subPath.endsWith('.srt') ||
+                subPath.endsWith('.ttml') ||
+                subPath.endsWith('.dfxp')) {
+              subtitleTracks.add((
+                rendition: sub,
+                playlist: _HlsMediaPlaylist(
+                  segmentUris: [sub.uri],
+                  segmentDurations: [
+                    videoDurationSeconds > 0
+                        ? videoDurationSeconds
+                        : video.targetDuration.toDouble()
+                  ],
+                  targetDuration: video.targetDuration,
+                  mediaSequence: 0,
+                  endList: true,
+                ),
+              ));
+              added = true;
+            }
+          }
+        } catch (_) {
+          added = false;
+        }
+        if (!added) {
+          subtitlesFailed = true;
+          debugPrint(
+              '[DownloadService] HLS subtitle playlist unavailable '
+              '(${sub.name ?? sub.language ?? sub.uri}), '
+              'continuing without that track.');
+        }
+      }
+
       var totalSegments = video.segmentUris.length +
           (audio?.segmentUris.length ?? 0) +
+          subtitleTracks.fold<int>(
+              0, (sum, t) => sum + t.playlist.segmentUris.length) +
           (video.mapUri != null ? 1 : 0) +
           (audio?.mapUri != null ? 1 : 0);
       if (totalSegments <= 0) totalSegments = 1;
       var doneSegments = 0;
       var receivedBytes = 0;
 
-      Future<bool> fetchSegment(String url, File out) async {
+      Future<bool> fetchSegment(String url, File out,
+          {bool allowTextMarkup = false}) async {
         final req = http.Request('GET', Uri.parse(url));
         req.headers['User-Agent'] = _webHeaders['User-Agent']!;
         if (refererHeader != null) {
@@ -2401,7 +2532,9 @@ class DownloadService {
         if (bytes.isEmpty) return false;
         // A CDN error page is HTML (first byte '<'); a real segment never
         // starts that way (.ts starts with 0x47, fMP4 with a box size).
-        if (bytes[0] == 0x3C) return false;
+        // Subtitle segments are text (TTML starts with '<'), so they
+        // opt out of this check (finding 76).
+        if (bytes[0] == 0x3C && !allowTextMarkup) return false;
         await out.writeAsBytes(bytes);
         receivedBytes += bytes.length;
         return true;
@@ -2447,7 +2580,11 @@ class DownloadService {
       // is by index, so parallelism does not affect playback.
       var lastHlsWifiCheck = DateTime.fromMillisecondsSinceEpoch(0);
       Future<bool> downloadSegments(
-          List<String> uris, String prefix) async {
+        List<String> uris,
+        String prefix, {
+        String Function(int i)? nameFor,
+        bool allowTextMarkup = false,
+      }) async {
         var next = 0;
         var failed = false;
         Future<void> worker() async {
@@ -2465,12 +2602,14 @@ class DownloadService {
             }
             final i = next++;
             if (i >= uris.length) return;
-            final name = '${prefix}_${i.toString().padLeft(3, '0')}.ts';
+            final name = nameFor?.call(i) ??
+                '${prefix}_${i.toString().padLeft(3, '0')}.ts';
             var ok = false;
             for (var attempt = 0; attempt < 3 && !ok; attempt++) {
               try {
                 ok = await fetchSegment(
-                    uris[i], File('${hlsDir.path}/$name'));
+                    uris[i], File('${hlsDir.path}/$name'),
+                    allowTextMarkup: allowTextMarkup);
               } catch (_) {
                 ok = false;
               }
@@ -2535,6 +2674,62 @@ class DownloadService {
         }
       }
 
+      // Finding 76: subtitle segments download with the same
+      // 8-worker concurrency and pause/cancel/wifi checks as
+      // video/audio (downloadSegments). A failed subtitle track
+      // is dropped with a note — it never fails the download.
+      String subtitleExt(String url) {
+        final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+        if (path.endsWith('.srt')) return 'srt';
+        if (path.endsWith('.ttml') ||
+            path.endsWith('.dfxp') ||
+            path.endsWith('.xml')) {
+          return 'ttml';
+        }
+        return 'vtt';
+      }
+
+      final savedSubtitles = <({
+        _HlsSubtitleRendition rendition,
+        _HlsMediaPlaylist playlist,
+        int index,
+      })>[];
+      for (var t = 0; t < subtitleTracks.length; t++) {
+        final track = subtitleTracks[t];
+        final subOk = await downloadSegments(
+          track.playlist.segmentUris,
+          'sub_$t',
+          nameFor: (i) =>
+              'sub_${t}_${i.toString().padLeft(3, '0')}.'
+              '${subtitleExt(track.playlist.segmentUris[i])}',
+          allowTextMarkup: true,
+        );
+        if (task.cancelRequested) {
+          await _safeDeleteDir(hlsDir);
+          return;
+        }
+        if (task.pauseRequested) {
+          item.status = DownloadStatus.paused;
+          item.isCompleted = false;
+          item.speed = 'Paused';
+          _notify();
+          await _saveToStorage();
+          return;
+        }
+        if (!subOk) {
+          subtitlesFailed = true;
+          debugPrint(
+              '[DownloadService] HLS subtitle segment failed, '
+              'dropping that subtitle track.');
+          continue;
+        }
+        savedSubtitles.add((
+          rendition: track.rendition,
+          playlist: track.playlist,
+          index: t,
+        ));
+      }
+
       // Local playlists pointing at the downloaded segments.
       final videoLines = <String>[
         '#EXTM3U',
@@ -2573,10 +2768,46 @@ class DownloadService {
         audioName = audioChoice?.name ?? audioChoice?.language ?? 'Audio';
       }
 
-      final masterLines = <String>['#EXTM3U', '#EXT-X-VERSION:3'];
+      // Finding 76: one local playlist per saved subtitle track.
+      for (final saved in savedSubtitles) {
+        final subLines = <String>[
+          '#EXTM3U',
+          '#EXT-X-VERSION:3',
+          '#EXT-X-TARGETDURATION:${saved.playlist.targetDuration}',
+          '#EXT-X-MEDIA-SEQUENCE:0',
+        ];
+        for (var i = 0; i < saved.playlist.segmentUris.length; i++) {
+          subLines.add(
+              '#EXTINF:${saved.playlist.segmentDurations[i].toStringAsFixed(3)},');
+          subLines.add(
+              'sub_${saved.index}_${i.toString().padLeft(3, '0')}.'
+              '${subtitleExt(saved.playlist.segmentUris[i])}');
+        }
+        if (saved.playlist.endList) subLines.add('#EXT-X-ENDLIST');
+        await File('${hlsDir.path}/subs_${saved.index}.m3u8')
+            .writeAsString(subLines.join('\n'));
+      }
+
+      final masterLines = <String>[
+        '#EXTM3U',
+        '#EXT-X-VERSION:${savedSubtitles.isNotEmpty ? 6 : 3}',
+      ];
       if (audio != null) {
         masterLines.add(
             '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="${_escapeHlsAttr(audioName ?? 'Audio')}",DEFAULT=YES,AUTOSELECT=YES,URI="audio.m3u8"');
+      }
+      for (final saved in savedSubtitles) {
+        final r = saved.rendition;
+        final subName = _escapeHlsAttr(
+            r.name ?? r.language ?? 'Subtitles ${saved.index + 1}');
+        final langAttr = (r.language != null && r.language!.isNotEmpty)
+            ? ',LANGUAGE="${_escapeHlsAttr(r.language!)}"'
+            : '';
+        masterLines.add(
+            '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="$subName"'
+            '$langAttr,DEFAULT=${r.isDefault ? 'YES' : 'NO'}'
+            ',AUTOSELECT=YES,FORCED=${r.isForced ? 'YES' : 'NO'}'
+            ',URI="subs_${saved.index}.m3u8"');
       }
       final streamInf = StringBuffer(
           '#EXT-X-STREAM-INF:BANDWIDTH=${chosen?.bandwidth ?? 0}');
@@ -2587,6 +2818,9 @@ class DownloadService {
         streamInf.write(',CODECS="${chosen!.codecs}"');
       }
       if (audio != null) streamInf.write(',AUDIO="audio"');
+      if (savedSubtitles.isNotEmpty) {
+        streamInf.write(',SUBTITLES="subs"');
+      }
       masterLines.add(streamInf.toString());
       masterLines.add('video.m3u8');
       await File('${hlsDir.path}/playlist.m3u8')
@@ -2595,7 +2829,13 @@ class DownloadService {
       item.progress = 1.0;
       item.isCompleted = true;
       item.status = DownloadStatus.completed;
-      item.speed = 'Completed';
+      // Finding 76: say plainly when subtitles did not come
+      // offline; the download itself still completed.
+      item.note = subtitlesFailed
+          ? 'Subtitles offline save nahi hue'
+          : (savedSubtitles.isNotEmpty ? 'Subtitles ke sath' : null);
+      item.speed =
+          subtitlesFailed ? 'Completed (subtitles nahi aaye)' : 'Completed';
       item.size = _formatBytes(receivedBytes, receivedBytes);
       item.totalBytes = receivedBytes;
       item.localPath = '${hlsDir.path}/playlist.m3u8';
