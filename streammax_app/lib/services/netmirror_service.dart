@@ -39,7 +39,7 @@ class NetMirrorService {
     int? tmdbId,
     String? year,
   }) {
-    final searchTitle = (tmdbId != null && _knownTitles.containsKey(tmdbId))
+    final searchTitle = (tmdbId != null && !isTv && _knownTitles.containsKey(tmdbId))
         ? _knownTitles[tmdbId]!
         : title;
     _streamCache.remove(_streamCacheKey(
@@ -239,7 +239,7 @@ class NetMirrorService {
     String? year,
   }) async {
     // Known-title alias: search NetMirror under the catalogue title.
-    final searchTitle = (tmdbId != null && _knownTitles.containsKey(tmdbId))
+    final searchTitle = (tmdbId != null && !isTv && _knownTitles.containsKey(tmdbId))
         ? _knownTitles[tmdbId]!
         : title;
 

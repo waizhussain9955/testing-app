@@ -241,9 +241,25 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     final isTv = movie.mediaType == 'tv';
-    final isHindiAudio = movie.prefersHindiDubByDefault;
+    // Finding 157: catalogue titles carry no imdbId; fetch
+    // details first so HD Hindi (play4u) can be offered.
+    var playMovie = movie;
+    if (playMovie.imdbId == null || playMovie.imdbId!.isEmpty) {
+      try {
+        final detailed = isTv
+            ? (await ApiService.getTVDetails(movie.id))['movie'] as Movie?
+            : await ApiService.getMovieDetails(movie.id);
+        if (detailed != null &&
+            detailed.imdbId != null &&
+            detailed.imdbId!.isNotEmpty) {
+          playMovie = movie.copyWith(imdbId: detailed.imdbId);
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final isHindiAudio = playMovie.prefersHindiDubByDefault;
     final resolved = await StreamResolverService.resolveServers(
-      movie,
+      playMovie,
       isTv: isTv,
       season: 1,
       episode: 1,
@@ -255,7 +271,7 @@ class _HomeScreenState extends State<HomeScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => PlayerScreen(
-          movie: movie,
+          movie: playMovie,
           servers: resolved.servers,
           seasonNumber: isTv ? 1 : null,
           episodeNumber: isTv ? 1 : null,

@@ -38,6 +38,7 @@ class MovieBoxService {
   static final Map<int, Map<String, String>> _knownHindiDubs = {
     // Money Heist (La Casa de Papel) - TMDB 71446 (All 5 Seasons Hindi)
     71446: {
+      'type': 'tv',
       'subjectId': '7147213651240699592',
       'detailPath': 'money-heist-hindi-0A6xcmujYv8',
     },
@@ -49,76 +50,91 @@ class MovieBoxService {
     // ("AVENGERS", a Nigerian Yoruba film with no dubs at all) and no Hindi
     // subject for the 2012 film exists on MovieBox — see README.
     299534: {
+      'type': 'movie',
       'subjectId': '2001358232157047888',
       'detailPath': 'avengers-endgame-encore-hindi-cSWV900fQn2',
     },
     // Breaking Bad - TMDB 1396 (All 5 Seasons)
     1396: {
+      'type': 'tv',
       'subjectId': '6207982430134357800',
       'detailPath': 'breaking-bad-ej6Bp0MCAo7',
     },
     // Stranger Things - TMDB 66732 (All Seasons)
     66732: {
+      'type': 'tv',
       'subjectId': '4956801153355891744',
       'detailPath': 'stranger-things-wsymkZvcaU5',
     },
     // The Boys - TMDB 76479 (All Seasons)
     76479: {
+      'type': 'tv',
       'subjectId': '5139196938264400928',
       'detailPath': 'the-boys-c8bx84KzD76',
     },
     // Pirates of the Caribbean: The Curse of the Black Pearl - TMDB 22 (Hindi dub)
     22: {
+      'type': 'movie',
       'subjectId': '88077511741112392',
       'detailPath': 'pirates-of-the-caribbean-hindi-WBS0aZxov6',
     },
     // Pirates of the Caribbean: Dead Man's Chest - TMDB 58 (Hindi dub, verified live)
     58: {
+      'type': 'movie',
       'subjectId': '397208987072087184',
       'detailPath': 'pirates-of-the-caribbean-dead-mans-chest-hindi-y7pvPXIdlt',
     },
     // Pirates of the Caribbean: At World's End - TMDB 285 (Hindi dub, verified live)
     285: {
+      'type': 'movie',
       'subjectId': '7612860482231631704',
       'detailPath': 'pirates-of-the-caribbean-at-worlds-end-SDaLwWRYm49',
     },
     // Pirates of the Caribbean: On Stranger Tides - TMDB 1865 (Hindi dub, verified live)
     1865: {
+      'type': 'movie',
       'subjectId': '3988161186830450952',
       'detailPath': 'pirates-of-the-caribbean-on-stranger-tides-UosqkbSOBK4',
     },
     // Pirates of the Caribbean: Dead Men Tell No Tales - TMDB 166426 (Hindi dub, verified live)
     166426: {
+      'type': 'movie',
       'subjectId': '6623011621453661232',
       'detailPath': 'pirates-of-the-caribbean-dead-men-tell-no-tales-hindi-WliHXEJsfT7',
     },
     // My Demon - TMDB 218539 (Hindi dub, verified live: S1E1/E2/E8 MP4 360/720/1080)
     218539: {
+      'type': 'tv',
       'subjectId': '8598850449111924848',
       'detailPath': 'my-demon-hindi-SfaaEeePcfa',
     },
     // Queen of Tears - TMDB 215720 (Hindi dub, verified live: S1E1/E2/E8 MP4 360/720/1080)
     215720: {
+      'type': 'tv',
       'subjectId': '448518584629952800',
       'detailPath': 'queen-of-tears-hindi-o4wiCcDd8x',
     },
     // Crash Landing on You - TMDB 94796 (Hindi dub, verified live: S1E1/E2/E8 MP4 360/480/1080)
     94796: {
+      'type': 'tv',
       'subjectId': '13309505576601376',
       'detailPath': 'crash-landing-on-you-hindi-ad4mbjnXY',
     },
     // Alchemy of Souls - TMDB 135157 (Hindi dub S1, verified live: S1E1/E2/E8 MP4 480 only)
     135157: {
+      'type': 'tv',
       'subjectId': '706553840136512104',
       'detailPath': 'alchemy-of-souls-hindi-YmaCQzu1cQ',
     },
     // Guardian: The Lonely and Great God (Goblin) - TMDB 67915 (Hindi dub, verified live: S1E1/E2/E8 MP4 720 only)
     67915: {
+      'type': 'tv',
       'subjectId': '8546195331179054264',
       'detailPath': 'guardian-the-lonely-and-great-god-hindi-QAtl8mfFjba',
     },
     // Vincenzo - TMDB 117376 (Hindi dub, verified live: S1E1/E2/E8 MP4 360/480/1080)
     117376: {
+      'type': 'tv',
       'subjectId': '1152403551952454480',
       'detailPath': 'vincenzo-ORQ7jMg18n1',
     },
@@ -133,6 +149,7 @@ class MovieBoxService {
     // which MovieBox has no match for; it is indexed under its original
     // Urdu name (subjectId/detailPath verified live, S1E1/E2/E7 all MP4).
     233732: {
+      'type': 'tv',
       'subjectId': '8404920515034499792',
       'detailPath': 'jo-bachay-hain-sang-samait-lo-48BzEZKCS0a',
     },
@@ -561,7 +578,8 @@ class MovieBoxService {
       final authHeaders = await _getAuthHeaders();
 
       // Fast path for pre-mapped popular multi-audio dubs
-      if (tmdbId != null && _knownHindiDubs.containsKey(tmdbId)) {
+      if (tmdbId != null &&
+          _knownHindiDubs[tmdbId]?['type'] == (isTv ? 'tv' : 'movie')) {
         final info = _knownHindiDubs[tmdbId]!;
         final knownMatch = await _fetchPlayForSubject(
           subjectId: info['subjectId']!,
@@ -578,7 +596,8 @@ class MovieBoxService {
       }
 
       // Fast path for pre-mapped titles indexed under a different name
-      if (tmdbId != null && _knownTitles.containsKey(tmdbId)) {
+      if (tmdbId != null &&
+          _knownTitles[tmdbId]?['type'] == (isTv ? 'tv' : 'movie')) {
         final info = _knownTitles[tmdbId]!;
         final knownMatch = await _fetchPlayForSubject(
           subjectId: info['subjectId']!,
@@ -709,7 +728,7 @@ class MovieBoxService {
     }
 
     final info = _knownHindiDubs[tmdbId];
-    if (info != null) {
+    if (info != null && info['type'] == (isTv ? 'tv' : 'movie')) {
       try {
         final authHeaders = await _getAuthHeaders();
         final knownMatch = await _fetchPlayForSubject(

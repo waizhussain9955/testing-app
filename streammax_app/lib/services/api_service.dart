@@ -309,27 +309,28 @@ class ApiService {
     final cachedFeed = await getCachedHomeFeed();
 
     try {
+      final today = DateTime.now().toIso8601String().split('T').first;
       final responses = await Future.wait([
         // 0: Trending Movies
         _safeGet('$tmdbFallbackUrl/trending/movie/week?api_key=$tmdbApiKey&page=1', 'trending'),
         // 1: Trending TV Series
         _safeGet('$tmdbFallbackUrl/trending/tv/week?api_key=$tmdbApiKey&page=1', 'series'),
         // 2: Bollywood & Hindi Original
-        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=hi&sort_by=popularity.desc&page=1', 'bollywood'),
+        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=hi&sort_by=popularity.desc&release_date.lte=$today&page=1', 'bollywood'),
         // 3: Top Rated Movies
         _safeGet('$tmdbFallbackUrl/movie/top_rated?api_key=$tmdbApiKey&page=1', 'topRated'),
         // 4: Latest / Now Playing in Cinemas
         _safeGet('$tmdbFallbackUrl/movie/now_playing?api_key=$tmdbApiKey&page=1', 'latest'),
         // 5: Action & Thriller Movies
-        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_genres=28,53&sort_by=popularity.desc', 'action'),
+        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_genres=28,53&sort_by=popularity.desc&release_date.lte=$today', 'action'),
         // 6: Hollywood Blockbusters (English language, high revenue)
-        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=en&sort_by=revenue.desc', 'hollywood'),
+        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=en&sort_by=revenue.desc&release_date.lte=$today', 'hollywood'),
         // 7: Hindi Dubbed / Pan-India Multi-Audio Releases
-        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=te|ta|kn|ml&region=IN&sort_by=popularity.desc&page=1', 'hindiDubbed'),
+        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=te|ta|kn|ml&region=IN&sort_by=popularity.desc&release_date.lte=$today&page=1', 'hindiDubbed'),
         // 8: Popular Anime (Japanese animation)
-        _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_genres=16&with_original_language=ja&sort_by=popularity.desc', 'anime'),
+        _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_genres=16&with_original_language=ja&sort_by=popularity.desc&first_air_date.lte=$today', 'anime'),
         // 9: Pakistani Drama Serials (Urdu Drama genre 18 from PK)
-        _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc&page=1', 'pakistani_dramas'),
+        _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc&first_air_date.lte=$today&page=1', 'pakistani_dramas'),
         // 10: Latest page 2 (finding 69) — one TMDB page is only
         // ~20 titles, so the 30-title Latest grid needs two pages.
         _safeGet('$tmdbFallbackUrl/movie/now_playing?api_key=$tmdbApiKey&page=2', 'latest_page2'),
@@ -363,17 +364,20 @@ class ApiService {
       final latestMovies = dedupeMovies([
         ...parseMovies(responses[4], 'movie'),
         ...parseMovies(responses[10], 'movie'),
-      ]).take(30).toList();
+      ])
+        ..sort((a, b) => (b.releaseDate ?? '').compareTo(a.releaseDate ?? ''));
+      final latest30 = latestMovies.take(30).toList();
       final actionMovies = parseMovies(responses[5], 'movie');
       final hollywood = parseMovies(responses[6], 'movie');
       final hindiDubbed = parseMovies(responses[7], 'movie', hindiDubbed: true);
       final anime = parseMovies(responses[8], 'tv');
       var pakistaniDramas = parseMovies(responses[9], 'tv');
 
-      // Secondary Urdu TV query if strict drama filter came up empty
-      if (pakistaniDramas.isEmpty) {
+      // Finding 158: fallback only on a real 200-empty strict
+      // result (not network failure), origin country PK kept.
+      if (pakistaniDramas.isEmpty && responses[9] != null) {
         final urFallbackRes = await _safeGet(
-          '$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_original_language=ur&without_genres=10763,10764,10767&sort_by=popularity.desc&page=1',
+          '$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_original_language=ur&with_origin_country=PK&without_genres=10763,10764,10767&sort_by=popularity.desc&page=1',
           'pakistani_dramas_fallback',
         );
         pakistaniDramas = parseMovies(urFallbackRes, 'tv');
@@ -382,7 +386,7 @@ class ApiService {
       // Every category counts (findings 59+87): fresh anime/action/etc.
       // must not be discarded just because the first four failed.
       final anyFresh = movies.isNotEmpty ||
-          latestMovies.isNotEmpty ||
+          latest30.isNotEmpty ||
           tvShows.isNotEmpty ||
           bollywood.isNotEmpty ||
           topRated.isNotEmpty ||
@@ -401,10 +405,10 @@ class ApiService {
           return cached;
         }
 
-        final resolvedLatest = pickOrCache(latestMovies, 'latest');
+        final resolvedLatest = pickOrCache(latest30, 'latest');
         // Prefer a fresh hero source over a cached one.
         final heroFromLatest =
-            latestMovies.isNotEmpty ||
+            latest30.isNotEmpty ||
             (resolvedLatest.isNotEmpty && movies.isEmpty);
         final heroSource =
             heroFromLatest ? resolvedLatest : pickOrCache(movies, 'trending');
@@ -412,7 +416,7 @@ class ApiService {
         // hero derived from cached latest/trending must not be
         // saved (or reported) as fresh (finding 59).
         final heroFresh = heroFromLatest
-            ? latestMovies.isNotEmpty
+            ? latest30.isNotEmpty
             : movies.isNotEmpty;
 
         final feed = {
@@ -434,7 +438,7 @@ class ApiService {
         final source = usedCache ? 'cache' : 'fresh';
         lastFeedSource = source;
         final freshKeys = <String>{
-          if (latestMovies.isNotEmpty) 'latest',
+          if (latest30.isNotEmpty) 'latest',
           if (heroFresh) 'hero',
           if (movies.isNotEmpty) 'trending',
           if (tvShows.isNotEmpty) 'series',
@@ -784,12 +788,12 @@ class ApiService {
         ),
       'topRated' => ('movie/top_rated', 'movie', false),
       'action' => (
-          'discover/movie?with_genres=28,53&sort_by=popularity.desc',
+          'discover/movie?with_genres=28,53&sort_by=popularity.desc&release_date.lte=$today',
           'movie',
           false
         ),
       'hollywood' => (
-          'discover/movie?with_original_language=en&sort_by=revenue.desc',
+          'discover/movie?with_original_language=en&sort_by=revenue.desc&release_date.lte=$today',
           'movie',
           false
         ),
@@ -799,7 +803,7 @@ class ApiService {
           true
         ),
       'anime' => (
-          'discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc',
+          'discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&first_air_date.lte=$today',
           'tv',
           false
         ),
@@ -896,7 +900,7 @@ class ApiService {
   }) async {
     final imdb = (imdbId != null && imdbId.isNotEmpty)
         ? imdbId
-        : (tmdbId == 1399 ? 'tt0944947' : null);
+        : (tmdbId == 1399 && isTv ? 'tt0944947' : null);
     if (imdb == null) return false;
     final baseKey = _hdHindiCacheKey(imdb, isTv, season, episode);
     final s = season.toString().padLeft(2, '0');
@@ -996,7 +1000,7 @@ class ApiService {
     final config = ServerConfigService.current;
     final imdb = (imdbId != null && imdbId.isNotEmpty)
         ? imdbId
-        : (id == 1399 ? 'tt0944947' : null);
+        : (id == 1399 && isTv ? 'tt0944947' : null);
     final List<StreamServer> list = [];
 
     void addServer(String configId, String label, String quality, String url) {

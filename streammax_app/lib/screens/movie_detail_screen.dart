@@ -834,7 +834,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
   }
 
-  bool get _isGameOfThrones => _currentMovie.id == 1399;
+  bool get _isGameOfThrones =>
+      _currentMovie.id == 1399 && _currentMovie.mediaType == 'tv';
 
   /// Game of Thrones Hindi: straight to the HDHub4u season list
   /// (Season 1-8 Hindi full episodes in one place).
@@ -1381,7 +1382,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           ],
                         ),
                       )
-                    else if (_currentMovie.id == 71446 ||
+                    else if ((_currentMovie.id == 71446 &&
+                            _currentMovie.mediaType == 'tv') ||
                         _currentMovie.isSouthIndian ||
                         _currentMovie.isHindiDubbed ||
                         _currentMovie.prefersHindiDubByDefault ||
@@ -1842,7 +1844,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           // NetMirror is only a 10-minute video preview
                           // (verified 2026-12-18), so Hindi full episodes
                           // come from Providers dual-audio season packs.
-                          _currentMovie.id == 1399
+                          _isGameOfThrones
                               ? '🇮🇳 Hindi — All Seasons Full Episodes'
                               : 'Providers — Dual Audio Downloads',
                           style: TextStyle(

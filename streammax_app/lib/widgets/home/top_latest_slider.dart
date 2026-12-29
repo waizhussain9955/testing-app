@@ -345,8 +345,10 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
                     color: const Color(0xFFE50914),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Text(
-                    'NOW PLAYING IN CINEMAS',
+                  child: Text(
+                    movie.isUpcoming
+                        ? 'COMING SOON'
+                        : 'NOW PLAYING IN CINEMAS',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 9.5,

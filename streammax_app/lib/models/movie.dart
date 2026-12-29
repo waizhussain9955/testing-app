@@ -263,26 +263,13 @@ class Movie {
   /// 94796 = Crash Landing on You, 135157 = Alchemy of Souls,
   /// 67915 = Guardian: The Lonely and Great God (Goblin), 117376 = Vincenzo
   /// (Hindi dubs mapped in MovieBoxService._knownHindiDubs).
-  bool get prefersHindiDubByDefault =>
-      isHindi ||
-      isHindiDubbed ||
-      isSouthIndian ||
-      id == 71446 ||
-      id == 22 ||
-      id == 58 ||
-      id == 285 ||
-      id == 1865 ||
-      id == 166426 ||
-      id == 299534 || // Avengers: Endgame (Encore Hindi, verified live)
-      id == 24428 || // The Avengers (2012) — NetMirror Hindi, verified live
-      id == 99861 || // Avengers: Age of Ultron — NetMirror Hindi, verified live
-      id == 299536 || // Avengers: Infinity War — NetMirror Hindi, verified live
-      id == 218539 ||
-      id == 215720 ||
-      id == 94796 ||
-      id == 135157 ||
-      id == 67915 ||
-      id == 117376;
+  bool get prefersHindiDubByDefault {
+    if (isHindi || isHindiDubbed || isSouthIndian) return true;
+    // Finding 156: TMDB movie/TV ids are separate namespaces.
+    const tvIds = {71446, 218539, 215720, 94796, 135157, 67915, 117376};
+    const movieIds = {22, 58, 285, 1865, 166426, 299534, 24428, 99861, 299536};
+    return mediaType == 'tv' ? tvIds.contains(id) : movieIds.contains(id);
+  }
 
   bool get isUpcoming {
     if (releaseDate != null && releaseDate!.isNotEmpty) {
