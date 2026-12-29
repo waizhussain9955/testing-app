@@ -13,6 +13,7 @@ import 'services/update_service.dart';
 import 'services/firebase_service.dart';
 import 'services/settings_service.dart';
 import 'services/server_config_service.dart';
+import 'services/server_score_service.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'services/ads_service.dart';
 import 'services/crash_log_service.dart';
@@ -61,6 +62,9 @@ void main() async {
   // Server list config from GitHub (servers.json). Fire-and-forget:
   // built-in defaults apply until it lands, launch never waits on it.
   ServerConfigService.ensureLoaded();
+  // Phone-local server score (Phase 4). Fire-and-forget; ranking
+  // uses it once loaded, defaults apply until then.
+  ServerScoreService.ensureLoaded();
   // AdMob (native + banner on home). Never blocks launch.
   MobileAds.instance.initialize().then((_) async {
     await AdsService.instance.loadCapState();

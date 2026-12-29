@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
 import 'server_config_service.dart';
+import 'server_score_service.dart';
 
 class ApiService {
   static const String tmdbFallbackUrl = 'https://api.themoviedb.org/3';
@@ -986,7 +987,14 @@ class ApiService {
       );
     }
 
-    for (final entry in config.ordered(hindi: isHindiAudio)) {
+    // Phase 4: phone-local score reorders inside each tier
+    // (visible 5 / backups / pool); tier lock still applies.
+    // Details and player both build from this one list, so the
+    // tapped Server number stays the player Server number.
+    for (final entry in config.ordered(
+      hindi: isHindiAudio,
+      adjustments: ServerScoreService.adjustments(hindi: isHindiAudio),
+    )) {
       // Same-language pool only (2026-12-29): language-specific
       // servers carry order >= 200 in the other language, so an
       // English list must never contain Hindi servers (and vice

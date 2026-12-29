@@ -1,0 +1,284 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+/// Phase 4 local server score (pure Dart, no Flutter imports, so
+/// tool/server_score_test.dart can run it standalone).
+///
+/// The phone itself records what really happened on THIS device:
+/// playback success, definite failure, heavy blocked ads, and slow
+/// starts, per server + language + region + device class. Ranking
+/// uses a small bounded adjustment (see [adjustmentFor]) inside the
+/// existing tier lock, so a backup can never jump the visible 5 on
+/// score alone, but a repeatedly failing visible server sinks below
+/// the next visible server and a proven one rises.
+///
+/// Failure memory + dobara mauqa (second chance):
+/// - A fresh failure adds a temporary extra demotion for 6 hours.
+/// - All evidence decays with a 30-day half-life and is dropped
+///   after 90 days, so a server that recovers climbs back by itself.
+/// - A success clears the fresh-failure demotion immediately.
+enum ServerScoreEvent { success, fail, ads, slow }
+
+class ServerScoreBucket {
+  int success;
+  int fail;
+  int ads;
+  int slow;
+  int lastAtMs;
+  int lastSuccessAtMs;
+  int lastFailAtMs;
+  int startMsTotal;
+  int startSamples;
+
+  ServerScoreBucket({
+    this.success = 0,
+    this.fail = 0,
+    this.ads = 0,
+    this.slow = 0,
+    this.lastAtMs = 0,
+    this.lastSuccessAtMs = 0,
+    this.lastFailAtMs = 0,
+    this.startMsTotal = 0,
+    this.startSamples = 0,
+  });
+
+  int get total => success + fail + ads + slow;
+
+  Map<String, Object?> toJson() => {
+        's': success,
+        'f': fail,
+        'a': ads,
+        'w': slow,
+        'last': lastAtMs,
+        'lastOk': lastSuccessAtMs,
+        'lastFail': lastFailAtMs,
+        'startTotal': startMsTotal,
+        'startN': startSamples,
+      };
+
+  static ServerScoreBucket? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    int v(String k) => raw[k] is num ? (raw[k] as num).toInt() : 0;
+    final b = ServerScoreBucket(
+      success: v('s'),
+      fail: v('f'),
+      ads: v('a'),
+      slow: v('w'),
+      lastAtMs: v('last'),
+      lastSuccessAtMs: v('lastOk'),
+      lastFailAtMs: v('lastFail'),
+      startMsTotal: v('startTotal'),
+      startSamples: v('startN'),
+    );
+    if (b.total <= 0 || b.lastAtMs <= 0) return null;
+    return b;
+  }
+}
+
+class ServerScoreLogic {
+  static const int maxAdjustment = 9;
+  static const double minSamples = 3;
+  static const int decayHalfLifeDays = 30;
+  static const int dropAfterDays = 90;
+  static const int freshFailHours = 6;
+  static const int maxBuckets = 200;
+
+  /// Bucket key: server|lang|region|device, e.g.
+  /// `vidlink|en|PK|phone`, `play4u|hi|PK|tv`.
+  static String key({
+    required String serverId,
+    required bool hindi,
+    required String region,
+    required String device,
+  }) =>
+      '$serverId|${hindi ? 'hi' : 'en'}|${_clean(region)}|${_clean(device)}';
+
+  static String _clean(String s) {
+    final t = s.trim().toUpperCase();
+    return t.isEmpty ? 'UNKNOWN' : t.replaceAll('|', '_');
+  }
+
+  static void record(
+    Map<String, ServerScoreBucket> buckets, {
+    required String serverId,
+    required bool hindi,
+    required String region,
+    required String device,
+    required ServerScoreEvent event,
+    required int nowMs,
+    int? startMs,
+  }) {
+    if (serverId.isEmpty) return;
+    final k = key(
+        serverId: serverId, hindi: hindi, region: region, device: device);
+    final b = buckets.putIfAbsent(k, ServerScoreBucket.new);
+    switch (event) {
+      case ServerScoreEvent.success:
+        b.success++;
+        b.lastSuccessAtMs = nowMs;
+        if (startMs != null && startMs >= 0 && startMs < 120000) {
+          b.startMsTotal += startMs;
+          b.startSamples++;
+        }
+      case ServerScoreEvent.fail:
+        b.fail++;
+        b.lastFailAtMs = nowMs;
+      case ServerScoreEvent.ads:
+        b.ads++;
+      case ServerScoreEvent.slow:
+        b.slow++;
+    }
+    b.lastAtMs = nowMs;
+    prune(buckets, nowMs);
+  }
+
+  /// Drop evidence older than [dropAfterDays] and cap bucket count
+  /// (oldest first), so prefs can never grow without bound.
+  static void prune(Map<String, ServerScoreBucket> buckets, int nowMs) {
+    final cutoff = nowMs - dropAfterDays * 24 * 60 * 60 * 1000;
+    buckets.removeWhere((_, b) => b.lastAtMs <= cutoff);
+    if (buckets.length > maxBuckets) {
+      final keys = buckets.keys.toList()
+        ..sort((a, b) => buckets[a]!.lastAtMs.compareTo(buckets[b]!.lastAtMs));
+      for (final k in keys.take(buckets.length - maxBuckets)) {
+        buckets.remove(k);
+      }
+    }
+  }
+
+  static double _decay(int lastAtMs, int nowMs) {
+    final ageDays = (nowMs - lastAtMs) / (24 * 60 * 60 * 1000);
+    if (ageDays <= 0) return 1;
+    return math.pow(0.5, ageDays / decayHalfLifeDays).toDouble();
+  }
+
+  /// Bounded ranking adjustment for one server in one language.
+  /// Negative = earlier, positive = later. Exact region+device
+  /// evidence counts double; other regions/devices on this phone
+  /// count half, so travel / a second form factor still helps but
+  /// never outweighs local proof. Fewer than [minSamples] weighted
+  /// events = no adjustment (one bad network moment moves nothing).
+  static int adjustmentFor(
+    Map<String, ServerScoreBucket> buckets, {
+    required String serverId,
+    required bool hindi,
+    required String region,
+    required String device,
+    required int nowMs,
+  }) {
+    final lang = hindi ? 'hi' : 'en';
+    final exactKey = key(
+        serverId: serverId, hindi: hindi, region: region, device: device);
+    var weightedTotal = 0.0;
+    var weightedBad = 0.0;
+    var freshFail = false;
+    buckets.forEach((k, b) {
+      final parts = k.split('|');
+      if (parts.length != 4 || parts[0] != serverId || parts[1] != lang) {
+        return;
+      }
+      final ageMs = nowMs - b.lastAtMs;
+      if (ageMs > dropAfterDays * 24 * 60 * 60 * 1000) return;
+      final weight = (k == exactKey ? 2.0 : 0.5) * _decay(b.lastAtMs, nowMs);
+      weightedTotal += b.total * weight;
+      weightedBad +=
+          (b.fail * 2.0 + b.ads * 0.7 + b.slow * 1.0 - b.success * 1.2) *
+              weight;
+      if (b.lastFailAtMs > b.lastSuccessAtMs &&
+          nowMs - b.lastFailAtMs <
+              freshFailHours * 60 * 60 * 1000 &&
+          nowMs >= b.lastFailAtMs) {
+        freshFail = true;
+      }
+    });
+    if (weightedTotal < minSamples) {
+      // Even without enough samples, a fail in the last 6 hours
+      // pushes the server a little back; it recovers on its own
+      // after that window (dobara mauqa) or instantly on success.
+      return freshFail ? 3 : 0;
+    }
+    var adj = (weightedBad / weightedTotal * maxAdjustment).round();
+    if (freshFail) adj += 3;
+    return adj.clamp(-maxAdjustment, maxAdjustment);
+  }
+
+  /// Adjustments for every server with evidence in this language.
+  static Map<String, int> adjustments(
+    Map<String, ServerScoreBucket> buckets, {
+    required bool hindi,
+    required String region,
+    required String device,
+    required int nowMs,
+  }) {
+    final lang = hindi ? 'hi' : 'en';
+    final ids = <String>{};
+    for (final k in buckets.keys) {
+      final parts = k.split('|');
+      if (parts.length == 4 && parts[1] == lang) ids.add(parts[0]);
+    }
+    final out = <String, int>{};
+    for (final id in ids) {
+      final adj = adjustmentFor(buckets,
+          serverId: id,
+          hindi: hindi,
+          region: region,
+          device: device,
+          nowMs: nowMs);
+      if (adj != 0) out[id] = adj;
+    }
+    return out;
+  }
+
+  static String encode(Map<String, ServerScoreBucket> buckets, int nowMs) {
+    prune(buckets, nowMs);
+    return jsonEncode({
+      'v': 1,
+      'buckets': buckets.map((k, b) => MapEntry(k, b.toJson())),
+    });
+  }
+
+  static Map<String, ServerScoreBucket> decode(String? raw, int nowMs) {
+    final out = <String, ServerScoreBucket>{};
+    if (raw == null || raw.isEmpty) return out;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return out;
+      final rawBuckets = decoded['buckets'];
+      if (rawBuckets is! Map) return out;
+      rawBuckets.forEach((k, v) {
+        if (k is! String) return;
+        final b = ServerScoreBucket.fromJson(v);
+        if (b != null) out[k] = b;
+      });
+    } catch (_) {
+      return <String, ServerScoreBucket>{};
+    }
+    prune(out, nowMs);
+    return out;
+  }
+
+  /// Anonymous report payload for the Workers /report endpoint.
+  /// No title, no user id, no device id: server + language +
+  /// region + device class + event only, so reports can never
+  /// identify what a person watched.
+  static Map<String, Object?> reportPayload({
+    required String serverId,
+    required bool hindi,
+    required String region,
+    required String device,
+    required ServerScoreEvent event,
+    required int nowMs,
+    int? startMs,
+  }) =>
+      {
+        'v': 1,
+        'server': serverId,
+        'lang': hindi ? 'hi' : 'en',
+        'region': _clean(region),
+        'device': _clean(device).toLowerCase(),
+        'event': event.name,
+        if (startMs != null && startMs >= 0 && startMs < 120000)
+          'startMs': startMs,
+        'ts': nowMs,
+      };
+}

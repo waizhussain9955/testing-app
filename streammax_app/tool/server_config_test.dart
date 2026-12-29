@@ -27,13 +27,13 @@ void main() {
   check(parsed != null, 'shipped servers.json parses');
   check(
     ids(parsed!.ordered(hindi: false)) ==
-        'vidlink,vidsrc-buzz,bingeapi,streamflix,xxiku,vidsrc-sh,videasy,embedmaster,viduki1,vidcore,vidup,vidsrc-pm,vidfast,moviebox,smashy,2embed,netmirror,hdhub4u,nxsha,screenscape,viduki2,play4u',
-    'english pool vidlink first, play4u last, disabled hidden',
+        'bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,hexa,cinemaos,vidmeth,vidly,embedmaster,moviebox,vidcore,videasy,vidsrc-sh,vidup,play4u,vumeto,vidrift,ollyembed,vidsrc-pk,flaxmovies,apiplayer,nxsha,zxcstream,hdhub4u,netmirror,screenscape',
+    'english visible5 bingeapi..beamcube, hindi tail last, disabled hidden',
   );
   check(
     ids(parsed.ordered(hindi: true)) ==
-        'play4u,hdhub4u,screenscape,viduki2,moviebox,vidlink,bingeapi,streamflix,nxsha,xxiku,netmirror,smashy,vidfast,vidsrc-sh,videasy,embedmaster,viduki1,vidcore,vidup,vidsrc-pm,2embed,vidsrc-buzz',
-    'hindi pool play4u first, hdhub4u second, nxsha demoted to pool',
+        'play4u,vumeto,vidrift,ollyembed,vidsrc-pk,flaxmovies,apiplayer,nxsha,zxcstream,hdhub4u,embedmaster,moviebox,netmirror,screenscape,vidcore,vidup,bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,hexa,cinemaos,vidmeth,vidly,videasy,vidsrc-sh',
+    'hindi visible5 play4u..vidsrc-pk, english tail last',
   );
   check(
     ids(ServerConfig.defaults.ordered(hindi: false)) ==
@@ -89,7 +89,7 @@ void main() {
 
   check(
     parsed.byId('nxsha')!.buildUrl(tmdbId: 657644) ==
-        'https://nxsha.space/embed/movie/657644?lang=hi',
+        'https://web.nxsha.app/embed/movie/657644',
     'nxsha hindi movie url',
   );
   check(
@@ -154,8 +154,9 @@ void main() {
   check(!editedParsed!.isVisible('vidfast'), 'disabled hides server');
   check(!editedParsed.isVisible('netmirror'), 'dead hides server');
   check(
-    editedParsed.ordered(hindi: false).first.id == 'vidsrc-buzz',
-    'slow vidlink pushed behind buzz in english order',
+    ids(editedParsed.ordered(hindi: false)).indexOf('vidlink') >
+        ids(editedParsed.ordered(hindi: false)).indexOf('xpass'),
+    'slow vidlink pushed behind xpass in english order',
   );
 
   // Invalid inputs keep defaults (tryParse null).
@@ -201,7 +202,7 @@ void main() {
     'duplicate id first wins',
   );
   check(
-    future.byId('vidlink')!.label == 'VidLink HD',
+    future.byId('vidlink')!.label == 'HD Server',
     'known id missing fields fall back to defaults',
   );
   check(
@@ -249,7 +250,7 @@ void main() {
   );
   check(typo != null, 'wrong-typed fields do not reject whole config');
   check(
-    typo!.byId('vidlink')!.label == 'VidLink HD',
+    typo!.byId('vidlink')!.label == 'HD Server',
     'wrong-typed label falls back to default',
   );
   check(typo.isVisible('vidlink'), 'wrong-typed status falls back alive');
@@ -258,7 +259,7 @@ void main() {
   // Finding 57: cache usability (age / app version / config version).
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   bool usable({
-    int version = 1,
+    int version = 4,
     int? savedAtMs,
     int? savedApp = 8,
     int currentApp = 8,
@@ -293,6 +294,75 @@ void main() {
   check(
     !usable(savedAtMs: nowMs + const Duration(days: 1).inMilliseconds),
     'future-dated cache rejected',
+  );
+
+  // Phase 3: backend block parses; empty workersUrl = GitHub-only,
+  // mirror is the second source; junk URLs fall back safely.
+  check(parsed.version == 4, 'shipped config version 4');
+  check(parsed.backend.workersUrl.isEmpty, 'workersUrl empty = not deployed');
+  check(
+    parsed.backend.mirrorConfigUrl.contains('cdn.jsdelivr.net'),
+    'mirror second source present',
+  );
+  final badBackend = ServerConfig.tryParse(json.encode({
+    'version': 4,
+    'backend': {
+      'workersUrl': 'http://evil.example.com',
+      'mirrorConfigUrl': 'not a url',
+    },
+    'servers': [
+      {'id': 'vidlink'},
+    ],
+  }));
+  check(badBackend!.backend.workersUrl.isEmpty,
+      'non-https workersUrl rejected');
+  check(badBackend.backend.mirrorConfigUrl.contains('jsdelivr'),
+      'junk mirror falls back to default mirror');
+  final goodBackend = ServerConfig.tryParse(json.encode({
+    'version': 4,
+    'backend': {'workersUrl': 'https://streammax-backend.example.workers.dev/'},
+    'servers': [
+      {'id': 'vidlink'},
+    ],
+  }));
+  check(
+    goodBackend!.backend.workersUrl ==
+        'https://streammax-backend.example.workers.dev',
+    'valid workersUrl accepted, trailing slash trimmed',
+  );
+
+  // Phase 3: health fields are used in ranking, not just stored.
+  final health = ServerConfig.tryParse(json.encode({
+    'version': 4,
+    'servers': [
+      {'id': 'bingeapi', 'status': 'slow', 'consecutiveFailures': 2, 'lastLatencyMs': 7000},
+      {'id': 'streamflix'},
+    ],
+  }));
+  check(health!.byId('bingeapi')!.healthPenalty == 12,
+      'health penalty from failures + latency');
+  check(
+    ids(health.ordered(hindi: false)).indexOf('streamflix') <
+        ids(health.ordered(hindi: false)).indexOf('bingeapi'),
+    'unhealthy visible server sinks below healthy next server',
+  );
+
+  // Phase 4: local score reorders inside tier, tier lock holds:
+  // a proven backup never jumps the visible 5.
+  final scored = parsed.ordered(
+    hindi: false,
+    adjustments: const {
+      'beamcube': 9,
+      'vidfast': -9,
+      'bingeapi': 9,
+      'streamflix': -9,
+    },
+  );
+  check(scored.first.id == 'streamflix',
+      'score demotes failing visible server inside tier');
+  check(
+    ids(scored).indexOf('vidfast') > ids(scored).indexOf('beamcube'),
+    'proven backup stays behind visible 5 (tier lock)',
   );
 
   stdout.writeln('ALL $_checks CHECKS PASSED');

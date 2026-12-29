@@ -118,3 +118,16 @@ GitHub checks every server by itself **every 6 hours**
 - To pin a status by hand so the checker never changes it, add
   `"manualStatus": true` to that server and set `"status"`
   yourself. Remove the line to hand control back.
+
+## Backend Phase 3/4 (2026-12-29)
+
+- `backend.workersUrl`: khali = GitHub-only mode (abhi ki halat).
+  `workers/` deploy karke URL yahan likho to app pehle Worker
+  `/config` legi, fail par GitHub raw, phir `backend.mirrorConfigUrl`
+  (jsDelivr mirror), phir phone cache, phir built-in defaults.
+  Deploy steps: `workers/README.md`. Detail: `BACKEND-PHASE34.md`.
+- Health fields (`status`, `consecutiveFailures`, `lastLatencyMs`)
+  ab app ranking mein use hote hain: slow/failing server peeche.
+- Phone apna local score (success/fail/ads/slow, region/device
+  bucket) ranking mein lagata hai, tier lock ke andar. Anonymous
+  reports queue hoti hain; Workers URL set hote hi bheji jati hain.

@@ -4,6 +4,7 @@ import '../../models/movie.dart';
 import '../api_service.dart';
 import '../server_config_service.dart';
 import '../server_failure_memory.dart';
+import '../server_score_service.dart';
 import '../moviebox_service.dart';
 import '../netmirror_service.dart';
 import '../../providers/hdhub4u_provider.dart';
@@ -14,6 +15,20 @@ enum StreamMediaKind { hls, mp4, embed, invalid }
 /// Resolves authorized streaming servers for Movies & TV Episodes,
 /// validates URLs, and distinguishes HLS, MP4, and WebView embed playback.
 class StreamResolverService {
+  /// Per-movie probe cache (Phase 3): a title opened again in the
+  /// same session does not re-probe every embed. Confirmed-ok is
+  /// cached 6 hours, inconclusive 30 minutes; rejects are not
+  /// cached here because failure memory already hides them for
+  /// 1-7 days. Key: media|tmdb|season|episode|configId|configVersion
+  /// (a servers.json version bump re-probes with fresh URLs).
+  static final Map<String, ({_ProbeVerdict verdict, int expiryMs})>
+      _probeCache = {};
+
+  static String _probeCacheKey(
+          Movie movie, bool isTv, int season, int episode, String configId) =>
+      '${isTv ? 'tv' : 'movie'}|${movie.id}|$season|$episode|$configId'
+      '|v${ServerConfigService.current.version}';
+
   /// Determines playback type safely using [Uri.tryParse].
   static StreamMediaKind detectMediaKind(String rawUrl) {
     final trimmed = rawUrl.trim();
@@ -229,6 +244,11 @@ class StreamResolverService {
     await ServerFailureMemory.ensureLoaded()
         .timeout(const Duration(seconds: 1), onTimeout: () {})
         .catchError((_) {});
+    // Local score must be loaded before generateServers ranking
+    // is trusted in the player (main also loads it at launch).
+    await ServerScoreService.ensureLoaded()
+        .timeout(const Duration(seconds: 1), onTimeout: () {})
+        .catchError((_) {});
     final mediaType = isTv ? 'tv' : 'movie';
     // Failure-memory scope (Finding 41): language mode + config
     // version, so a Hindi-mode failure does not hide the server
@@ -259,8 +279,31 @@ class StreamResolverService {
             entry.id != 'vidsrc-buzz';
       }).toList();
       if (embedServers.isNotEmpty) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        _probeCache.removeWhere((_, v) => v.expiryMs <= nowMs);
+        Future<_ProbeVerdict> probeCached(StreamServer server) async {
+          final configId = server.configId;
+          if (configId == null) return _embedProbe(server.url, movie);
+          final cacheKey =
+              _probeCacheKey(movie, isTv, season, episode, configId);
+          final hit = _probeCache[cacheKey];
+          if (hit != null && hit.expiryMs > nowMs) return hit.verdict;
+          final verdict = await _embedProbe(server.url, movie);
+          if (verdict == _ProbeVerdict.ok ||
+              verdict == _ProbeVerdict.inconclusive) {
+            _probeCache[cacheKey] = (
+              verdict: verdict,
+              expiryMs: nowMs +
+                  (verdict == _ProbeVerdict.ok
+                      ? const Duration(hours: 6).inMilliseconds
+                      : const Duration(minutes: 30).inMilliseconds),
+            );
+          }
+          return verdict;
+        }
+
         final results = await Future.wait<_ProbeVerdict>(
-          embedServers.map((s) => _embedProbe(s.url, movie)),
+          embedServers.map(probeCached),
         ).timeout(
           const Duration(milliseconds: 1800),
           onTimeout: () => List<_ProbeVerdict>.filled(

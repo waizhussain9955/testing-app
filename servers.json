@@ -1,7 +1,12 @@
 {
-  "version": 3,
+  "version": 4,
   "updated": "2026-12-29",
-  "note": "StreamMax backend Phase 1 (2026-12-29): Hindi visible Play4u,VUMETO,Vidrift,OllyEmbed,VidSrc.pk; Hindi backup FlaxMovies,APIPlayer,Nxsha,ZxcStream. English visible BingeAPI,StreamFlix,VidLink,XPass,BeamCube; English backup VidFast,Hexa,CinemaOS,VidMeth,Vidly. App mein naam chhupe, sirf Server 1-5; asal naam notes mein. Fail server disabled. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
+  "note": "StreamMax backend Phase 1 (2026-12-29): Hindi visible Play4u,VUMETO,Vidrift,OllyEmbed,VidSrc.pk; Hindi backup FlaxMovies,APIPlayer,Nxsha,ZxcStream. English visible BingeAPI,StreamFlix,VidLink,XPass,BeamCube; English backup VidFast,Hexa,CinemaOS,VidMeth,Vidly. App mein naam chhupe, sirf Server 1-5; asal naam notes mein. Fail server disabled. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}. Phase 3/4 (2026-12-29): backend block (workersUrl khali = GitHub-only mode, mirror = jsDelivr dusra source), health fields app ranking mein use, phone local score.",
+  "backend": {
+    "workersUrl": "",
+    "mirrorConfigUrl": "https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json",
+    "note": "workersUrl khali rakho jab tak workers/ deploy na ho. Deploy ke baad yahan Worker URL (https://...workers.dev) likh do, app khud Workers config + report use karegi, app update nahi chahiye. Mirror dusra free source hai."
+  },
   "servers": [
     {
       "id": "bingeapi",

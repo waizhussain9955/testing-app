@@ -25,6 +25,16 @@ class ServerConfigEntry {
   final String? tvUrlTemplate;
   final String? notes;
 
+  /// Health evidence from the automatic checker (servers.json),
+  /// used in ranking: a server already failing/slow in checks is
+  /// pushed back before the phone wastes a tap on it. Null/0 when
+  /// the checker has not reported (built-in defaults).
+  final int? lastLatencyMs;
+  final int consecutiveFailures;
+  final int consecutiveSlow;
+  final int consecutiveInconclusive;
+  final String? lastChecked;
+
   const ServerConfigEntry({
     required this.id,
     required this.label,
@@ -38,6 +48,11 @@ class ServerConfigEntry {
     this.movieUrlTemplate,
     this.tvUrlTemplate,
     this.notes,
+    this.lastLatencyMs,
+    this.consecutiveFailures = 0,
+    this.consecutiveSlow = 0,
+    this.consecutiveInconclusive = 0,
+    this.lastChecked,
   });
 
   bool get isVisible => enabled && status != 'dead';
@@ -48,12 +63,32 @@ class ServerConfigEntry {
       ? labelHindi!
       : label;
 
-  /// Lower sorts earlier. A 'slow' server is pushed 6 points back so a
-  /// lagging backup never jumps ahead of a healthy one, while the
-  /// spaced order numbers (10, 20, 30...) keep it from crossing a
-  /// pinned position such as HD Hindi last in English mode (200). Orders are spaced 10 apart (5 for the buzz/screenscape slots, still > 6 apart from slow neighbours where it matters).
+  /// Lower sorts earlier. Health status is used, not just stored:
+  /// 'slow' pushes 6 points back, each consecutive checker failure
+  /// (before it turns 'dead' and hides) pushes 2 more (cap 4), and
+  /// a very slow checker latency (>= 6s) pushes 2 more. Total
+  /// health penalty is capped at 12 (enough to sink one slot
+  /// inside a tier) and [ServerConfig.ordered]
+  /// sorts inside tiers, so health/score can reorder a tier but a
+  /// backup still cannot jump the visible 5 (tier lock).
+  int get healthPenalty {
+    var penalty = status == 'slow' ? 6 : 0;
+    penalty += consecutiveFailures.clamp(0, 2) * 2;
+    if ((lastLatencyMs ?? 0) >= 6000) penalty += 2;
+    return penalty.clamp(0, 12);
+  }
+
   int sortKey({required bool hindi}) =>
-      (hindi ? orderHindi : orderEnglish) + (status == 'slow' ? 6 : 0);
+      (hindi ? orderHindi : orderEnglish) + healthPenalty;
+
+  /// Ranking tier from the raw order (mirrors the player probe
+  /// tier lock): visible 5, named backups, then the pool/tail.
+  int tier({required bool hindi}) {
+    final order = hindi ? orderHindi : orderEnglish;
+    if (order <= 50) return 0;
+    if (order <= (hindi ? 90 : 100)) return 1;
+    return 2;
+  }
 
   /// Fills {tmdb} {imdb} {season} {episode} {season2} {episode2}
   /// placeholders. Returns null when a needed value is missing or the
@@ -110,11 +145,68 @@ class ServerConfigEntry {
 ///   (that is how a future backup server is added by config alone);
 ///   unknown providers are ignored because no in-app resolver exists.
 /// - enabled=false or status=dead hides the server.
+/// Backend endpoints from servers.json `backend` block (Phase 3).
+///
+/// - [workersUrl]: Cloudflare Workers base URL, empty until Abdul
+///   deploys workers/ and pastes the URL into servers.json. Empty
+///   means GitHub-only mode: config from GitHub raw / mirror,
+///   reports stay queued on the phone, nothing else changes.
+/// - [mirrorConfigUrl]: second config source (jsDelivr mirror of
+///   the same GitHub file) so one dead source cannot freeze the
+///   server list. Free, no account.
+class BackendConfig {
+  final String workersUrl;
+  final String mirrorConfigUrl;
+
+  const BackendConfig({
+    this.workersUrl = '',
+    this.mirrorConfigUrl =
+        'https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json',
+  });
+
+  static const BackendConfig defaults = BackendConfig();
+
+  /// Only plain https URLs with a real host are accepted; anything
+  /// else (typo, http, credentials in URL) falls back to defaults
+  /// so a bad config edit cannot point the app at a junk endpoint.
+  static String? validHttpsUrl(Object? raw) {
+    if (raw is! String) return null;
+    final t = raw.trim();
+    if (t.isEmpty) return '';
+    final uri = Uri.tryParse(t);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        !uri.host.contains('.') ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    return t.endsWith('/') ? t.substring(0, t.length - 1) : t;
+  }
+
+  static BackendConfig tryParse(Object? raw) {
+    if (raw is! Map) return defaults;
+    final workers = validHttpsUrl(raw['workersUrl']);
+    final mirror = validHttpsUrl(raw['mirrorConfigUrl']);
+    return BackendConfig(
+      workersUrl: workers ?? '',
+      mirrorConfigUrl: (mirror == null || mirror.isEmpty)
+          ? defaults.mirrorConfigUrl
+          : mirror,
+    );
+  }
+}
+
 class ServerConfig {
   final int version;
   final List<ServerConfigEntry> servers;
+  final BackendConfig backend;
 
-  const ServerConfig({required this.version, required this.servers});
+  const ServerConfig({
+    required this.version,
+    required this.servers,
+    this.backend = BackendConfig.defaults,
+  });
 
   ServerConfigEntry? byId(String id) {
     for (final s in servers) {
@@ -126,10 +218,25 @@ class ServerConfig {
   bool isVisible(String id) => byId(id)?.isVisible ?? false;
 
   /// Visible servers in display order for the mode.
-  List<ServerConfigEntry> ordered({required bool hindi}) {
+  ///
+  /// [adjustments] is the phone-local Phase 4 score (server id ->
+  /// -9..+9). Sorting is tier-first (visible 5 / backups / pool),
+  /// then order + health penalty + local score inside the tier:
+  /// proven/failing evidence reorders servers the user sees, but
+  /// no backup overtakes the visible 5 and the Hindi/English tail
+  /// stays last, exactly like the probe tier lock.
+  List<ServerConfigEntry> ordered({
+    required bool hindi,
+    Map<String, int> adjustments = const {},
+  }) {
     final visible = servers.where((s) => s.isVisible).toList();
+    int keyOf(ServerConfigEntry e) =>
+        e.sortKey(hindi: hindi) +
+        (adjustments[e.id] ?? 0).clamp(-9, 9);
     visible.sort((a, b) {
-      final cmp = a.sortKey(hindi: hindi).compareTo(b.sortKey(hindi: hindi));
+      final byTier = a.tier(hindi: hindi).compareTo(b.tier(hindi: hindi));
+      if (byTier != 0) return byTier;
+      final cmp = keyOf(a).compareTo(keyOf(b));
       if (cmp != 0) return cmp;
       return a.id.compareTo(b.id);
     });
@@ -139,7 +246,7 @@ class ServerConfig {
   /// Built-in defaults, identical to the shipped servers.json, so the
   /// app behaves the same offline / before the first fetch lands.
   static const ServerConfig defaults = ServerConfig(
-    version: 3,
+    version: 4,
     servers: [
       ServerConfigEntry(
         id: 'bingeapi',
@@ -630,6 +737,21 @@ class ServerConfig {
               movieUrlTemplate: movieTemplate,
               tvUrlTemplate: tvTemplate,
               notes: softString(map['notes']),
+              lastLatencyMs: map['lastLatencyMs'] is num
+                  ? (map['lastLatencyMs'] as num).toInt()
+                  : fallback?.lastLatencyMs,
+              consecutiveFailures: map['consecutiveFailures'] is num
+                  ? (map['consecutiveFailures'] as num).toInt()
+                  : (fallback?.consecutiveFailures ?? 0),
+              consecutiveSlow: map['consecutiveSlow'] is num
+                  ? (map['consecutiveSlow'] as num).toInt()
+                  : (fallback?.consecutiveSlow ?? 0),
+              consecutiveInconclusive:
+                  map['consecutiveInconclusive'] is num
+                  ? (map['consecutiveInconclusive'] as num).toInt()
+                  : (fallback?.consecutiveInconclusive ?? 0),
+              lastChecked:
+                  softString(map['lastChecked']) ?? fallback?.lastChecked,
             ),
           );
         } catch (_) {
@@ -651,7 +773,11 @@ class ServerConfig {
       for (final known in defaults.servers) {
         if (!presentIds.contains(known.id)) entries.add(known);
       }
-      return ServerConfig(version: version, servers: entries);
+      return ServerConfig(
+        version: version,
+        servers: entries,
+        backend: BackendConfig.tryParse(decoded['backend']),
+      );
     } catch (_) {
       return null;
     }

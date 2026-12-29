@@ -12,6 +12,8 @@ import '../services/moviebox_service.dart';
 import '../services/netmirror_service.dart';
 import '../services/server_config_service.dart';
 import '../services/server_failure_memory.dart';
+import '../services/server_score_logic.dart';
+import '../services/server_score_service.dart';
 import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
 import '../services/player/stream_resolver_service.dart';
@@ -122,6 +124,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   final Set<String> _triedConfigIds = <String>{};
   bool _userPinnedServer = false;
   int _activeLoadToken = 0;
+
+  // Phase 4 local score signals for the current load: when it
+  // started (slow-start detection) and how many ad/unsafe
+  // navigations the blocker stopped (heavy-ads detection).
+  DateTime? _serverLoadStartedAt;
+  int _adsBlockedThisLoad = 0;
+  int _adsScoreRecordedToken = -1;
   String? _activeStreamCleanUrl;
 
   String? _netMirrorStreamUrl;
@@ -754,6 +763,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!mounted) return;
     _loadWatchdogTimer?.cancel();
     _clearCurrentServerFailure();
+    // Phase 4: proven success on this phone. A start slower than
+    // 8s also records slow, so a laggy-but-working server sinks
+    // below a fast one without being treated as failed.
+    final startMs = _serverLoadStartedAt == null
+        ? null
+        : DateTime.now().difference(_serverLoadStartedAt!).inMilliseconds;
+    _recordServerScore(ServerScoreEvent.success, startMs: startMs);
+    if (startMs != null && startMs > 8000) {
+      _recordServerScore(ServerScoreEvent.slow, startMs: startMs);
+    }
     if ((widget.autoDownloadOnPlay && !_autoDownloadDone) ||
         _pendingAutoDownload) {
       _autoDownloadDone = true;
@@ -977,8 +996,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     // days <= 0 means do not remember at all (a user-pinned
     // server that merely timed out: the network, not the server,
-    // may be at fault, and the user chose this server).
-    if (days <= 0) return;
+    // may be at fault, and the user chose this server). The local
+    // score still notes it as slow, never as a definite fail.
+    if (days <= 0) {
+      _recordServerScore(ServerScoreEvent.slow);
+      return;
+    }
+    _recordServerScore(ServerScoreEvent.fail);
     ServerFailureMemory.recordFailure(
       mediaType: widget.movie.mediaType == 'tv' ? 'tv' : 'movie',
       tmdbId: widget.movie.id,
@@ -988,6 +1012,34 @@ class _PlayerScreenState extends State<PlayerScreen>
       days: days,
       scope: _failureScope,
     );
+  }
+
+  /// Phase 4: record this load's outcome in the phone-local
+  /// server score (ranking + anonymous report queue). Heavy ads
+  /// (>= 3 blocked ad navigations in one load) record once per
+  /// load alongside the success/fail outcome.
+  void _recordServerScore(ServerScoreEvent event, {int? startMs}) {
+    if (_isOfflineMode) return;
+    if (_selectedServerIndex < 0 ||
+        _selectedServerIndex >= _currentServers.length) {
+      return;
+    }
+    final configId = _currentServers[_selectedServerIndex].configId;
+    ServerScoreService.record(
+      configId: configId,
+      hindi: _isHindiAudio,
+      event: event,
+      startMs: startMs,
+    );
+    if (_adsBlockedThisLoad >= 3 &&
+        _adsScoreRecordedToken != _activeLoadToken) {
+      _adsScoreRecordedToken = _activeLoadToken;
+      ServerScoreService.record(
+        configId: configId,
+        hindi: _isHindiAudio,
+        event: ServerScoreEvent.ads,
+      );
+    }
   }
 
   void _clearCurrentServerFailure() {
@@ -1831,6 +1883,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _setupStreamingController() {
     if (_streamingSetupDone) return;
     _streamingSetupDone = true;
+    _serverLoadStartedAt = DateTime.now();
+    _adsBlockedThisLoad = 0;
     _contentNotFound = false;
     _allMirrorsExhausted = false;
     _playbackStarted = false;
@@ -1915,11 +1969,13 @@ class _PlayerScreenState extends State<PlayerScreen>
               request.url, _activeStreamCleanUrl)) {
             debugPrint(
                 '[AdBlocker] Blocked provider homepage escape: ${request.url}');
+            _adsBlockedThisLoad++;
             return NavigationDecision.prevent;
           }
           if (!request.isMainFrame) {
             if (!AdBlockerService.isSafeSubframeUrl(request.url)) {
               debugPrint('[AdBlocker] Blocked ad/unsafe subframe: ${request.url}');
+              _adsBlockedThisLoad++;
               return NavigationDecision.prevent;
             }
             return NavigationDecision.navigate;
@@ -1927,6 +1983,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
           if (!AdBlockerService.isTrustedNavigationUrl(request.url)) {
             debugPrint('[AdBlocker] Blocked untrusted redirect: ${request.url}');
+            _adsBlockedThisLoad++;
             return NavigationDecision.prevent;
           }
 
@@ -2292,6 +2349,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!force && !auto && index == _selectedServerIndex) return;
     _prepareResumeForReload();
     _activeLoadToken++;
+    _serverLoadStartedAt = DateTime.now();
+    _adsBlockedThisLoad = 0;
     _loadWatchdogTimer?.cancel();
     setState(() {
       _selectedServerIndex = index;
