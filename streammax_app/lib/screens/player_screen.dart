@@ -2821,6 +2821,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             widget.movie.isHindi ||
             widget.movie.isHindiDubbed ||
             widget.movie.isSouthIndian ||
+            widget.movie.prefersHindiDubByDefault ||
             _isHindiAudio);
 
     return OrientationBuilder(

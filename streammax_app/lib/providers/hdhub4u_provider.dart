@@ -157,12 +157,17 @@ class HdHub4uProvider implements ContentProvider {
   }
 
   @override
+  // Finding 146: one normalization for query, slug and titles.
+  static List<String> _normWords(String raw) => raw
+      .toLowerCase()
+      .replaceAll("'", '')
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .split(' ')
+      .where((w) => w.isNotEmpty)
+      .toList();
+
   Future<List<ProviderListing>> search(String query) async {
-    final words = query
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
+    final words = _normWords(query);
     if (words.isEmpty) return [];
     // Primary path: match the query against every post-URL slug in the
     // sitemap. This finds old titles (e.g. Game of Thrones) that the
@@ -189,8 +194,8 @@ class HdHub4uProvider implements ContentProvider {
       final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
       if (segments.isEmpty) continue;
       final slug = segments.last;
-      final hay = slug.toLowerCase().replaceAll('-', ' ');
-      if (!words.every((w) => hay.contains(w))) continue;
+      final hayWords = _normWords(slug).toSet();
+      if (!words.every(hayWords.contains)) continue;
       results.add(ProviderListing.fromSlug(
         slug: slug,
         postUrl: url,
@@ -215,15 +220,11 @@ class HdHub4uProvider implements ContentProvider {
           .timeout(const Duration(seconds: 10));
       if (res.statusCode != 200) return [];
       final all = _parseSearchPage(res.body);
-      final words = query
-          .toLowerCase()
-          .split(RegExp(r'\s+'))
-          .where((w) => w.isNotEmpty)
-          .toList();
+      final words = _normWords(query);
       if (words.isEmpty) return all;
       return all.where((l) {
-        final title = l.title.toLowerCase();
-        return words.every((w) => title.contains(w));
+        final titleWords = _normWords(l.title).toSet();
+        return words.every(titleWords.contains);
       }).toList();
     } catch (_) {
       return [];
@@ -414,8 +415,27 @@ class HdHub4uProvider implements ContentProvider {
         return value;
       }
 
+      // Finding 147: season/kind/year/title are hard gates.
       final ranked = listings.where((l) {
+        final hay = '${l.title} ${l.postUrl}'.toLowerCase();
+        if (!titleWords.every(
+            (w) => _normWords(hay).toSet().contains(w))) {
+          return false;
+        }
         if (isTv && l.mediaKind == 'movie') return false;
+        if (!isTv && l.mediaKind == 'tv') return false;
+        if (isTv) {
+          final seasonRe =
+              RegExp('(season\\s*0?$season\\b|s0?$season\\b)');
+          if (!seasonRe.hasMatch(hay)) return false;
+        }
+        final listingYear = int.tryParse(l.year);
+        final wantedYear = int.tryParse(year);
+        if (listingYear != null &&
+            wantedYear != null &&
+            (listingYear - wantedYear).abs() > 1) {
+          return false;
+        }
         return true;
       }).toList()
         ..sort((a, b) => score(b).compareTo(score(a)));

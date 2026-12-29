@@ -20,6 +20,11 @@ class MovieBoxService {
   static final Map<String, String> _streamCache = {};
   static String? _cachedToken;
   static DateTime? _tokenFetchedAt;
+  static Future<void>? _tokenInFlight;
+  static void _invalidateToken() {
+    _cachedToken = null;
+    _tokenFetchedAt = null;
+  }
 
   static const Map<String, String> _baseHeaders = {
     'Origin': 'https://movie-box.co',
@@ -211,6 +216,8 @@ class MovieBoxService {
     if (_cachedToken == null ||
         _tokenFetchedAt == null ||
         now.difference(_tokenFetchedAt!).inMinutes >= 20) {
+      // Finding 149: single in-flight token fetch.
+      _tokenInFlight ??= () async {
       try {
         final tokenRes = await http
             .get(
@@ -220,6 +227,7 @@ class MovieBoxService {
               headers: _baseHeaders,
             )
             .timeout(const Duration(seconds: 6));
+        if (tokenRes.statusCode != 200) return;
         final xUser = tokenRes.headers['x-user'];
         if (xUser != null && xUser.isNotEmpty) {
           final parsed = json.decode(xUser) as Map<String, dynamic>;
@@ -231,7 +239,11 @@ class MovieBoxService {
         }
       } catch (e) {
         debugPrint('[MovieBox] Token fetch notice: $e');
+      } finally {
+        _tokenInFlight = null;
       }
+      }();
+      await _tokenInFlight;
     }
 
     return {
@@ -428,6 +440,7 @@ class MovieBoxService {
     String preferredQuality = '720p',
     bool isHindiDubConfirmed = false,
     int? expectedRuntimeMinutes,
+    bool retriedAuth = false,
   }) async {
     final uri = isTv
         ? Uri.parse(
@@ -459,6 +472,21 @@ class MovieBoxService {
         )
         .timeout(const Duration(seconds: 8));
 
+    if ((res.statusCode == 401 || res.statusCode == 403) && !retriedAuth) {
+      _invalidateToken();
+      return _fetchPlayForSubject(
+        subjectId: subjectId,
+        detailPath: detailPath,
+        authHeaders: await _getAuthHeaders(),
+        isTv: isTv,
+        season: season,
+        episode: episode,
+        preferredQuality: preferredQuality,
+        isHindiDubConfirmed: isHindiDubConfirmed,
+        expectedRuntimeMinutes: expectedRuntimeMinutes,
+        retriedAuth: true,
+      );
+    }
     if (res.statusCode != 200) return null;
     final data = json.decode(res.body);
     final rawStreams = data['data']?['streams'];
@@ -484,8 +512,9 @@ class MovieBoxService {
 
   static Future<List<dynamic>> _searchKeyword(
     String keyword,
-    Map<String, String> authHeaders,
-  ) async {
+    Map<String, String> authHeaders, {
+    bool retriedAuth = false,
+  }) async {
     try {
       final res = await http
           .post(
@@ -501,6 +530,11 @@ class MovieBoxService {
             })),
           )
           .timeout(const Duration(seconds: 8));
+      if ((res.statusCode == 401 || res.statusCode == 403) && !retriedAuth) {
+        _invalidateToken();
+        return _searchKeyword(keyword, await _getAuthHeaders(),
+            retriedAuth: true);
+      }
       if (res.statusCode != 200) return const [];
       final parsed = json.decode(res.body);
       return (parsed['data']?['items'] as List?) ?? const [];
@@ -611,6 +645,9 @@ class MovieBoxService {
                   headers: authHeaders,
                 )
                 .timeout(const Duration(seconds: 5));
+            if (detRes.statusCode == 401 || detRes.statusCode == 403) {
+              _invalidateToken();
+            }
             if (detRes.statusCode == 200) {
               final detData = json.decode(detRes.body);
               final dubs = detData['data']?['subject']?['dubs'] as List? ?? [];

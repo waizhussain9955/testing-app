@@ -116,9 +116,10 @@ class NetMirrorService {
       }
     }
 
-    // Probe top discovery domains in parallel with a tight 4s timeout so UI never hangs
+    // Finding 148: probe ALL domains (two waves of 4).
+    Future<String?> probeWave(List<String> domains) async {
     final results = await Future.wait(
-      _discoveryDomains.take(4).map((domain) async {
+      domains.map((domain) async {
         try {
           final res = await http.get(
             Uri.parse('$domain/checknewtv.php'),
@@ -138,18 +139,21 @@ class NetMirrorService {
     );
 
     for (final url in results) {
-      if (url != null && url.startsWith('http')) {
-        _resolvedApiUrl = url;
-        _apiResolvedAt = DateTime.now();
-        debugPrint('✅ [NetMirror] Resolved active API: $_resolvedApiUrl');
-        return _resolvedApiUrl;
+      if (url != null && url.startsWith('https://')) {
+        return url;
       }
     }
-
-    // Default known reliable fallback
-    _resolvedApiUrl = 'https://tv.imgcdn.kim';
-    _apiResolvedAt = DateTime.now();
-    return _resolvedApiUrl;
+    return null;
+    }
+    final found = await probeWave(_discoveryDomains.take(4).toList()) ??
+        await probeWave(_discoveryDomains.skip(4).toList());
+    if (found != null) {
+      _resolvedApiUrl = found;
+      _apiResolvedAt = DateTime.now();
+      return _resolvedApiUrl;
+    }
+    // Finding 148: fallback is NOT cached; next call re-discovers.
+    return 'https://tv.imgcdn.kim';
   }
 
   static const List<String> _abuseMarkers = [

@@ -1384,6 +1384,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                     else if (_currentMovie.id == 71446 ||
                         _currentMovie.isSouthIndian ||
                         _currentMovie.isHindiDubbed ||
+                        _currentMovie.prefersHindiDubByDefault ||
+                        _play4uHindiConfirmed ||
+                        _hindiAvailability ==
+                            _HindiAvailability.available ||
                         widget.initialHindiAudio)
                       Container(
                         padding: const EdgeInsets.all(12),
