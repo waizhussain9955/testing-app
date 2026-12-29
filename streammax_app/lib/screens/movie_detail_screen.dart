@@ -1,6 +1,7 @@
 import '../services/ads_service.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/server_config_service.dart';
@@ -33,6 +34,8 @@ class MovieDetailScreen extends StatefulWidget {
   State<MovieDetailScreen> createState() => _MovieDetailScreenState();
 }
 
+enum _HindiAvailability { checking, available, unavailable }
+
 class _MovieDetailScreenState extends State<MovieDetailScreen> {
   late Movie _currentMovie;
   List<Season> _seasons = [];
@@ -50,6 +53,23 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   /// language has been applied, so a late details merge cannot
   /// reset it to the title default.
   bool _hindiFromHistory = false;
+
+  /// Backend Phase 2: Hindi Dubbed section is shown only when a
+  /// known Hindi signal exists or the Hindi-only Play4u check
+  /// confirms this exact title/episode. Checking never flashes
+  /// Hindi buttons that may disappear a moment later.
+  _HindiAvailability _hindiAvailability = _HindiAvailability.checking;
+  bool _play4uHindiConfirmed = false;
+  bool _hindiUnavailablePopupShown = false;
+  int _hindiAvailabilitySeq = 0;
+
+  /// True when language came from the user (saved preference,
+  /// search Hindi intent, history, toggle, or a server button).
+  /// Without an explicit choice, Play/Resume defaults to Hindi
+  /// Server 1 when Hindi is available, otherwise English Server 1.
+  bool _languageChoiceExplicit = false;
+  static const String _languagePreferenceKey =
+      'streammax_preferred_hindi_audio';
 
   /// TV details fetch failed (or returned no seasons): show an error
   /// with Retry instead of silently leaving only S1E1 (finding 47).
@@ -70,6 +90,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     // Bollywood (hi), Money Heist (71446), Hindi Dubbed catalog items, and South Indian
     // titles (ta/te/kn/ml like Jailer, Pushpa, Salaar, KGF) default to Hindi Dubbed.
     _isHindiAudio = widget.initialHindiAudio || _currentMovie.prefersHindiDubByDefault;
+    _languageChoiceExplicit = widget.initialHindiAudio;
+    if (_hasKnownHindiSignal) {
+      _hindiAvailability = _HindiAvailability.available;
+      if (!_languageChoiceExplicit) _isHindiAudio = true;
+    }
     FirebaseService().logMovieView(
       title: widget.movie.title,
       id: widget.movie.id.toString(),
@@ -80,6 +105,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     };
     WatchHistoryService().revision.addListener(_historyListener);
     _loadResumeEntry();
+    _loadLanguagePreference();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refreshHindiAvailability();
+    });
     _fetchDetails().then((_) {
       if (mounted) _loadResumeEntry();
     });
@@ -130,6 +159,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       if (usable && !_hindiToggleTouched && entry?.isHindiAudio != null) {
         _isHindiAudio = entry!.isHindiAudio!;
         _hindiFromHistory = true;
+        _languageChoiceExplicit = true;
       }
     });
   }
@@ -183,7 +213,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                   : seasons.first.seasonNumber;
           setState(() {
             _currentMovie = mergedTv;
-            if (!_hindiToggleTouched && !_hindiFromHistory) {
+            if (!_hindiToggleTouched &&
+                  !_hindiFromHistory &&
+                  !_languageChoiceExplicit) {
               _isHindiAudio =
                   widget.initialHindiAudio || mergedTv.prefersHindiDubByDefault;
             }
@@ -243,7 +275,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           final mergedMovie = merged;
           setState(() {
             _currentMovie = mergedMovie;
-            if (!_hindiToggleTouched && !_hindiFromHistory) {
+            if (!_hindiToggleTouched &&
+                  !_hindiFromHistory &&
+                  !_languageChoiceExplicit) {
               _isHindiAudio = widget.initialHindiAudio ||
                   mergedMovie.prefersHindiDubByDefault;
             }
@@ -253,6 +287,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       // Null/mismatch: keep tapped movie data; never substitute same-ID TV.
     } finally {
       _fetchingDetails = false;
+      if (mounted) {
+        _refreshHindiAvailability(detailsSettled: true);
+      }
     }
   }
 
@@ -271,7 +308,317 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     });
   }
 
-  Future<void> _launchPlayer({int? season, int? episode, String? episodeTitle}) async {
+  ({int season, int episode}) get _serverTarget {
+    final entry = _resumeEntry;
+    if (_currentMovie.mediaType == 'tv' && entry != null) {
+      return (season: entry.season ?? 1, episode: entry.episode ?? 1);
+    }
+    return (
+      season: _currentMovie.mediaType == 'tv' ? _selectedSeasonNumber : 1,
+      episode: 1,
+    );
+  }
+
+  bool get _hasKnownHindiSignal =>
+      widget.initialHindiAudio ||
+      _currentMovie.prefersHindiDubByDefault ||
+      _currentMovie.isHindiDubbed;
+
+  Future<void> _loadLanguagePreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final preferred = prefs.getBool(_languagePreferenceKey);
+      if (!mounted || preferred == null) return;
+      if (_hindiToggleTouched || _hindiFromHistory || widget.initialHindiAudio) {
+        return;
+      }
+      setState(() {
+        _languageChoiceExplicit = true;
+        _isHindiAudio =
+            preferred && _hindiAvailability != _HindiAvailability.unavailable;
+      });
+    } catch (_) {
+      // Preference is optional; title defaults still apply.
+    }
+  }
+
+  void _setLanguagePreference(bool hindi) {
+    setState(() {
+      _hindiToggleTouched = true;
+      _languageChoiceExplicit = true;
+      _isHindiAudio = hindi;
+    });
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setBool(_languagePreferenceKey, hindi))
+        .catchError((_) => false);
+  }
+
+  Future<void> _refreshHindiAvailability({bool detailsSettled = false}) async {
+    final seq = ++_hindiAvailabilitySeq;
+    final knownHindi = _hasKnownHindiSignal;
+    if (knownHindi && mounted) {
+      setState(() {
+        _hindiAvailability = _HindiAvailability.available;
+        if (!_languageChoiceExplicit) _isHindiAudio = true;
+      });
+    }
+
+    final imdb = _currentMovie.imdbId;
+    if (imdb == null || imdb.isEmpty) {
+      if (!knownHindi && detailsSettled && mounted) {
+        setState(() {
+          _hindiAvailability = _HindiAvailability.unavailable;
+          _play4uHindiConfirmed = false;
+          _isHindiAudio = false;
+        });
+        _showHindiUnavailablePopupOnce();
+      }
+      return;
+    }
+
+    if (!knownHindi && mounted) {
+      setState(() => _hindiAvailability = _HindiAvailability.checking);
+    }
+    await ServerConfigService.ensureLoaded()
+        .timeout(const Duration(seconds: 2), onTimeout: () {})
+        .catchError((_) {});
+    if (!mounted || seq != _hindiAvailabilitySeq) return;
+
+    final target = _serverTarget;
+    final confirmed = ServerConfigService.isVisible('play4u') &&
+        await ApiService.checkHdHindiAvailable(
+          imdbId: imdb,
+          tmdbId: _currentMovie.id,
+          isTv: _currentMovie.mediaType == 'tv',
+          season: target.season,
+          episode: target.episode,
+        );
+    if (!mounted || seq != _hindiAvailabilitySeq) return;
+
+    setState(() {
+      _play4uHindiConfirmed = confirmed;
+      if (confirmed || knownHindi) {
+        _hindiAvailability = _HindiAvailability.available;
+        if (!_languageChoiceExplicit) _isHindiAudio = true;
+      } else {
+        _hindiAvailability = _HindiAvailability.unavailable;
+        _isHindiAudio = false;
+      }
+    });
+    if (!confirmed && !knownHindi) {
+      _showHindiUnavailablePopupOnce();
+    }
+  }
+
+  void _showHindiUnavailablePopupOnce() {
+    if (_hindiUnavailablePopupShown || _isUpcomingBlocked) return;
+    _hindiUnavailablePopupShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: const Color(0xFF131720),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          content: const Text(
+            'Sorry, Hindi dubbed not available',
+            style: TextStyle(color: Colors.white, fontSize: 15),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text(
+                'OK',
+                style: TextStyle(color: Color(0xFFE50914)),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  List<StreamServer> _detailServers({required bool hindi}) {
+    final target = _serverTarget;
+    final servers = ApiService.generateServers(
+      _currentMovie.id,
+      isTv: _currentMovie.mediaType == 'tv',
+      season: target.season,
+      episode: target.episode,
+      isHindiAudio: hindi,
+      originalLanguage: _currentMovie.originalLanguage,
+      imdbId: _currentMovie.imdbId,
+      hdHindiAvailable: hindi && _play4uHindiConfirmed,
+    );
+    return servers.take(5).toList();
+  }
+
+  List<StreamServer> _renumberDetailServers(
+    List<StreamServer> servers, {
+    required bool hindi,
+  }) {
+    return [
+      for (var i = 0; i < servers.length; i++)
+        StreamServer(
+          id: i + 1,
+          name: 'Server ${i + 1} (${hindi ? 'HD Hindi Server' : 'HD Server'})',
+          quality: servers[i].quality,
+          url: servers[i].url,
+          backupUrl: servers[i].backupUrl,
+          status: servers[i].status,
+          configId: servers[i].configId,
+        ),
+    ];
+  }
+
+  List<StreamServer> _preferredServerFirst(
+    List<StreamServer> servers,
+    String? preferredConfigId, {
+    required bool hindi,
+  }) {
+    if (servers.isEmpty) return servers;
+    final ordered = List<StreamServer>.from(servers);
+    if (preferredConfigId != null) {
+      final index = ordered.indexWhere((s) => s.configId == preferredConfigId);
+      if (index > 0) {
+        final selected = ordered.removeAt(index);
+        ordered.insert(0, selected);
+      }
+    }
+    return _renumberDetailServers(ordered, hindi: hindi);
+  }
+
+  void _launchDetailServer(StreamServer server, {required bool hindi}) {
+    _setLanguagePreference(hindi);
+    final target = _serverTarget;
+    _launchPlayer(
+      season: target.season,
+      episode: target.episode,
+      episodeTitle: _resumeEntry?.episodeTitle,
+      hindiAudio: hindi,
+      preferredConfigId: server.configId,
+      useGeneratedServers: true,
+    );
+  }
+
+  Widget _buildDetailServerSection({
+    required String title,
+    required bool hindi,
+    required List<StreamServer> servers,
+  }) {
+    if (servers.isEmpty) return const SizedBox.shrink();
+    final target = _serverTarget;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            if (_currentMovie.mediaType == 'tv') ...[
+              const SizedBox(width: 8),
+              Text(
+                'S${target.season} E${target.episode}',
+                style: const TextStyle(
+                  color: Color(0xFF9EA3AE),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            for (var i = 0; i < servers.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _isUpcomingBlocked
+                      ? null
+                      : () => _launchDetailServer(servers[i], hindi: hindi),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(
+                      color: hindi == _isHindiAudio && i == 0
+                          ? const Color(0xFFE50914)
+                          : const Color(0xFF2B3244),
+                      width: hindi == _isHindiAudio && i == 0 ? 1.4 : 1,
+                    ),
+                    backgroundColor: hindi == _isHindiAudio && i == 0
+                        ? const Color(0xFFE50914).withValues(alpha: 0.16)
+                        : const Color(0xFF131720),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: Text(
+                    'Server ${i + 1}',
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHindiCheckingSection() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF131720),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF202634)),
+      ),
+      child: const Row(
+        children: [
+          SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Color(0xFFE50914),
+            ),
+          ),
+          SizedBox(width: 10),
+          Text(
+            'Hindi Dubbed checking...',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _launchPlayer({
+    int? season,
+    int? episode,
+    String? episodeTitle,
+    bool? hindiAudio,
+    String? preferredConfigId,
+    bool useGeneratedServers = false,
+  }) async {
     // Double-tap must not stack two players / two resolve passes.
     if (_launchingPlayer) return;
     // Unaired episode (finding 62): never launch dead servers for it.
@@ -292,16 +639,38 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     _launchingPlayer = true;
     try {
       await _launchPlayerInner(
-          season: season, episode: episode, episodeTitle: episodeTitle);
+        season: season,
+        episode: episode,
+        episodeTitle: episodeTitle,
+        hindiAudio: hindiAudio,
+        preferredConfigId: preferredConfigId,
+        useGeneratedServers: useGeneratedServers,
+      );
     } finally {
       _launchingPlayer = false;
     }
   }
 
-  Future<void> _launchPlayerInner({int? season, int? episode, String? episodeTitle}) async {
+  Future<void> _launchPlayerInner({
+    int? season,
+    int? episode,
+    String? episodeTitle,
+    bool? hindiAudio,
+    String? preferredConfigId,
+    bool useGeneratedServers = false,
+  }) async {
     final isTv = _currentMovie.mediaType == 'tv';
     final sNum = season ?? 1;
     final epNum = episode ?? 1;
+    var languageHindi = hindiAudio ?? _isHindiAudio;
+    if (hindiAudio == null &&
+        !_languageChoiceExplicit &&
+        _hindiAvailability == _HindiAvailability.available) {
+      languageHindi = true;
+    }
+    if (_hindiAvailability == _HindiAvailability.unavailable) {
+      languageHindi = false;
+    }
 
     // Show instant high-contrast SnackBar while resolving Fast Streaming Mirrors
     ScaffoldMessenger.of(context).showSnackBar(
@@ -349,14 +718,46 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       }
     }
 
-    // Resolve fast streams in parallel (MovieBox + NetMirror + live mirrors)
-    final resolved = await StreamResolverService.resolveServers(
-      _currentMovie,
-      isTv: isTv,
-      season: sNum,
-      episode: epNum,
-      isHindiAudio: _isHindiAudio,
-    );
+    final List<StreamServer> playerServers;
+    if (useGeneratedServers) {
+      // A details-page Server button must open that exact server
+      // first. The rest of the same-language generated pool stays
+      // behind it for player fallback.
+      final generated = ApiService.generateServers(
+        _currentMovie.id,
+        isTv: isTv,
+        season: sNum,
+        episode: epNum,
+        isHindiAudio: languageHindi,
+        originalLanguage: _currentMovie.originalLanguage,
+        imdbId: _currentMovie.imdbId,
+        hdHindiAvailable: languageHindi && _play4uHindiConfirmed,
+      );
+      playerServers = _preferredServerFirst(
+        generated,
+        preferredConfigId,
+        hindi: languageHindi,
+      );
+    } else {
+      // Resolve fast streams in parallel (MovieBox + NetMirror +
+      // live mirrors), then pin the language's Server 1 first so
+      // Play/Resume follows the Phase 2 ranking. Resolved direct
+      // streams remain in the fallback pool behind it.
+      final resolved = await StreamResolverService.resolveServers(
+        _currentMovie,
+        isTv: isTv,
+        season: sNum,
+        episode: epNum,
+        isHindiAudio: languageHindi,
+      );
+      final defaultConfigId = preferredConfigId ??
+          _detailServers(hindi: languageHindi).firstOrNull?.configId;
+      playerServers = _preferredServerFirst(
+        resolved.servers,
+        defaultConfigId,
+        hindi: languageHindi,
+      );
+    }
 
     if (mounted) {
       await Navigator.push(
@@ -364,11 +765,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         MaterialPageRoute(
           builder: (_) => PlayerScreen(
             movie: _currentMovie,
-            servers: resolved.servers,
+            servers: playerServers,
             episodeTitle: episodeTitle ?? (isTv ? 'Season $sNum Episode $epNum' : null),
             seasonNumber: isTv ? sNum : null,
             episodeNumber: isTv ? epNum : null,
-            initialHindiAudio: _isHindiAudio,
+            initialHindiAudio: languageHindi,
             allEpisodes: isTv ? episodesToPass : null,
           ),
         ),
@@ -1033,10 +1434,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               children: [
                                 Expanded(
                                   child: GestureDetector(
-                                    onTap: () => setState(() {
-                                      _hindiToggleTouched = true;
-                                      _isHindiAudio = false;
-                                    }),
+                                    onTap: () => _setLanguagePreference(false),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(vertical: 9),
                                       decoration: BoxDecoration(
@@ -1070,10 +1468,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: GestureDetector(
-                                    onTap: () => setState(() {
-                                      _hindiToggleTouched = true;
-                                      _isHindiAudio = true;
-                                    }),
+                                    onTap: () => _setLanguagePreference(true),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(vertical: 9),
                                       decoration: BoxDecoration(
@@ -1422,6 +1817,29 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         ),
                       ),
                     ],
+                    const SizedBox(height: 18),
+
+                    // Backend Phase 2: language server sections.
+                    // Real server names stay hidden; buttons are
+                    // only Server 1-5 in backend ranking order.
+                    if (_hindiAvailability ==
+                        _HindiAvailability.checking) ...[
+                      _buildHindiCheckingSection(),
+                      const SizedBox(height: 16),
+                    ] else if (_hindiAvailability ==
+                        _HindiAvailability.available) ...[
+                      _buildDetailServerSection(
+                        title: 'Hindi Dubbed',
+                        hindi: true,
+                        servers: _detailServers(hindi: true),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    _buildDetailServerSection(
+                      title: 'English',
+                      hindi: false,
+                      servers: _detailServers(hindi: false),
+                    ),
                     const SizedBox(height: 10),
 
                     // Providers entry point — dual-audio listings (MLSBD / HDHub4u).
@@ -1573,6 +1991,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                 onTap: () {
                                   setState(() => _selectedSeasonNumber = s.seasonNumber);
                                   _loadEpisodes(s.seasonNumber);
+                                  _refreshHindiAvailability(
+                                      detailsSettled: true);
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
