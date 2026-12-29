@@ -871,7 +871,10 @@ class ApiService {
 
   /// Definite Play4u availability answers, cached per title/episode for
   /// the app session so server lists do not re-check on every open.
-  static final Map<String, bool> _hdHindiAvailabilityCache = {};
+  // Finding 151: TTL cache + in-flight dedupe, key includes URL.
+  static final Map<String, ({bool value, int atMs})>
+      _hdHindiAvailabilityCache = {};
+  static final Map<String, Future<bool>> _hdHindiInFlight = {};
 
   static String _hdHindiCacheKey(String imdbId, bool isTv, int season, int episode) =>
       isTv ? '$imdbId/s$season/e$episode' : imdbId;
@@ -895,9 +898,7 @@ class ApiService {
         ? imdbId
         : (tmdbId == 1399 ? 'tt0944947' : null);
     if (imdb == null) return false;
-    final key = _hdHindiCacheKey(imdb, isTv, season, episode);
-    final cached = _hdHindiAvailabilityCache[key];
-    if (cached != null) return cached;
+    final baseKey = _hdHindiCacheKey(imdb, isTv, season, episode);
     final s = season.toString().padLeft(2, '0');
     final e = episode.toString().padLeft(2, '0');
     // Availability is checked on the exact URL the server would open,
@@ -914,6 +915,15 @@ class ApiService {
         (isTv
             ? 'https://play4u.org/series/$imdb/s-$s/ep-$e'
             : 'https://play4u.org/$imdb');
+    final key = '$baseKey|$url|v${ServerConfigService.current.version}';
+    final cached = _hdHindiAvailabilityCache[key];
+    if (cached != null &&
+        DateTime.now().millisecondsSinceEpoch - cached.atMs < 1800000) {
+      return cached.value;
+    }
+    final inFlight = _hdHindiInFlight[key];
+    if (inFlight != null) return inFlight;
+    final future = () async {
     try {
       final res = await http.get(
         Uri.parse(url),
@@ -923,17 +933,31 @@ class ApiService {
         },
       ).timeout(const Duration(seconds: 3));
       if (res.statusCode == 404) {
-        _hdHindiAvailabilityCache[key] = false;
+        _hdHindiAvailabilityCache[key] =
+            (value: false, atMs: DateTime.now().millisecondsSinceEpoch);
         return false;
       }
       if (res.statusCode != 200) return false;
-      final available =
-          !res.body.toLowerCase().contains('video not found');
-      _hdHindiAvailabilityCache[key] = available;
+      final body = res.body.toLowerCase();
+      // Finding 151: soft-404 guard — page must name the IMDb id
+      // or carry a player marker, and not say not-found.
+      final available = !body.contains('video not found') &&
+          !body.contains('content not found') &&
+          (body.contains(imdb.toLowerCase()) ||
+              body.contains('<video') ||
+              body.contains('iframe') ||
+              body.contains('player'));
+      _hdHindiAvailabilityCache[key] =
+          (value: available, atMs: DateTime.now().millisecondsSinceEpoch);
       return available;
     } catch (_) {
       return false;
+    } finally {
+      _hdHindiInFlight.remove(key);
     }
+    }();
+    _hdHindiInFlight[key] = future;
+    return future;
   }
 
   /// Generate servers for a Movie or TV Episode.

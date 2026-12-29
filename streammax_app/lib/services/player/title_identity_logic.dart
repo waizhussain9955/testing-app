@@ -74,10 +74,14 @@ class TitleIdentityLogic {
   /// numerals normalised to digits so "Part Two" == "Part 2" and
   /// sequel numbers stay comparable.
   static List<String> tokens(String title) {
-    final raw = _fold(title)
+    final rawList = _fold(title)
         .replaceAll(RegExp(r"['’]"), '')
         .split(RegExp(r'[^a-z0-9]+'))
-        .where((t) => t.isNotEmpty);
+        .where((t) => t.isNotEmpty)
+        .toList();
+    // Finding 155: a lone year-number title (1917, 2012) keeps
+    // its only token instead of becoming invisible to the guard.
+    final raw = rawList;
     final out = <String>[];
     var skipNextNumber = false;
     for (final t in raw) {
@@ -87,7 +91,12 @@ class TitleIdentityLogic {
       }
       if (RegExp(r'^[se]\d{1,2}$').hasMatch(t)) continue;
       final num = int.tryParse(t);
-      if (num != null && num >= 1900 && num <= 2099) continue;
+      if (num != null &&
+          num >= 1900 &&
+          num <= 2099 &&
+          rawList.length > 1) {
+        continue;
+      }
       if (skipNextNumber && num != null) {
         skipNextNumber = false;
         continue;
@@ -211,16 +220,18 @@ class TitleIdentityLogic {
             caseSensitive: false)
         .firstMatch(html);
     if (title != null) out.add(_stripTags(title.group(1)!));
+    // Finding 155: closing quote must match opening quote, so
+    // content="Don't Look Up" is not cut at the apostrophe.
     final og = RegExp(
-            r'''<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']+)["']''',
+            r'''<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=(["'])(.+?)\1''',
             caseSensitive: false)
         .firstMatch(html);
-    if (og != null) out.add(_stripTags(og.group(1)!));
+    if (og != null) out.add(_stripTags(og.group(2)!));
     final ogAlt = RegExp(
-            r'''<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:title["']''',
+            r'''<meta[^>]+content=(["'])(.+?)\1[^>]+(?:property|name)=["']og:title["']''',
             caseSensitive: false)
         .firstMatch(html);
-    if (ogAlt != null) out.add(_stripTags(ogAlt.group(1)!));
+    if (ogAlt != null) out.add(_stripTags(ogAlt.group(2)!));
     for (final h1 in RegExp(r'<h1[^>]*>([\s\S]*?)</h1>',
             caseSensitive: false)
         .allMatches(html)

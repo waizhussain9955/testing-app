@@ -563,12 +563,23 @@ class PlayerHtmlTemplates {
       showToast('Switched to ' + name);
     }
 
+    // Finding 154: exact lang-code / word-boundary name match.
+    function langMatches(track, p) {
+      var lang = (track.lang || '').toLowerCase();
+      var name = (track.name || '').toLowerCase();
+      var codes = {hin:['hi','hin','hindi'], eng:['en','eng','english'], spa:['es','spa','spanish']};
+      var want = codes[p] || [p];
+      for (var k = 0; k < want.length; k++) {
+        if (lang === want[k] || lang.indexOf(want[k] + '-') === 0) return true;
+        if (new RegExp('\\b' + want[k] + '\\b').test(name)) return true;
+      }
+      return false;
+    }
     window.selectAudioByLang = function(prefix) {
       if (!hls || !hls.audioTracks) return false;
       var p = (prefix || '').toLowerCase();
       for (var i = 0; i < hls.audioTracks.length; i++) {
-        var n = ((hls.audioTracks[i].name || '') + ' ' + (hls.audioTracks[i].lang || '')).toLowerCase();
-        if (n.includes(p)) {
+        if (langMatches(hls.audioTracks[i], p)) {
           selectAudio(i);
           return true;
         }
@@ -608,8 +619,7 @@ class PlayerHtmlTemplates {
         var tracks = data.audioTracks || [];
         if (tracks.length > 0 && preferHindi) {
           for (var i = 0; i < tracks.length; i++) {
-            var n = ((tracks[i].name || '') + ' ' + (tracks[i].lang || '')).toLowerCase();
-            if (n.includes('hi') || n.includes('hindi')) {
+            if (langMatches(tracks[i], 'hin')) {
               hls.audioTrack = i;
               document.getElementById('currentAudioName').innerText = tracks[i].name || 'Hindi';
               break;

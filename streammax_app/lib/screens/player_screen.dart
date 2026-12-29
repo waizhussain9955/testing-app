@@ -322,8 +322,16 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _pollAndSaveProgress() async {
     if (!mounted || !_playbackStarted) return;
+    final token = _activeLoadToken; // Finding 153
+    final seasonAtStart = _progressSeason;
+    final episodeAtStart = _progressEpisode;
     final pos = await _readVideoPosition();
-    if (pos == null) return;
+    if (pos == null ||
+        token != _activeLoadToken ||
+        seasonAtStart != _progressSeason ||
+        episodeAtStart != _progressEpisode) {
+      return;
+    }
     // Backstop: duration became known only after playback started
     // and it is the ~23s dummy notice — reject instead of saving
     // history/resume against it.
@@ -413,6 +421,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// <video>), leaving normal playback untouched.
   Future<void> _maybeApplyResumeSeek() async {
     if (_resumeSeekApplied || _resumeSeekInFlight) return;
+    final token = _activeLoadToken; // Finding 153
     // initState load may still be in flight on fast starts; re-read once.
     if (_resumePositionSeconds <= 10) await _loadResumePosition();
     if (_resumePositionSeconds <= 10) {
@@ -422,7 +431,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     _resumeSeekInFlight = true;
     try {
       for (var attempt = 0; attempt < 8; attempt++) {
-        if (!mounted || _resumeSeekApplied) return;
+        if (!mounted ||
+            _resumeSeekApplied ||
+            token != _activeLoadToken) {
+          return;
+        }
         final pos = await _readVideoPosition();
         if (pos != null) {
           // Already past the resume point (user seeked / stream resumed
@@ -441,6 +454,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               "if (v) { v.currentTime = $target; } } catch(e) {}",
             );
             await Future<void>.delayed(const Duration(milliseconds: 700));
+            if (token != _activeLoadToken) return;
             final after = await _readVideoPosition();
             if (after != null &&
                 (after.position - _resumePositionSeconds).abs() < 15) {
@@ -466,7 +480,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _resumeSeekApplied = true;
       _resumeSeekFailed = true;
     } finally {
-      _resumeSeekInFlight = false;
+      if (token == _activeLoadToken) _resumeSeekInFlight = false;
     }
   }
 
@@ -2054,6 +2068,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _injectVideoMonitor() {
     _webController.runJavaScript('''
       try {
+        (function() {
+        if (window.__smMonitor) return;
+        window.__smMonitor = true;
         function kickstart() {
           var v = document.querySelector('video');
           if (v && v.paused && v.currentTime === 0) {
@@ -2084,10 +2101,8 @@ class _PlayerScreenState extends State<PlayerScreen>
             if (!v._smTracked) {
               v._smTracked = true;
               v.addEventListener('playing', function() {
-                if (window.StreamMaxBridge) window.StreamMaxBridge.postMessage('PLAYBACK_STARTED');
-              });
-              v.addEventListener('timeupdate', function() {
-                if (v.currentTime > 0.5 && window.StreamMaxBridge) {
+                if (!v._smStartedSent && window.StreamMaxBridge) {
+                  v._smStartedSent = true;
                   window.StreamMaxBridge.postMessage('PLAYBACK_STARTED');
                 }
               });
@@ -2110,11 +2125,15 @@ class _PlayerScreenState extends State<PlayerScreen>
               v._smAudioOnlySince = 0;
             }
             if (!v.paused && v.currentTime > 0) {
-              // Sound must stay ON on every server: players often start
-              // muted for autoplay and never unmute themselves.
-              if (v.muted) v.muted = false;
-              if (v.volume === 0) v.volume = 1;
-              if (window.StreamMaxBridge) {
+              // Finding 152: unmute once for autoplay only; after
+              // that the user's mute/volume choice is respected.
+              if (!v._smUnmuted) {
+                v._smUnmuted = true;
+                if (v.muted) v.muted = false;
+                if (v.volume === 0) v.volume = 1;
+              }
+              if (!v._smStartedSent && window.StreamMaxBridge) {
+                v._smStartedSent = true;
                 window.StreamMaxBridge.postMessage('PLAYBACK_STARTED');
               }
             }
@@ -2212,6 +2231,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         // checking on the 2s monitor cadence until playback starts
         // (checkContent clears this itself once a video is playing).
         contentTimer = setInterval(checkContent, 2000);
+        })();
       } catch(e) {}
     ''').catchError((_) {});
   }
