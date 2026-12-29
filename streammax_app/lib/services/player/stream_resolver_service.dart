@@ -260,7 +260,7 @@ class StreamResolverService {
         final results = await Future.wait<_ProbeVerdict>(
           embedServers.map((s) => _embedProbe(s.url, movie)),
         ).timeout(
-          const Duration(seconds: 3),
+          const Duration(milliseconds: 1800),
           onTimeout: () => List<_ProbeVerdict>.filled(
               embedServers.length, _ProbeVerdict.inconclusive),
         ).catchError(

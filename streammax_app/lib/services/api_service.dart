@@ -987,6 +987,15 @@ class ApiService {
     }
 
     for (final entry in config.ordered(hindi: isHindiAudio)) {
+      // Same-language pool only (2026-12-29): language-specific
+      // servers carry order >= 200 in the other language, so an
+      // English list must never contain Hindi servers (and vice
+      // versa) even as fallback. Shared pool servers (order < 200
+      // in both) stay available to both. The one-title Urdu
+      // exception keeps its route.
+      final languageOrder =
+          isHindiAudio ? entry.orderHindi : entry.orderEnglish;
+      if (languageOrder >= 200 && entry.id != 'vidsrc-buzz') continue;
       switch (entry.id) {
         case 'moviebox':
           // Direct MP4 (Hindi dub when resolved in Hindi mode). The

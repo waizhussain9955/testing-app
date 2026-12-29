@@ -144,6 +144,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _allMirrorsExhausted = false;
   String? _lastErrorReason;
   Timer? _loadWatchdogTimer;
+  bool _streamingSetupDone = false;
 
   // ── Resume / watch history (local only, no server changes) ──────────
   Timer? _progressTimer;
@@ -170,8 +171,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     _currentServers = List.from(widget.servers);
     _ensureGotHindiServer(widget.seasonNumber ?? 1);
 
-    _isHindiAudio =
-        widget.initialHindiAudio || widget.movie.prefersHindiDubByDefault;
+    // Tapped section is the truth (2026-12-29): an English Server
+    // tap must stay English even for titles whose default is Hindi
+    // (Endgame). Details/Play already resolved the language and
+    // passes it explicitly; re-applying the title default here
+    // flipped the header to Hindi Dubbed and re-sorted the English
+    // pool with the Hindi band, so both sections showed the same
+    // servers.
+    _isHindiAudio = widget.initialHindiAudio;
 
     _currentEpisodeNumber = widget.episodeNumber;
     _currentEpisodeTitle = widget.episodeTitle;
@@ -833,6 +840,27 @@ class _PlayerScreenState extends State<PlayerScreen>
         probeEmbeds: false,
         isHindiAudio: _isHindiAudio,
       );
+      // Speed (2026-12-29): do not hold the player hostage to the
+      // embed probe pass. Start loading the tapped server from the
+      // memory-filtered list now; probes finish in the background
+      // and only re-order the fallback pool (selection preserved,
+      // no reload), so a slow Server 1 reaches the 9s watchdog and
+      // auto-switches instead of sitting on a blank loader until
+      // the user reloads.
+      if (memoryFiltered.isNotEmpty && mounted) {
+        setState(() {
+          _currentServers = memoryFiltered;
+          if (hadGotPin) {
+            _ensureGotHindiServer(widget.seasonNumber ?? 1);
+          }
+          if (selectedKey != null) {
+            final idx = _currentServers.indexWhere(
+                (s) => (s.configId ?? s.url) == selectedKey);
+            _selectedServerIndex = idx >= 0 ? idx : 0;
+          }
+        });
+        _setupStreamingController();
+      }
       final filtered = await StreamResolverService.filterServersForTitle(
         movie: widget.movie,
         servers: memoryFiltered,
@@ -840,9 +868,12 @@ class _PlayerScreenState extends State<PlayerScreen>
         season: _progressSeason ?? widget.seasonNumber ?? 1,
         episode: _progressEpisode ?? widget.episodeNumber ?? 1,
         isHindiAudio: _isHindiAudio,
-      ).timeout(const Duration(seconds: 4),
+      ).timeout(const Duration(seconds: 2),
           onTimeout: () => memoryFiltered);
       if (!mounted) return;
+      // Playback already started on the tapped server: never swap
+      // the pool under a playing movie.
+      if (_playbackStarted) return;
       if (filtered.isEmpty && _currentServers.isNotEmpty) {
         // Finding 113: every initial server was rejected/banned
         // for this title. Keeping the raw list here (the old
@@ -873,7 +904,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
       }
     } catch (_) {}
-    if (mounted) _setupStreamingController();
+    if (mounted && !_streamingSetupDone) _setupStreamingController();
   }
 
   // Must match the scope filterServersForTitle checks with
@@ -1433,11 +1464,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// Only direct .m3u8/.mp4 streams can be cast; embed/iframe servers
   /// whose video cannot be reached show a clear "nahi play hogi"
   /// message instead of failing silently.
-  // Finding 123: shared across player screens so leaving and
-  // re-entering shows the real cast state, not a fresh false.
-  static bool _castingActive = false;
-  bool get _isCasting => _castingActive;
-  set _isCasting(bool v) => _castingActive = v;
+  bool _isCasting = false;
 
   Future<void> _castToTv() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -1511,11 +1538,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (!mounted) return;
       if (result == 'playing') {
         setState(() => _isCasting = true);
-        // Finding 123: phone must not keep playing alongside TV.
-        _webController.runJavaScript(
-          "document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});",
-        ).catchError((_) {});
-        _saveProgressNow(force: true);
       }
       messenger.showSnackBar(
         SnackBar(
@@ -1733,7 +1755,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _startWatchdogTimer() {
     _loadWatchdogTimer?.cancel();
     final loadToken = _activeLoadToken;
-    _loadWatchdogTimer = Timer(const Duration(seconds: 14), () {
+    _loadWatchdogTimer = Timer(const Duration(seconds: 9), () {
       if (_activeUsesIframeWrapper && _hasLoadedSuccessfully) {
         // Iframe-wrapper server: playback inside the cross-origin
         // frame is invisible to the monitor, so no
@@ -1762,6 +1784,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _setupStreamingController() {
+    if (_streamingSetupDone) return;
+    _streamingSetupDone = true;
     _contentNotFound = false;
     _allMirrorsExhausted = false;
     _playbackStarted = false;
