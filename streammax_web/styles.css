@@ -422,3 +422,8 @@ svg{fill:currentColor;flex:none}
 .player-frame{overflow:hidden}
 iframe.crop-moviebox{position:absolute;left:0;top:-148px;width:152%;height:calc(100% + 300px);border:0}
 @media (max-width:640px){iframe.crop-moviebox{top:-120px;width:100%}}
+
+/* Backend-controlled website banner (ads.web); hidden until an
+   ad is configured in servers.json and enabled there. */
+.web-ad-banner{max-width:970px;margin:18px auto;padding:0 16px;text-align:center}
+.web-ad-banner[hidden]{display:none!important}

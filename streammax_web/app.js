@@ -96,7 +96,73 @@ function parseServerConfig(data) {
   SERVER_CONFIG_DEFAULTS.servers.forEach(s => {
     if (!present.has(s.id)) entries.push(Object.assign({}, s));
   });
-  return { version, servers: entries };
+  return { version, servers: entries, ads: parseWebAds(data.ads) };
+}
+
+/* Backend ads control for the website (2026-12-30): servers.json
+   ads.web. Default OFF with no ids: nothing is injected and the
+   page looks exactly as before. Abdul adds an AdSense client +
+   slot (or an https banner scriptUrl) in the backend and flips
+   enabled=true; a page refresh picks it up, no site update. */
+function parseWebAds(rawAds) {
+  const off = { enabled: false, banner: true, adsenseClient: "",
+    adsenseSlot: "", scriptUrl: "" };
+  try {
+    const web = rawAds && typeof rawAds === "object" ? rawAds.web : null;
+    if (!web || typeof web !== "object") return off;
+    const client = typeof web.adsenseClient === "string"
+      ? web.adsenseClient.trim() : "";
+    const slot = typeof web.adsenseSlot === "string"
+      ? web.adsenseSlot.trim() : "";
+    let scriptUrl = typeof web.scriptUrl === "string"
+      ? web.scriptUrl.trim() : "";
+    try {
+      if (scriptUrl && new URL(scriptUrl).protocol !== "https:") {
+        scriptUrl = "";
+      }
+    } catch (e) { scriptUrl = ""; }
+    return {
+      enabled: web.enabled === true,
+      banner: web.banner !== false,
+      adsenseClient: /^ca-pub-\d+$/.test(client) ? client : "",
+      adsenseSlot: /^\d+$/.test(slot) ? slot : "",
+      scriptUrl
+    };
+  } catch (e) { return off; }
+}
+
+let webAdsApplied = false;
+function applyWebAds() {
+  if (webAdsApplied) return;
+  const ads = serverConfig.ads;
+  const box = document.getElementById("webAdBanner");
+  if (!box || !ads || !ads.enabled || !ads.banner) return;
+  const hasAdsense = ads.adsenseClient && ads.adsenseSlot;
+  if (!hasAdsense && !ads.scriptUrl) return;
+  webAdsApplied = true;
+  box.hidden = false;
+  if (hasAdsense) {
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = "https://pagead2.googlesyndication.com/pagead/js/" +
+      "adsbygoogle.js?client=" + encodeURIComponent(ads.adsenseClient);
+    script.crossOrigin = "anonymous";
+    document.head.appendChild(script);
+    const ins = document.createElement("ins");
+    ins.className = "adsbygoogle";
+    ins.style.display = "block";
+    ins.dataset.adClient = ads.adsenseClient;
+    ins.dataset.adSlot = ads.adsenseSlot;
+    ins.dataset.adFormat = "auto";
+    ins.dataset.fullWidthResponsive = "true";
+    box.appendChild(ins);
+    (window.adsbygoogle = window.adsbygoogle || []).push({});
+  } else {
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = ads.scriptUrl;
+    box.appendChild(script);
+  }
 }
 
 function buildServerUrl(entry, item) {
@@ -170,6 +236,7 @@ async function loadServerConfig() {
       break;
     } catch (e) { /* try the next address, then keep defaults */ }
   }
+  applyWebAds();
   if (state.details) renderServerButtons();
 }
 

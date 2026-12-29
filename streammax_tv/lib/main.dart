@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'ads_tv.dart';
 import 'server_config.dart';
 
 const _apiKey = '15d2ea6d0dc1d476efbca3eba2b9bbfb';
@@ -398,6 +399,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               )),
             ])),
+            const TvBannerAd(),
           ]),
         ),
       ),
@@ -618,6 +620,11 @@ class _DetailsScreenState extends State<DetailsScreen> {
   @override
   void initState() {
     super.initState();
+    // Backend ads: interstitial at most once per cooldown, only
+    // if already loaded; never blocks opening details.
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      if (mounted) TvAds.instance.maybeShowInterstitial();
+    });
     _loadDetails();
     _loadResume();
     // Refresh the server buttons if the shared config lands

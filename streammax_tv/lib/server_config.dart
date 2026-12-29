@@ -89,11 +89,80 @@ class TvServerEntry {
   }
 }
 
+/// Backend ads control for TV (2026-12-30): servers.json `ads.tv`.
+/// Default OFF and no unit ids, so the shipped TV behaviour is
+/// unchanged until Abdul writes real AdMob unit ids in the backend
+/// and flips enabled=true. A malformed block stays OFF (fail-safe
+/// for TV, unlike mobile where ads already run). The AdMob App ID
+/// itself lives in AndroidManifest and cannot come from the backend;
+/// it must be added in one build before ads are switched on.
+class TvAdsConfig {
+  final bool enabled;
+  final bool banner;
+  final bool interstitial;
+  final int interstitialCooldownMinutes;
+  final String bannerUnitId;
+  final String interstitialUnitId;
+
+  const TvAdsConfig({
+    this.enabled = false,
+    this.banner = true,
+    this.interstitial = true,
+    this.interstitialCooldownMinutes = 10,
+    this.bannerUnitId = '',
+    this.interstitialUnitId = '',
+  });
+
+  static const TvAdsConfig defaults = TvAdsConfig();
+
+  bool get bannerOn => enabled && banner && bannerUnitId.isNotEmpty;
+  bool get interstitialOn =>
+      enabled && interstitial && interstitialUnitId.isNotEmpty;
+  bool get anyOn => bannerOn || interstitialOn;
+
+  static TvAdsConfig tryParse(Object? rawAds) {
+    try {
+      if (rawAds is! Map) return defaults;
+      final tv = rawAds['tv'];
+      if (tv is! Map) return defaults;
+      bool flag(String key, bool fallback) =>
+          tv[key] is bool ? tv[key] as bool : fallback;
+      String unit(String key) {
+        final ids = tv['unitIds'];
+        if (ids is! Map) return '';
+        final v = ids[key];
+        if (v is! String) return '';
+        final t = v.trim();
+        return RegExp(r'^ca-app-pub-\d+/\d+$').hasMatch(t) ? t : '';
+      }
+
+      final cooldown = tv['interstitialCooldownMinutes'];
+      return TvAdsConfig(
+        enabled: flag('enabled', false),
+        banner: flag('banner', true),
+        interstitial: flag('interstitial', true),
+        interstitialCooldownMinutes: cooldown is num
+            ? cooldown.toInt().clamp(1, 1440)
+            : 10,
+        bannerUnitId: unit('banner'),
+        interstitialUnitId: unit('interstitial'),
+      );
+    } catch (_) {
+      return defaults;
+    }
+  }
+}
+
 class TvServerConfig {
   final int version;
   final List<TvServerEntry> servers;
+  final TvAdsConfig ads;
 
-  const TvServerConfig({required this.version, required this.servers});
+  const TvServerConfig({
+    required this.version,
+    required this.servers,
+    this.ads = TvAdsConfig.defaults,
+  });
 
   TvServerEntry? byId(String id) {
     for (final s in servers) {
@@ -364,7 +433,11 @@ class TvServerConfig {
       for (final known in defaults.servers) {
         if (!presentIds.contains(known.id)) entries.add(known);
       }
-      return TvServerConfig(version: version, servers: entries);
+      return TvServerConfig(
+        version: version,
+        servers: entries,
+        ads: TvAdsConfig.tryParse(decoded['ads']),
+      );
     } catch (_) {
       return null;
     }

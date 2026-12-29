@@ -131,3 +131,33 @@ GitHub checks every server by itself **every 6 hours**
 - Phone apna local score (success/fail/ads/slow, region/device
   bucket) ranking mein lagata hai, tier lock ke andar. Anonymous
   reports queue hoti hain; Workers URL set hote hi bheji jati hain.
+
+## Ads control (mobile, TV, website — 2026-12-30)
+
+The `ads` block in `servers.json` controls ads on all three
+surfaces from the backend. Edit, commit on GitHub, done:
+mobile/TV pick it up on next launch, the website on refresh.
+No app update for switches or unit ids.
+
+- **Mobile** `ads.mobile`: `enabled: false` = all mobile ads off.
+  Each format has its own switch (`banner`, `native`, `rewarded`,
+  `rewardedInterstitial`, `appOpen`). `unitIds` empty = built-in
+  AdMob ids; write `ca-app-pub-.../...` to use a new unit.
+  Default ON, and a missing/broken block also means ON.
+- **TV** `ads.tv`: default **OFF** with empty unit ids, so the TV
+  is unchanged until you act. To turn TV ads on: write real
+  AdMob unit ids in `unitIds.banner` / `unitIds.interstitial`,
+  set `enabled: true`. `banner` / `interstitial` switch each
+  format; `interstitialCooldownMinutes` (default 10) caps the
+  full-screen ad. The banner never takes remote focus.
+  **One-time limit:** the TV AdMob App ID must be added in
+  `streammax_tv/android/app/src/main/AndroidManifest.xml` in one
+  build first (marked in that file). The backend cannot change
+  the App ID; after that one build, everything is backend-only.
+- **Website** `ads.web`: default **OFF**. Write an AdSense
+  `adsenseClient` (`ca-pub-...`) and `adsenseSlot` (numbers), or
+  an https `scriptUrl` banner script, then `enabled: true`.
+  Empty ids = nothing shows. `banner: false` hides it again.
+
+Keep ids exact: a wrongly formatted unit id is ignored, so a
+typo cannot break the app or the site.

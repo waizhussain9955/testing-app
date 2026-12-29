@@ -8,10 +8,10 @@
     "note": "workersUrl khali rakho jab tak workers/ deploy na ho. Deploy ke baad yahan Worker URL (https://...workers.dev) likh do, app khud Workers config + report use karegi, app update nahi chahiye. Mirror dusra free source hai."
   },
   "ads": {
-    "note": "Ads remote control: mobile.enabled false = saaray ads band, har format alag switch bhi hai. Edit karke GitHub par save karo, app agli launch par khud le legi, update nahi chahiye. unitIds khali chhoro to app ke built-in AdMob ids chalenge; naya unit lagana ho to yahan ca-app-pub-.../... likho. tv/web abhi ads code nahi hai, switch jagah tayyar hai.",
+    "note": "Ads remote control: mobile.enabled false = saaray ads band, har format alag switch bhi hai. Edit karke GitHub par save karo, app agli launch par khud le legi, update nahi chahiye. unitIds khali chhoro to app ke built-in AdMob ids chalenge; naya unit lagana ho to yahan ca-app-pub-.../... likho. TV: unitIds mein ca-app-pub-.../... likh kar enabled true karo, lekin TV AdMob App ID pehle ek build mein AndroidManifest mein lazmi hai, backend se App ID nahi badalti. Web: AdSense client+slot ya https scriptUrl likh kar enabled true karo, refresh par lag jayega; khali ids = kuch nahi dikhega.",
     "mobile": {"enabled": true, "banner": true, "native": true, "rewarded": true, "rewardedInterstitial": true, "appOpen": true, "unitIds": {}},
-    "tv": {"enabled": false},
-    "web": {"enabled": false}
+    "tv": {"enabled": false, "banner": true, "interstitial": true, "interstitialCooldownMinutes": 10, "unitIds": {"banner": "", "interstitial": ""}},
+    "web": {"enabled": false, "banner": true, "adsenseClient": "", "adsenseSlot": "", "scriptUrl": ""}
   },
   "servers": [
     {
