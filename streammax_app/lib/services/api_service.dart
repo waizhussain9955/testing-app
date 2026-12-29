@@ -488,7 +488,11 @@ class ApiService {
       if (res.statusCode == 200) {
         final d = _asStringMap(json.decode(res.body));
         if (d == null) return null;
-        final movieId = _safeInt(d['id'], id);
+        // Finding 96: the response must be for the id asked for.
+        // Defaulting a missing/malformed id to the requested one
+        // made every response look like an id match.
+        final movieId = _safeInt(d['id'], -1);
+        if (movieId != id) return null;
         final imdb = _safeString(d['imdb_id']);
         final language = _safeString(d['original_language']) ?? 'en';
         return Movie(
@@ -530,7 +534,13 @@ class ApiService {
         final seasons = _parseItems(d['seasons'], Season.fromJson)
             .where((s) => s.seasonNumber > 0) // exclude specials (season 0)
             .toList();
-        final showId = _safeInt(d['id'], id);
+        // Finding 96: same id verification as movie details; a
+        // mismatched TV response goes to the error fallback
+        // instead of merging another show's seasons.
+        final showId = _safeInt(d['id'], -1);
+        if (showId != id) {
+          throw const FormatException('TV details id mismatch');
+        }
         final imdb = _safeString(
             _asStringMap(d['external_ids'])?['imdb_id'] ?? d['imdb_id']);
         final language = _safeString(d['original_language']) ?? 'en';

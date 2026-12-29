@@ -39,10 +39,10 @@ Future<void> showDownloadServerSheet({
   ];
   for (var i = 5; i < servers.length; i++) {
     final s = servers[i];
-    if (i == currentServerIndex ||
-        s.configId == 'hdhub4u' ||
-        s.url.toLowerCase().contains('hdplay4u.tv') ||
-        s.url.toLowerCase().contains('play4u.org')) {
+    // Finding 99: shared Hindi Watch check (configId hdhub4u /
+    // play4u or any watch host incl. hdplay4u.net, playdrive.vip,
+    // hdstream4u.com), same helper as the player.
+    if (i == currentServerIndex || isHindiWatchServer(s)) {
       visibleIndices.add(i);
     }
   }
@@ -131,11 +131,15 @@ Future<void> showDownloadServerSheet({
                       ...visibleIndices.map((idx) {
                         final s = servers[idx];
                         final isPlaying = idx == currentServerIndex;
-                        final isWatchOnly =
-                            s.url.toLowerCase().contains('hdplay4u.tv') ||
-                            s.url.toLowerCase().contains('play4u.org');
+                        // Finding 99: a .net / playdrive /
+                        // hdstream4u watch page is watch-only
+                        // too; without this its page URL went
+                        // straight to the download resolver.
+                        final isWatchOnly = isHindiWatchServer(s);
                         return _DownloadServerRow(
-                          title: s.name,
+                          // Finding 98: visible position, not pool number.
+                          title: serverDisplayName(
+                              s, visibleIndices.indexOf(idx)),
                           subtitle: isWatchOnly
                               ? (watchOnlyDownloadsDirectly
                                   ? 'Tap karo — yehi Hindi episode direct download hoga (video + audio)'

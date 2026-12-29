@@ -619,7 +619,8 @@ class _HomeScreenState extends State<HomeScreen> {
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => MovieDetailScreen(movie: entry.toMovie()),
+          builder: (_) => MovieDetailScreen(
+              movie: entry.toMovie(), resumeEntry: entry),
         ),
       ),
       onLongPress: () => WatchHistoryService().remove(entry.key),

@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 class PlayerLandscapeBar extends StatelessWidget {
   final String title;
   final String serverLabel;
+  /// Finding 98: position in the VISIBLE (capped) server list,
+  /// the same number the server sheet and banner show. Passing
+  /// the full-pool index made the bar say Mirror 9 for the
+  /// sheet's Server 6.
   final int selectedServerIndex;
   final bool isOfflineMode;
   final bool showAudioButton;

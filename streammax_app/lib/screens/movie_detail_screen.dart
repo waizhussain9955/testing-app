@@ -16,10 +16,17 @@ class MovieDetailScreen extends StatefulWidget {
   final Movie movie;
   final bool initialHindiAudio;
 
+  /// Finding 100: the exact Continue Watching / Watch History
+  /// entry the user tapped. Resume must offer THAT episode, not
+  /// the most recent entry for the title (tapping the S1E3 card
+  /// resumed S1E5 whenever S1E5 was watched later).
+  final WatchEntry? resumeEntry;
+
   const MovieDetailScreen({
     super.key,
     required this.movie,
     this.initialHindiAudio = false,
+    this.resumeEntry,
   });
 
   @override
@@ -79,12 +86,31 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     super.dispose();
   }
 
-  /// Latest unfinished watch entry for this title (TV: most recent
-  /// episode), shown as the Resume button. Local history only.
+  /// Unfinished watch entry shown as the Resume button. When the
+  /// user tapped a specific history card (finding 100) that exact
+  /// episode is preferred, refreshed from history so the position
+  /// is current; if it was removed/finished since, no other
+  /// episode is substituted. Without a tapped card, the latest
+  /// entry for the title is used. Local history only.
   Future<void> _loadResumeEntry() async {
-    final entry =
-        await WatchHistoryService().getLatestForTitle(_currentMovie.id,
-            mediaType: _currentMovie.mediaType);
+    final pinned = widget.resumeEntry;
+    WatchEntry? entry;
+    if (pinned != null &&
+        pinned.movieId == _currentMovie.id &&
+        pinned.mediaType == _currentMovie.mediaType) {
+      entry = await WatchHistoryService().getEntry(pinned.movieId,
+          mediaType: pinned.mediaType,
+          season: pinned.season,
+          episode: pinned.episode);
+      // Legacy TV entry without season/episode has no exact key
+      // to look up; the tapped entry itself is the resume point.
+      entry ??= (pinned.season == null && pinned.episode == null)
+          ? pinned
+          : null;
+    } else {
+      entry = await WatchHistoryService().getLatestForTitle(_currentMovie.id,
+          mediaType: _currentMovie.mediaType);
+    }
     if (!mounted) return;
     final usable = entry != null &&
         entry.mediaType == _currentMovie.mediaType &&
@@ -139,6 +165,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             mediaType: 'tv',
             isHindiDubbed: inheritHindiDub,
           );
+          // Finding 100: open on the tapped card's season so its
+          // episode list is the one on screen.
+          final pinnedSeason = widget.resumeEntry?.season;
+          final startSeason =
+              seasons.any((s) => s.seasonNumber == pinnedSeason)
+                  ? pinnedSeason!
+                  : seasons.first.seasonNumber;
           setState(() {
             _currentMovie = mergedTv;
             if (!_hindiToggleTouched) {
@@ -146,7 +179,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                   widget.initialHindiAudio || mergedTv.prefersHindiDubByDefault;
             }
             _seasons = seasons;
-            _selectedSeasonNumber = seasons.first.seasonNumber;
+            _selectedSeasonNumber = startSeason;
             _tvDetailsFailed = false;
           });
           _loadEpisodes(_selectedSeasonNumber);
@@ -159,22 +192,54 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       }
 
       final full = await ApiService.getMovieDetails(widget.movie.id);
-      final titleMatch = full != null &&
-          (full.title.toLowerCase().contains(widget.movie.title.toLowerCase()) ||
-              widget.movie.title
-                  .toLowerCase()
-                  .contains(full.title.toLowerCase()));
-      if (full != null && titleMatch && mounted) {
-        final merged = full.copyWith(
-          isHindiDubbed: full.isHindiDubbed || inheritHindiDub,
-        );
-        setState(() {
-          _currentMovie = merged;
-          if (!_hindiToggleTouched) {
-            _isHindiAudio =
-                widget.initialHindiAudio || merged.prefersHindiDubByDefault;
-          }
-        });
+      if (full != null && mounted) {
+        // Finding 96: the TMDB id + mediaType are the primary
+        // trust, not a title substring. The old substring guard
+        // rejected correct details when the localized/original
+        // title differed (losing genres, runtime and imdbId, so
+        // HD Hindi could miss), and a short title like "It"
+        // matched any title containing those letters.
+        final idMatch = full.id == widget.movie.id &&
+            full.mediaType == widget.movie.mediaType;
+        Movie? merged;
+        if (idMatch) {
+          merged = full.copyWith(
+            isHindiDubbed: full.isHindiDubbed || inheritHindiDub,
+          );
+        } else if (titlesMatchExactAlias(
+              titleA: widget.movie.title,
+              originalTitleA: widget.movie.originalTitle,
+              titleB: full.title,
+              originalTitleB: full.originalTitle,
+            ) &&
+            (widget.movie.year.isEmpty ||
+                full.year.isEmpty ||
+                widget.movie.year == full.year)) {
+          // Different id but the exact same title/original-title
+          // alias and year: merge only the safe detail fields.
+          // Title, poster and servers stay the tapped title's, so
+          // a same-name remake can never swap the movie itself.
+          merged = _currentMovie.copyWith(
+            imdbId: full.imdbId ?? _currentMovie.imdbId,
+            runtime: full.runtime ?? _currentMovie.runtime,
+            genres:
+                full.genres.isNotEmpty ? full.genres : _currentMovie.genres,
+            originalTitle: full.originalTitle ?? _currentMovie.originalTitle,
+            originalLanguage: full.originalLanguage,
+            releaseDate: _currentMovie.releaseDate ?? full.releaseDate,
+            isHindiDubbed: _currentMovie.isHindiDubbed || inheritHindiDub,
+          );
+        }
+        if (merged != null) {
+          final mergedMovie = merged;
+          setState(() {
+            _currentMovie = mergedMovie;
+            if (!_hindiToggleTouched) {
+              _isHindiAudio = widget.initialHindiAudio ||
+                  mergedMovie.prefersHindiDubByDefault;
+            }
+          });
+        }
       }
       // Null/mismatch: keep tapped movie data; never substitute same-ID TV.
     } finally {

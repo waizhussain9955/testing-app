@@ -935,7 +935,8 @@ class ProfileTab extends StatelessWidget {
                               context,
                               MaterialPageRoute(
                                 builder: (_) => MovieDetailScreen(
-                                    movie: entry.toMovie()),
+                                    movie: entry.toMovie(),
+                                    resumeEntry: entry),
                               ),
                             ),
                           ),
@@ -1170,7 +1171,9 @@ class WatchHistoryScreen extends StatelessWidget {
                         context,
                         MaterialPageRoute(
                           builder: (_) =>
-                              MovieDetailScreen(movie: entry.toMovie()),
+                              MovieDetailScreen(
+                                  movie: entry.toMovie(),
+                                  resumeEntry: entry),
                         ),
                       ),
                     ),

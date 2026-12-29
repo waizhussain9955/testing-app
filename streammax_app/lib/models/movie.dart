@@ -31,6 +31,91 @@ bool isFutureAirDate(String? airDate) {
   return day.isAfter(today);
 }
 
+/// Normalized title for exact-alias comparison (finding 96): case,
+/// punctuation, a trailing "(2024)" and a leading article do not
+/// matter, but the words themselves must match exactly. Substring
+/// matching is deliberately NOT used: "It" must not match every
+/// title containing those letters, and a localized title must not
+/// reject the right details (the TMDB id decides that, see the
+/// detail screen).
+String normalizeTitleForMatch(String? title) {
+  var text = (title ?? '').toLowerCase().trim();
+  text = text.replaceAll(RegExp(r'\(\d{4}\)\s*$'), '');
+  text = text.replaceAll('&', ' and ');
+  text = text.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  text = text.replaceAll(RegExp(r'\s+'), ' ');
+  for (final article in const ['the ', 'a ', 'an ']) {
+    if (text.startsWith(article)) {
+      text = text.substring(article.length);
+      break;
+    }
+  }
+  return text;
+}
+
+/// True when any title/original-title alias on one side exactly
+/// equals an alias on the other side after normalization.
+bool titlesMatchExactAlias({
+  required String titleA,
+  String? originalTitleA,
+  required String titleB,
+  String? originalTitleB,
+}) {
+  final a = <String>{
+    normalizeTitleForMatch(titleA),
+    normalizeTitleForMatch(originalTitleA),
+  }..remove('');
+  final b = <String>{
+    normalizeTitleForMatch(titleB),
+    normalizeTitleForMatch(originalTitleB),
+  }..remove('');
+  return a.intersection(b).isNotEmpty;
+}
+
+/// Hosts that serve a Hindi Watch page instead of a direct file
+/// (finding 99): the HDHub4u provider's watch hosts plus play4u.
+/// hdplay4u.net is the current per-episode Watch host; checking
+/// only hdplay4u.tv / play4u.org made the download sheet treat a
+/// .net / playdrive / hdstream4u watch page as a normal server
+/// and send its page URL to the download resolver (dead end).
+const List<String> hindiWatchHosts = <String>[
+  'hdplay4u.tv',
+  'hdplay4u.net',
+  'playdrive.vip',
+  'hdstream4u.com',
+  'play4u.org',
+];
+
+/// True when [url]'s host is a Hindi Watch host (exact host or a
+/// subdomain of one; a lookalike host or the string appearing in
+/// the path does not count).
+bool isHindiWatchUrl(String url) {
+  final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
+  if (host.isEmpty) return false;
+  return hindiWatchHosts.any((h) => host == h || host.endsWith('.$h'));
+}
+
+/// Shared Hindi Watch check (finding 99) for the player, the
+/// server sheet and the download sheet: the stable config id
+/// decides first (hdhub4u / play4u), the watch-host list covers
+/// ad-hoc servers built without one.
+bool isHindiWatchServer(StreamServer server) =>
+    server.configId == 'hdhub4u' ||
+    server.configId == 'play4u' ||
+    isHindiWatchUrl(server.url);
+
+/// Display name with the VISIBLE list position (finding 98).
+/// Generated names carry the full-pool number ("Server 9 (VidLink)")
+/// while every list the user sees is capped/renumbered, so the
+/// same server showed as 9 in one place and 6 in another. Rewrite
+/// the number to [visibleIndex] + 1; ad-hoc names (GOT Hindi pin,
+/// provider rows) pass through unchanged.
+String serverDisplayName(StreamServer server, int visibleIndex) {
+  final match = RegExp(r'^Server \d+ \((.+)\)$').firstMatch(server.name);
+  if (match == null) return server.name;
+  return 'Server ${visibleIndex + 1} (${match.group(1)})';
+}
+
 /// Safe scalar parsers (finding 89): one malformed field (string
 /// rating, double runtime, numeric title...) must degrade to a
 /// default for that field, never throw and take the whole list,

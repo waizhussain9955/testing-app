@@ -23,12 +23,9 @@ void showServerSelectionSheet({
   if (!alreadyCapped) {
     for (var i = 5; i < servers.length; i++) {
       final s = servers[i];
-      if (i == selectedIndex ||
-          s.configId == 'hdhub4u' ||
-          s.url.toLowerCase().contains('hdplay4u.tv') ||
-          // Finding 92: same pin set as the download sheet;
-          // play4u.org (GOT HD Hindi) was missing here.
-          s.url.toLowerCase().contains('play4u.org')) {
+      // Finding 99: shared Hindi Watch check (configId or any
+      // watch host), same pin set as the download sheet.
+      if (i == selectedIndex || isHindiWatchServer(s)) {
         visibleIndices.add(i);
       }
     }
@@ -125,7 +122,10 @@ void showServerSelectionSheet({
                                 ),
                               ),
                               title: Text(
-                                s.name,
+                                // Finding 98: visible position
+                                // matches the circle number.
+                                serverDisplayName(
+                                    s, visibleIndices.indexOf(idx)),
                                 style: TextStyle(
                                   color: isSelected
                                       ? Colors.white

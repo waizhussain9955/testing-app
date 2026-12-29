@@ -800,7 +800,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             _currentServers[_selectedServerIndex].url)
         : null;
     final hadGotPin = _currentServers.any(
-        (s) => s.configId == 'hdhub4u' || _isHindiWatchServer(s.url));
+        (s) => _isHindiWatchServer(s));
     try {
       // Memory filter first (fast, no probes): if the probe pass
       // below times out, the list shown is this memory-filtered
@@ -1256,15 +1256,18 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// Referer/Origin, like the browser XHR that plays it. Carry it in
   /// the download URL's #referer= suffix, which DownloadService splits
   /// back out into headers.
-  bool _isHindiWatchServer(String url) {
-    final u = url.toLowerCase();
-    return u.contains('hdplay4u.tv') || u.contains('play4u.org');
-  }
+  /// Finding 99: shared helper (movie.dart) — configId
+  /// hdhub4u/play4u or any Hindi watch host (hdplay4u.tv,
+  /// hdplay4u.net, playdrive.vip, hdstream4u.com, play4u.org).
+  /// The old two-string URL check missed the current .net host,
+  /// so switch+auto-download never ran for it.
+  bool _isHindiWatchServer(StreamServer server) =>
+      isHindiWatchServer(server);
 
   bool get _currentIsHindiWatchServer =>
       _selectedServerIndex >= 0 &&
       _selectedServerIndex < _currentServers.length &&
-      _isHindiWatchServer(_currentServers[_selectedServerIndex].url);
+      _isHindiWatchServer(_currentServers[_selectedServerIndex]);
 
   /// Visible server cap: only the best 5 servers are shown in the
   /// server sheet, download sheet and failover banner. The full
@@ -1289,7 +1292,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     addExtra(_selectedServerIndex);
     if (widget.movie.id == 1399) {
       addExtra(_currentServers.indexWhere(
-          (s) => s.configId == 'hdhub4u' || _isHindiWatchServer(s.url)));
+          (s) => _isHindiWatchServer(s)));
     }
     return indices;
   }
@@ -1322,13 +1325,16 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   String _withStreamReferer(String url) {
     if (url.contains('/range/') && !url.contains('#referer=')) {
-      final host = _currentIsHindiWatchServer &&
-              _currentServers[_selectedServerIndex]
-                  .url
-                  .toLowerCase()
-                  .contains('play4u.org')
-          ? 'https://play4u.org/'
-          : 'https://hdplay4u.tv/';
+      // Referer is the watch page's own origin (finding 99: the
+      // current host may be hdplay4u.net, not only .tv/play4u).
+      final watchHost = _currentIsHindiWatchServer
+          ? Uri.tryParse(_currentServers[_selectedServerIndex].url)
+                  ?.host
+                  .toLowerCase() ??
+              ''
+          : '';
+      final host =
+          watchHost.isEmpty ? 'https://hdplay4u.tv/' : 'https://$watchHost/';
       return '$url#referer=$host';
     }
     return url;
@@ -1500,7 +1506,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (widget.movie.id != 1399) return;
     if (!ServerConfigService.isVisible('hdhub4u')) return;
     if (_currentServers.any((s) =>
-        _isHindiWatchServer(s.url) || s.configId == 'hdhub4u')) return;
+        _isHindiWatchServer(s))) return;
     final s = season.clamp(1, 8).toString().padLeft(2, '0');
     _currentServers = [
       ..._currentServers,
@@ -1565,7 +1571,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         // Hindi server and auto-download once playback starts.
         if (server != null &&
             index != currentIndex &&
-            _isHindiWatchServer(server.url)) {
+            _isHindiWatchServer(server)) {
           _pendingAutoDownload = true;
           _switchServer(index);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -2151,6 +2157,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
     _startWatchdogTimer();
     _loadActiveStream(_currentServers[index].url);
+    // Finding 98: the snackbar uses the visible-list position,
+    // the same number as the sheet circle, the landscape Mirror
+    // chip and the failover banner (pool index said Server 9
+    // for the sheet's Server 6 after fallback).
+    final visibleNumber = _visibleSelectedIndex + 1;
 
     if (mounted) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -2171,8 +2182,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ? (_lastErrorReason != null &&
                         _lastErrorReason!.isNotEmpty
                     ? _lastErrorReason!
-                    : 'Auto-connecting: Server ${index + 1}...')
-                : 'Switched to Server ${index + 1}',
+                    : 'Auto-connecting: Server $visibleNumber...')
+                : 'Switched to Server $visibleNumber',
             style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w600,
@@ -2207,7 +2218,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _downloadHindiEpisodeFromList(Episode ep) {
     if (ep.episodeNumber == _currentEpisodeNumber) {
       final idx =
-          _currentServers.indexWhere((s) => _isHindiWatchServer(s.url));
+          _currentServers.indexWhere((s) => _isHindiWatchServer(s));
       if (idx >= 0) {
         if (idx == _selectedServerIndex) {
           _downloadPlayingStream();
@@ -2279,7 +2290,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _movieBoxStreamUrl = resolved.movieBoxUrl;
       if (hindiDownload) {
         final hindiIdx =
-            _currentServers.indexWhere((s) => _isHindiWatchServer(s.url));
+            _currentServers.indexWhere((s) => _isHindiWatchServer(s));
         if (hindiIdx >= 0) {
           startIndex = hindiIdx;
           _pendingAutoDownload = true;
@@ -2464,9 +2475,13 @@ class _PlayerScreenState extends State<PlayerScreen>
             ? '${widget.movie.title} - ${widget.episodeTitle}'
             : widget.movie.title);
 
+    // Finding 98: display name carries the visible position,
+    // not the full-pool number baked into the generated name.
     final activeServerName = _currentServers.isNotEmpty &&
+            _selectedServerIndex >= 0 &&
             _selectedServerIndex < _currentServers.length
-        ? _currentServers[_selectedServerIndex].name
+        ? serverDisplayName(
+            _currentServers[_selectedServerIndex], _visibleSelectedIndex)
         : 'Mirror 1';
 
     final showTvControls = widget.movie.mediaType == 'tv' ||
@@ -2759,7 +2774,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                     PlayerLandscapeBar(
                       title: title,
                       serverLabel: activeServerName,
-                      selectedServerIndex: _selectedServerIndex,
+                      // Finding 98: visible position, not pool index.
+                      selectedServerIndex: _visibleSelectedIndex,
                       isOfflineMode: _isOfflineMode,
                       showAudioButton: showAudioBtn,
                       isHindiAudio: _isHindiAudio,
