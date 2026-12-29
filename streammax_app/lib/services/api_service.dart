@@ -252,6 +252,9 @@ class ApiService {
         _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_genres=16&with_original_language=ja&sort_by=popularity.desc', 'anime'),
         // 9: Pakistani Drama Serials (Urdu Drama genre 18 from PK)
         _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc&page=1', 'pakistani_dramas'),
+        // 10: Latest page 2 (finding 69) — one TMDB page is only
+        // ~20 titles, so the 30-title Latest grid needs two pages.
+        _safeGet('$tmdbFallbackUrl/movie/now_playing?api_key=$tmdbApiKey&page=2', 'latest_page2'),
       ]);
 
       List<Movie> parseMovies(http.Response? res, String type, {bool hindiDubbed = false, int? limit}) {
@@ -273,7 +276,11 @@ class ApiService {
       final tvShows = parseMovies(responses[1], 'tv');
       final bollywood = parseMovies(responses[2], 'movie');
       final topRated = parseMovies(responses[3], 'movie');
-      final latestMovies = parseMovies(responses[4], 'movie', limit: 30);
+      // Finding 69: merge Latest pages 1+2, dedupe, cap at 30.
+      final latestMovies = dedupeMovies([
+        ...parseMovies(responses[4], 'movie'),
+        ...parseMovies(responses[10], 'movie'),
+      ]).take(30).toList();
       final actionMovies = parseMovies(responses[5], 'movie');
       final hollywood = parseMovies(responses[6], 'movie');
       final hindiDubbed = parseMovies(responses[7], 'movie', hindiDubbed: true);
@@ -544,30 +551,52 @@ class ApiService {
     return [];
   }
 
-  /// Search Movies & TV Shows with live query + caching
-  static Future<List<Movie>> search(String query) async {
+  /// Search Movies & TV Shows with live query + caching.
+  /// [page] defaults to 1 so existing callers are unchanged
+  /// (finding 69).
+  static Future<List<Movie>> search(String query, {int page = 1}) async =>
+      (await searchPage(query, page: page)).results;
+
+  /// Finding 69: paged search with TMDB total_pages for load-more.
+  /// Only page 1 uses/populates the query cache.
+  static Future<({List<Movie> results, int page, int totalPages})>
+      searchPage(String query, {int page = 1}) async {
     final clean = query.trim().toLowerCase();
-    if (clean.isEmpty) return [];
+    if (clean.isEmpty) {
+      return (results: <Movie>[], page: page, totalPages: page);
+    }
 
     final cachedAt = _searchCacheAt[clean];
-    if (cachedAt != null &&
+    if (page == 1 &&
+        cachedAt != null &&
         DateTime.now().difference(cachedAt) < _searchCacheTtl) {
       // Refresh LRU position and hand out a copy so callers can
       // never mutate the cached list.
       final cached = _searchCache.remove(clean)!;
       _searchCache[clean] = cached;
-      return List<Movie>.of(cached);
+      // Cached page 1: total unknown, assume more may exist so
+      // load-more still tries page 2 (it stops on an empty page).
+      return (
+        results: List<Movie>.of(cached),
+        page: 1,
+        totalPages: 1 << 30,
+      );
     }
-    _searchCache.remove(clean);
-    _searchCacheAt.remove(clean);
+    if (page == 1) {
+      _searchCache.remove(clean);
+      _searchCacheAt.remove(clean);
+    }
 
     try {
       final res = await http.get(
-        Uri.parse('$tmdbFallbackUrl/search/multi?api_key=$tmdbApiKey&query=${Uri.encodeComponent(clean)}&include_adult=false'),
+        Uri.parse('$tmdbFallbackUrl/search/multi?api_key=$tmdbApiKey&query=${Uri.encodeComponent(clean)}&include_adult=false&page=$page'),
       ).timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
-        final data = json.decode(res.body)['results'] as List? ?? [];
+        final decoded = json.decode(res.body) as Map<String, dynamic>;
+        final totalPages =
+            (decoded['total_pages'] as num?)?.toInt() ?? page;
+        final data = decoded['results'] as List? ?? [];
         final results = data.where((i) {
           final hasTitle = i['title'] != null || i['name'] != null;
           final hasImage = i['poster_path'] != null || i['backdrop_path'] != null;
@@ -580,7 +609,7 @@ class ApiService {
         // Never cache an empty result: the title may appear later
         // and the same query must be allowed to hit the network
         // again in this session.
-        if (results.isNotEmpty) {
+        if (page == 1 && results.isNotEmpty) {
           _searchCache[clean] = List<Movie>.of(results);
           _searchCacheAt[clean] = DateTime.now();
           while (_searchCache.length > _searchCacheMaxEntries) {
@@ -589,13 +618,94 @@ class ApiService {
             _searchCacheAt.remove(oldest);
           }
         }
-        return results;
+        return (results: results, page: page, totalPages: totalPages);
       }
     } catch (_) {}
 
     // If network fails, filter offline samples
     final fallbackMatches = _getSampleMovies().where((m) => m.title.toLowerCase().contains(clean)).toList();
-    return fallbackMatches;
+    return (results: fallbackMatches, page: page, totalPages: page);
+  }
+
+  /// Finding 69: first occurrence wins, keyed by media type + id
+  /// (a movie and a series can share a TMDB id).
+  static List<Movie> dedupeMovies(Iterable<Movie> movies) {
+    final seen = <String>{};
+    final out = <Movie>[];
+    for (final m in movies) {
+      if (seen.add('${m.mediaType}/${m.id}')) out.add(m);
+    }
+    return out;
+  }
+
+  /// Finding 69: one page of a home category, for load-more in the
+  /// category grid. [category] is a home-feed key ('latest',
+  /// 'trending', 'series', 'bollywood', 'topRated', 'action',
+  /// 'hollywood', 'hindiDubbed', 'anime', 'pakistani_dramas').
+  /// Same endpoints as [getHomeFeed]; page defaults to 1.
+  static Future<({List<Movie> results, int page, int totalPages})>
+      getCategoryPage(String category, {int page = 1}) async {
+    final spec = switch (category) {
+      'latest' => ('movie/now_playing', 'movie', false),
+      'trending' => ('trending/movie/week', 'movie', false),
+      'series' => ('trending/tv/week', 'tv', false),
+      'bollywood' => (
+          'discover/movie?with_original_language=hi&sort_by=popularity.desc',
+          'movie',
+          false
+        ),
+      'topRated' => ('movie/top_rated', 'movie', false),
+      'action' => (
+          'discover/movie?with_genres=28,53&sort_by=popularity.desc',
+          'movie',
+          false
+        ),
+      'hollywood' => (
+          'discover/movie?with_original_language=en&sort_by=revenue.desc',
+          'movie',
+          false
+        ),
+      'hindiDubbed' => (
+          'discover/movie?with_original_language=te|ta|kn|ml&region=IN&sort_by=popularity.desc',
+          'movie',
+          true
+        ),
+      'anime' => (
+          'discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc',
+          'tv',
+          false
+        ),
+      'pakistani_dramas' => (
+          'discover/tv?with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc',
+          'tv',
+          false
+        ),
+      _ => null,
+    };
+    if (spec == null) {
+      return (results: <Movie>[], page: page, totalPages: page);
+    }
+    final (path, type, hindiDubbed) = spec;
+    final sep = path.contains('?') ? '&' : '?';
+    try {
+      final res = await http
+          .get(Uri.parse(
+              '$tmdbFallbackUrl/$path${sep}api_key=$tmdbApiKey&page=$page'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = json.decode(res.body) as Map<String, dynamic>;
+        final totalPages =
+            (decoded['total_pages'] as num?)?.toInt() ?? page;
+        final data = decoded['results'] as List? ?? [];
+        final results = data
+            .where((i) => i['poster_path'] != null)
+            .map((item) =>
+                _mapJsonToMovie(item, type, isHindiDubbed: hindiDubbed))
+            .toList();
+        return (results: results, page: page, totalPages: totalPages);
+      }
+    } catch (_) {}
+    return (results: <Movie>[], page: page, totalPages: page);
   }
 
   static Movie _mapJsonToMovie(Map<String, dynamic> json, String defaultType, {bool isHindiDubbed = false}) {

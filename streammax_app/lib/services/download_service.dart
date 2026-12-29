@@ -640,6 +640,13 @@ class DownloadService {
   // from Android Settings still kills in-flight downloads.
   static const MethodChannel _downloadChannel =
       MethodChannel('com.waiz.streammax/download_service');
+
+  /// Finding 68: in-app explanation shown BEFORE the system battery
+  /// dialog. Set from main.dart (needs a BuildContext). Returns
+  /// true = user agreed to open the system setting, false = not
+  /// now, null = could not show (ask again next time).
+  static Future<bool?> Function()? batteryPromptHandler;
+  bool _batteryPromptInFlight = false;
   bool _foregroundServiceRunning = false;
   String _lastNotificationKey = '';
 
@@ -660,6 +667,11 @@ class DownloadService {
         _foregroundServiceRunning = false;
         _lastNotificationKey = '';
         _downloadChannel.invokeMethod('stop').catchError((_) => null);
+        // Finding 68: battery exemption is asked only AFTER the
+        // download finishes — never stacked on the notification
+        // permission dialog at first-download start, and the
+        // download itself is never blocked by it.
+        unawaited(_maybePromptBatteryExemption());
       }
       return;
     }
@@ -678,12 +690,10 @@ class DownloadService {
     if (_foregroundServiceRunning && key == _lastNotificationKey) return;
     _lastNotificationKey = key;
     final method = _foregroundServiceRunning ? 'update' : 'start';
-    if (!_foregroundServiceRunning) {
-      // First active download: ask Android to exempt StreamMax from
-      // battery optimization (once), so OEM battery savers (Tecno/HiOS
-      // etc.) are less likely to kill the download in the background.
-      unawaited(_requestBatteryExemptionOnce());
-    }
+    // Finding 68: 'start' asks the notification permission first
+    // (MainActivity). The battery-exemption prompt deliberately
+    // waits until downloads finish (see above) so the two system
+    // dialogs never stack on the first download.
     _foregroundServiceRunning = true;
     _downloadChannel.invokeMethod(method, {
       'title': title,
@@ -693,13 +703,36 @@ class DownloadService {
     }).catchError((_) => null);
   }
 
-  Future<void> _requestBatteryExemptionOnce() async {
+  Future<void> _maybePromptBatteryExemption() async {
+    if (_batteryPromptInFlight) return;
+    _batteryPromptInFlight = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool('battery_exemption_requested') ?? false) return;
+      // Already exempt (e.g. user allowed it in Settings): record
+      // that and never prompt.
+      final exempt = await _downloadChannel
+          .invokeMethod<bool>('isBatteryExempt')
+          .catchError((_) => false);
+      if (exempt == true) {
+        await prefs.setBool('battery_exemption_requested', true);
+        return;
+      }
+      final handler = batteryPromptHandler;
+      if (handler == null) return; // no UI yet: flag stays unset
+      // Explained in-app prompt first; the flag is set only AFTER
+      // the user actually answers, so a dismissed/killed prompt is
+      // offered again instead of being silently consumed.
+      final agreed = await handler();
+      if (agreed == null) return;
       await prefs.setBool('battery_exemption_requested', true);
-      await _downloadChannel.invokeMethod('requestBatteryExemption');
-    } catch (_) {}
+      if (agreed) {
+        await _downloadChannel.invokeMethod('requestBatteryExemption');
+      }
+    } catch (_) {
+    } finally {
+      _batteryPromptInFlight = false;
+    }
   }
 
   static final Map<String, String> _webHeaders = {

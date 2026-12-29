@@ -66,7 +66,26 @@ class MainActivity : FlutterFragmentActivity() {
                     if (filePath != null) {
                         try {
                             val file = File(filePath)
-                            if (file.exists()) {
+                            // Finding 67: only install .apk files from
+                            // the app's own updates cache subfolder
+                            // (canonical path, so ../ cannot escape).
+                            // Anything else is refused, never handed
+                            // to the package installer.
+                            val updatesDir = File(cacheDir, "updates")
+                                .canonicalFile
+                            val canonical = file.canonicalFile
+                            val allowed = canonical.name
+                                .endsWith(".apk", ignoreCase = true) &&
+                                canonical.path.startsWith(
+                                    updatesDir.path + File.separator
+                                )
+                            if (!allowed) {
+                                result.error(
+                                    "INVALID_PATH",
+                                    "APK path is not in the updates folder",
+                                    null
+                                )
+                            } else if (file.exists()) {
                                 val intent = Intent(Intent.ACTION_VIEW).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
                                     val uri: Uri = FileProvider.getUriForFile(
@@ -208,6 +227,19 @@ class MainActivity : FlutterFragmentActivity() {
                 "stop" -> {
                     DownloadForegroundService.stop(this)
                     result.success(true)
+                }
+                "isBatteryExempt" -> {
+                    try {
+                        val pm = getSystemService(Context.POWER_SERVICE)
+                            as android.os.PowerManager
+                        result.success(
+                            Build.VERSION.SDK_INT <
+                                Build.VERSION_CODES.M ||
+                                pm.isIgnoringBatteryOptimizations(packageName)
+                        )
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
                 }
                 "requestBatteryExemption" -> {
                     // Ask Android to exempt StreamMax from battery

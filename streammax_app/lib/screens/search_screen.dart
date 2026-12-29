@@ -25,6 +25,11 @@ class _SearchScreenState extends State<SearchScreen> {
   String _sortBy = 'Relevance'; // 'Relevance', 'Top Rated', 'Newest', 'A-Z'
   Timer? _debounceTimer;
   int _searchSeq = 0;
+  // Finding 69: search pagination state.
+  String _activeQuery = '';
+  int _searchPage = 1;
+  int _searchTotalPages = 1;
+  bool _isLoadingMore = false;
 
   // ── Search history (saved on device, most recent first) ──────────
   static const _historyKey = 'search_history';
@@ -34,6 +39,44 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _loadHistory();
+    // Finding 69: auto load-more near the bottom of the grid.
+    _scrollController.addListener(() {
+      if (!_scrollController.hasClients) return;
+      final pos = _scrollController.position;
+      if (pos.pixels >= pos.maxScrollExtent - 400) {
+        _loadMoreSearch();
+      }
+    });
+  }
+
+  Future<void> _loadMoreSearch() async {
+    if (_isSearching ||
+        _isLoadingMore ||
+        _activeQuery.isEmpty ||
+        _searchPage >= _searchTotalPages) {
+      return;
+    }
+    final seq = _searchSeq;
+    final nextPage = _searchPage + 1;
+    setState(() => _isLoadingMore = true);
+    final res = await ApiService.searchPage(_activeQuery, page: nextPage);
+    if (!mounted) return;
+    if (seq != _searchSeq) {
+      // A newer search superseded this page load.
+      setState(() => _isLoadingMore = false);
+      return;
+    }
+    setState(() {
+      _isLoadingMore = false;
+      if (res.results.isEmpty) {
+        // Empty page (or failure): stop offering load-more.
+        _searchTotalPages = _searchPage;
+      } else {
+        _results = ApiService.dedupeMovies([..._results, ...res.results]);
+        _searchPage = nextPage;
+        _searchTotalPages = res.totalPages;
+      }
+    });
   }
 
   Future<void> _loadHistory() async {
@@ -92,6 +135,9 @@ class _SearchScreenState extends State<SearchScreen> {
       setState(() {
         _results = [];
         _isSearching = false;
+        _activeQuery = '';
+        _searchPage = 1;
+        _searchTotalPages = 1;
       });
       return;
     }
@@ -121,7 +167,9 @@ class _SearchScreenState extends State<SearchScreen> {
       }
     });
 
-    var res = await ApiService.search(cleanTitle);
+    var pageRes = await ApiService.searchPage(cleanTitle);
+    var res = pageRes.results;
+    var effectiveQuery = cleanTitle;
     // A newer query (or Clear) superseded this one while it was in
     // flight: never let a slow older result overwrite newer results.
     if (!mounted || seq != _searchSeq) return;
@@ -129,10 +177,12 @@ class _SearchScreenState extends State<SearchScreen> {
     // been part of the real title, so retry with the exact query
     // the user typed (finding 60).
     if (res.isEmpty && cleaned.stripped) {
-      final rawRes = await ApiService.search(raw);
+      final rawPage = await ApiService.searchPage(raw);
       if (!mounted || seq != _searchSeq) return;
-      if (rawRes.isNotEmpty) {
-        res = rawRes;
+      if (rawPage.results.isNotEmpty) {
+        pageRes = rawPage;
+        res = rawPage.results;
+        effectiveQuery = raw;
         if (cleanerTurnedOnHindi && mounted) {
           setState(() => _isHindiFilter = false);
         }
@@ -140,8 +190,12 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     if (mounted) {
       setState(() {
-        _results = res;
+        _results = ApiService.dedupeMovies(res);
         _isSearching = false;
+        _activeQuery = effectiveQuery;
+        _searchPage = 1;
+        _searchTotalPages = pageRes.totalPages;
+        _isLoadingMore = false;
       });
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
@@ -239,6 +293,9 @@ class _SearchScreenState extends State<SearchScreen> {
                         setState(() {
                           _results = [];
                           _isSearching = false;
+                          _activeQuery = '';
+                          _searchPage = 1;
+                          _searchTotalPages = 1;
                         });
                       },
                     )
@@ -598,6 +655,30 @@ class _SearchScreenState extends State<SearchScreen> {
                         },
                       ),
           ),
+          // Finding 69: explicit load-more (scrolling near the
+          // bottom also triggers it) while more pages exist.
+          if (_results.isNotEmpty && _searchPage < _searchTotalPages)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+              child: OutlinedButton(
+                onPressed: _isLoadingMore ? null : _loadMoreSearch,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFF202634)),
+                  backgroundColor: const Color(0xFF131720),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+                child: _isLoadingMore
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Color(0xFFE50914)),
+                      )
+                    : const Text('Load more results'),
+              ),
+            ),
         ],
       ),
     );

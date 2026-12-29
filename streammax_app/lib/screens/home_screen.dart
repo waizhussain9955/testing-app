@@ -36,6 +36,10 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Movie> _anime = [];
   List<Movie> _pakistaniDramas = [];
   String _selectedCategory = 'All';
+  // Finding 69: per-category pagination for the category grid.
+  final Map<String, int> _categoryPage = {};
+  final Map<String, int> _categoryTotalPages = {};
+  bool _isLoadingMoreCategory = false;
 
   final List<Map<String, String>> _categories = [
     {'label': 'All', 'icon': '🏠'},
@@ -106,6 +110,84 @@ class _HomeScreenState extends State<HomeScreen> {
     _hindiDubbed   = feed['hindiDubbed'] ?? [];
     _anime         = feed['anime'] ?? [];
     _pakistaniDramas = feed['pakistani_dramas'] ?? [];
+    // Fresh feed = page 1 of every category again (finding 69).
+    _categoryPage.clear();
+    _categoryTotalPages.clear();
+  }
+
+  static const Map<String, String> _categoryFeedKeys = {
+    'Latest': 'latest',
+    'Trending': 'trending',
+    'Pakistani Serials': 'pakistani_dramas',
+    'TV Series': 'series',
+    'Bollywood': 'bollywood',
+    'Hollywood': 'hollywood',
+    'Hindi Dubbed': 'hindiDubbed',
+    'Action': 'action',
+    'Anime': 'anime',
+    'Top Rated': 'topRated',
+  };
+
+  bool get _categoryHasMore {
+    final total = _categoryTotalPages[_selectedCategory];
+    final page = _categoryPage[_selectedCategory] ?? 1;
+    return total == null || page < total;
+  }
+
+  Future<void> _loadMoreCategory() async {
+    final label = _selectedCategory;
+    final key = _categoryFeedKeys[label];
+    if (key == null || _isLoadingMoreCategory || !_categoryHasMore) return;
+    // Latest already merges pages 1+2 in the feed, so its next
+    // page is 3; every other category starts from page 1.
+    final nextPage =
+        (_categoryPage[label] ?? (label == 'Latest' ? 2 : 1)) + 1;
+    setState(() => _isLoadingMoreCategory = true);
+    final res = await ApiService.getCategoryPage(key, page: nextPage);
+    if (!mounted) return;
+    setState(() {
+      _isLoadingMoreCategory = false;
+      if (res.results.isEmpty) {
+        _categoryTotalPages[label] = nextPage - 1;
+        return;
+      }
+      _categoryPage[label] = nextPage;
+      _categoryTotalPages[label] = res.totalPages;
+      final merged = ApiService.dedupeMovies(
+          [..._listForLabel(label), ...res.results]);
+      _setListForLabel(label, merged);
+    });
+  }
+
+  List<Movie> _listForLabel(String label) {
+    switch (label) {
+      case 'Latest':            return _latestMovies;
+      case 'Trending':          return _trendingMovies;
+      case 'Pakistani Serials': return _pakistaniDramas;
+      case 'TV Series':         return _series;
+      case 'Bollywood':         return _bollywood;
+      case 'Hollywood':         return _hollywood;
+      case 'Hindi Dubbed':      return _hindiDubbed;
+      case 'Action':            return _action;
+      case 'Anime':             return _anime;
+      case 'Top Rated':         return _topRated;
+      default:                  return [];
+    }
+  }
+
+  void _setListForLabel(String label, List<Movie> movies) {
+    switch (label) {
+      case 'Latest':            _latestMovies = movies; break;
+      case 'Trending':          _trendingMovies = movies; break;
+      case 'Pakistani Serials': _pakistaniDramas = movies; break;
+      case 'TV Series':         _series = movies; break;
+      case 'Bollywood':         _bollywood = movies; break;
+      case 'Hollywood':         _hollywood = movies; break;
+      case 'Hindi Dubbed':      _hindiDubbed = movies; break;
+      case 'Action':            _action = movies; break;
+      case 'Anime':             _anime = movies; break;
+      case 'Top Rated':         _topRated = movies; break;
+    }
   }
 
   List<Movie> get _currentList {
@@ -425,12 +507,15 @@ class _HomeScreenState extends State<HomeScreen> {
               ..._buildGridSlivers(
                 title: '${_categories.firstWhere((c) => c['label'] == _selectedCategory)['icon']!} $_selectedCategory',
                 movies: _currentList,
+                onLoadMore: _categoryHasMore ? _loadMoreCategory : null,
+                isLoadingMore: _isLoadingMoreCategory,
               ),
 
             // ── 4. All Tab — 30 Latest Movies Virtualized Grid ───────
             if (_selectedCategory == 'All')
               ..._buildGridSlivers(
-                title: '🆕 30 Latest Movies',
+                // Finding 69: heading shows the real count.
+                title: '🆕 ${_latestMovies.take(30).length} Latest Movies',
                 movies: _latestMovies.take(30).toList(),
               ),
 
@@ -639,7 +724,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ── Native Sliver Grid (Zero ShrinkWrap, 60fps Lazy Virtualization) ──
-  List<Widget> _buildGridSlivers({required String title, required List<Movie> movies}) {
+  List<Widget> _buildGridSlivers({
+    required String title,
+    required List<Movie> movies,
+    VoidCallback? onLoadMore,
+    bool isLoadingMore = false,
+  }) {
     if (movies.isEmpty) {
       return [
         SliverToBoxAdapter(
@@ -720,6 +810,31 @@ class _HomeScreenState extends State<HomeScreen> {
           itemBuilder: (context, idx) => _buildGridCard(movies[idx]),
         ),
       ),
+      // Finding 69: category grid load-more.
+      if (onLoadMore != null)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+            child: OutlinedButton(
+              onPressed: isLoadingMore ? null : onLoadMore,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFF202634)),
+                backgroundColor: const Color(0xFF131720),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
+              child: isLoadingMore
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Color(0xFFE50914)),
+                    )
+                  : const Text('Load more'),
+            ),
+          ),
+        ),
     ];
   }
 

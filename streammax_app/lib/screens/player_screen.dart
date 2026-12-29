@@ -28,6 +28,12 @@ import '../widgets/player/server_selection_sheet.dart';
 import '../widgets/player/volume_brightness_sheet.dart';
 import 'provider_search_screen.dart';
 
+/// Finding 66: lets [PlayerScreen] pause itself when another
+/// screen is pushed over it. Registered in MaterialApp
+/// (main.dart); the player subscribes in didChangeDependencies.
+final RouteObserver<ModalRoute<void>> playerRouteObserver =
+    RouteObserver<ModalRoute<void>>();
+
 class PlayerScreen extends StatefulWidget {
   final Movie movie;
   final List<StreamServer> servers;
@@ -60,7 +66,7 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteAware {
   static const MethodChannel _audioChannel =
       MethodChannel('com.waiz.streammax/audio');
 
@@ -114,6 +120,10 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   bool _controlsVisible = true;
   Timer? _hideControlsTimer;
+  // Finding 66: covered by a pushed route (e.g. Provider Search).
+  bool _coveredByNextRoute = false;
+  bool _resumeOnPopNext = false;
+  ModalRoute<void>? _subscribedRoute;
   bool _contentNotFound = false;
   bool _allMirrorsExhausted = false;
   String? _lastErrorReason;
@@ -439,6 +449,109 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        playerRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      playerRouteObserver.subscribe(this, route);
+    }
+  }
+
+  /// Finding 66: another screen (e.g. Provider Search) was pushed
+  /// over the player. Pause the video and stand down everything
+  /// that only makes sense while the player is visible: progress
+  /// polling, keep-screen-on and hardware volume interception.
+  /// Orientation returns to portrait so the pushed screen is not
+  /// stuck in the player's landscape/immersive mode.
+  @override
+  void didPushNext() {
+    if (_coveredByNextRoute) return;
+    _coveredByNextRoute = true;
+    _saveProgressNow(force: true);
+    _progressTimer?.cancel();
+    _hideControlsTimer?.cancel();
+    _audioChannel
+        .invokeMethod('keepScreenOn', {'enabled': false}).catchError((_) {});
+    _audioChannel
+        .invokeMethod('setInterceptVolumeKeys', {'enabled': false})
+        .catchError((_) {});
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    // Pause, remembering whether anything was actually playing so
+    // didPopNext only resumes playback the user had running.
+    _webController.runJavaScriptReturningResult(
+      "(function(){var vs=document.querySelectorAll('video');"
+      "if(!vs.length)return 'novideo';var was=false;"
+      "vs.forEach(function(v){"
+      "if(!v.paused&&!v.ended)was=true;try{v.pause();}catch(e){}});"
+      "return was?'playing':'paused';})()",
+    ).then((raw) {
+      final text = raw?.toString() ?? '';
+      // Resume only if it was actually playing. Cross-origin
+      // embeds expose no <video> here ('novideo'): only then fall
+      // back to "playback had started".
+      final shouldResume = text.contains('playing') ||
+          (text.contains('novideo') && _playbackStarted);
+      if (_coveredByNextRoute) {
+        _resumeOnPopNext = shouldResume;
+      } else if (shouldResume) {
+        // Popped again before the pause check returned.
+        _resumeVideo();
+      }
+    }).catchError((_) {
+      _resumeOnPopNext = _coveredByNextRoute && _playbackStarted;
+    });
+  }
+
+  /// Finding 66: the pushed screen was popped; restore the player
+  /// exactly as it was (orientation, wakelock, volume keys,
+  /// progress polling) and resume only if it was playing before.
+  @override
+  void didPopNext() {
+    if (!_coveredByNextRoute) return;
+    _coveredByNextRoute = false;
+    _audioChannel
+        .invokeMethod('keepScreenOn', {'enabled': true}).catchError((_) {});
+    _audioChannel
+        .invokeMethod('setInterceptVolumeKeys', {'enabled': true})
+        .catchError((_) {});
+    if (_isLandscape) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else {
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+    _startProgressPolling();
+    if (_resumeOnPopNext) {
+      _resumeOnPopNext = false;
+      _resumeVideo();
+    }
+  }
+
+  void _resumeVideo() {
+    _webController.runJavaScript(
+      "document.querySelectorAll('video').forEach(function(v){"
+      "try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}});",
+    ).catchError((_) {});
+  }
+
+  /// Finding 66: portrait + edge-to-edge BEFORE pushing a full
+  /// screen over the player, so the pushed screen never inherits
+  /// landscape/immersive for its first frames.
+  void _prepareForPush() {
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
@@ -452,12 +565,16 @@ class _PlayerScreenState extends State<PlayerScreen>
         "document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});",
       ).catchError((_) {});
     } else if (state == AppLifecycleState.resumed) {
-      _startProgressPolling();
+      // Finding 66: still covered by a pushed route — didPopNext
+      // restarts polling when the player is visible again.
+      if (!_coveredByNextRoute) _startProgressPolling();
     }
   }
 
   @override
   void dispose() {
+    playerRouteObserver.unsubscribe(this);
+    _subscribedRoute = null;
     _progressTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _saveProgressNow(force: true);
@@ -1294,7 +1411,9 @@ class _PlayerScreenState extends State<PlayerScreen>
           'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
       watchOnlyDownloadsDirectly: true,
       onExtraRowTap: widget.movie.id == 1399
-          ? () => Navigator.push(
+          ? () {
+              _prepareForPush();
+              return Navigator.push(
                 context,
                 MaterialPageRoute(
                   builder: (_) => ProviderSearchScreen(
@@ -1303,7 +1422,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                     initialProvider: 'hdhub4u',
                   ),
                 ),
-              )
+              );
+            }
           : null,
       onSelectServer: (server, visibleIndex) async {
         if (!mounted) return;
@@ -2182,6 +2302,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _openProvidersSearch() {
+    _prepareForPush();
     Navigator.push(
       context,
       MaterialPageRoute(

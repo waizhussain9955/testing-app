@@ -87,6 +87,43 @@ void main() async {
       systemNavigationBarDividerColor: Colors.transparent,
     ),
   );
+  // Finding 68: explained in-app prompt before the system battery
+  // dialog (asked after a download finishes, never stacked on the
+  // notification-permission dialog). Null = could not show.
+  DownloadService.batteryPromptHandler = () async {
+    final ctx = rootNavigatorKey.currentContext;
+    if (ctx == null || !ctx.mounted) return null;
+    return showDialog<bool>(
+      context: ctx,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: const Color(0xFF131720),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Background downloads',
+            style: TextStyle(color: Colors.white, fontSize: 17)),
+        content: const Text(
+          'Some phones stop downloads when the screen is off to save '
+          'battery. Allow StreamMax to run in the background so your '
+          'downloads finish without stopping?',
+          style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('Not now',
+                style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE50914)),
+            onPressed: () => Navigator.pop(dCtx, true),
+            child:
+                const Text('Allow', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  };
   runApp(const StreamMaxApp());
 }
 
@@ -104,6 +141,8 @@ class StreamMaxApp extends StatelessWidget {
           title: 'StreamMax',
           debugShowCheckedModeBanner: false,
           navigatorObservers: [
+            // Finding 66: player pauses when covered by a push.
+            playerRouteObserver,
             if (ready && analytics != null)
               FirebaseAnalyticsObserver(analytics: analytics),
           ],

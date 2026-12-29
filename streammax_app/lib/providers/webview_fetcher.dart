@@ -40,6 +40,15 @@ class WebViewFetcher {
   Completer<void>? _pageFinished;
   bool _busy = false;
   bool _loadFailed = false;
+  bool _disposed = false;
+
+  /// Finding 70: stop any page/media in the hidden WebView and
+  /// refuse further fetches once the owning screen is disposed.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _controller.loadRequest(Uri.parse('about:blank')).catchError((_) {});
+  }
 
   /// The (hidden) widget the UI must mount for the controller to work.
   /// Mount it as a 1x1 box; the page itself is never shown.
@@ -56,9 +65,11 @@ class WebViewFetcher {
     String siteMarker = '',
     Duration timeout = const Duration(seconds: 15),
   }) async {
+    if (_disposed) return null;
     final deadline = DateTime.now().add(timeout);
     // Serialize: only one fetch at a time.
     while (_busy) {
+      if (_disposed) return null;
       if (DateTime.now().isAfter(deadline)) return null;
       await Future.delayed(const Duration(milliseconds: 200));
     }

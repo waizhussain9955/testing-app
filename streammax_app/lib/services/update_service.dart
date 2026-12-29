@@ -242,8 +242,12 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
     try {
       final tempDir = await getTemporaryDirectory();
       if (_cancelRequested) throw StateError('cancelled');
+      // Finding 67: update APKs live in their own cache subfolder —
+      // the only path FileProvider (file_paths.xml) exposes.
+      final updatesDir = Directory('${tempDir.path}/updates');
+      await updatesDir.create(recursive: true);
       final file =
-          File('${tempDir.path}/StreamMax_v${widget.info.versionName}.apk');
+          File('${updatesDir.path}/StreamMax_v${widget.info.versionName}.apk');
       targetFile = file;
 
       if (file.existsSync()) {

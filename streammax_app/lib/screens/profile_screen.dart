@@ -158,7 +158,9 @@ class ProfileTab extends StatelessWidget {
   Future<bool> _showVerifyPinDialog(BuildContext context) async {
     final controller = TextEditingController();
     String? error;
-    final res = await showDialog<bool>(
+    bool? res;
+    try {
+      res = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
@@ -206,7 +208,11 @@ class ProfileTab extends StatelessWidget {
           ],
         ),
       ),
-    );
+      );
+    } finally {
+      // Finding 70: dialog controllers must not leak.
+      controller.dispose();
+    }
     return res ?? false;
   }
 
@@ -216,7 +222,8 @@ class ProfileTab extends StatelessWidget {
       final pinCtrl = TextEditingController();
       final confirmCtrl = TextEditingController();
       String? error;
-      await showDialog<void>(
+      try {
+        await showDialog<void>(
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) => AlertDialog(
@@ -302,7 +309,12 @@ class ProfileTab extends StatelessWidget {
             ],
           ),
         ),
-      );
+        );
+      } finally {
+        // Finding 70: dialog controllers must not leak.
+        pinCtrl.dispose();
+        confirmCtrl.dispose();
+      }
       return;
     }
 
@@ -609,7 +621,8 @@ class ProfileTab extends StatelessWidget {
       0xFFE50914, 0xFF7B1FA2, 0xFF1976D2, 0xFF00897B,
       0xFFF57C00, 0xFFC2185B, 0xFF455A64, 0xFF6D4C41,
     ];
-    await showDialog<void>(
+    try {
+      await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
@@ -678,7 +691,11 @@ class ProfileTab extends StatelessWidget {
           ],
         ),
       ),
-    );
+      );
+    } finally {
+      // Finding 70: dialog controllers must not leak.
+      nameCtrl.dispose();
+    }
   }
 
   // ── Watch History (local resume entries) ────────────────────────────

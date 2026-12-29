@@ -54,6 +54,10 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
   /// Mounted as a 1x1 box at the bottom of this screen (see build).
   late final WebViewFetcher _webViewFetcher;
 
+  /// Finding 70: the exact closure handed to the registry, kept so
+  /// dispose can clear it only if it is still ours.
+  Future<String?> Function(String url)? _ownWebViewFetch;
+
   @override
   void initState() {
     super.initState();
@@ -61,8 +65,9 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
     _webViewFetcher = WebViewFetcher();
     // MLSBD is behind Cloudflare: plain http.get gets 403, so give the
     // MLSBD provider the hidden-WebView fetch as a fallback.
-    ProviderRegistry.byId('mlsbd')?.webViewFetch =
+    _ownWebViewFetch =
         (url) => _webViewFetcher.fetchHtml(url, siteMarker: 'mlsbd');
+    ProviderRegistry.byId('mlsbd')?.webViewFetch = _ownWebViewFetch;
     // Warm the HDHub4u sitemap cache so the first search is fast.
     HdHub4uProvider.warmUp();
     if (widget.initialQuery != null &&
@@ -76,6 +81,16 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
 
   @override
   void dispose() {
+    // Finding 70: do not leave the registry holding a closure over
+    // this screen's hidden WebView after the screen is gone. Only
+    // clear it if it is still our closure (a newer screen may have
+    // already replaced it).
+    final provider = ProviderRegistry.byId('mlsbd');
+    if (provider != null && provider.webViewFetch == _ownWebViewFetch) {
+      provider.webViewFetch = null;
+    }
+    _ownWebViewFetch = null;
+    _webViewFetcher.dispose();
     _controller.dispose();
     super.dispose();
   }
