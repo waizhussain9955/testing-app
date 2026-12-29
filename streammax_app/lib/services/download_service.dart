@@ -1980,6 +1980,40 @@ class DownloadService {
         return abortedAfterSend;
       }
 
+      // Finding 211: complete .part + 416 = finalize, not fail.
+      if (response.statusCode == 416 && resumeOffset > 0) {
+        var metaTotal = 0;
+        try {
+          if (partMetaFile.existsSync()) {
+            final meta = json.decode(await partMetaFile.readAsString());
+            if (meta is Map) {
+              metaTotal = (meta['totalBytes'] as num?)?.toInt() ?? 0;
+            }
+          }
+        } catch (_) {}
+        client.close();
+        if (metaTotal > 0 && resumeOffset >= metaTotal) {
+          await partFile.rename(finalPath);
+          await _safeDeleteFile(partMetaFile);
+          if (identical(_activeTasks[itemKey], task)) {
+            _activeTasks.remove(itemKey);
+          }
+          item.status = DownloadStatus.completed;
+          item.isCompleted = true;
+          item.progress = 1.0;
+          item.receivedBytes = resumeOffset;
+          item.totalBytes = resumeOffset;
+          item.localPath = finalPath;
+          item.speed = 'Completed';
+          _notify();
+          await _saveToStorage();
+          return const DownloadResult(
+            outcome: DownloadOutcome.completed,
+            message: 'Download completed.',
+          );
+        }
+      }
+
       final contentType = response.headers['content-type'];
       if (!isValidMediaResponse(response.statusCode, contentType)) {
         client.close();
@@ -2064,8 +2098,16 @@ class DownloadService {
       }
 
       final contentLength = response.contentLength ?? 0;
-      final expectedTotalBytes =
-          contentLength > 0 ? (resumeOffset + contentLength) : 0;
+      // Finding 211: Content-Range total is the real file size;
+      // a capped 206 must not redefine the total as its slice.
+      final rangeTotal = () {
+        final range = response.headers['content-range'] ?? '';
+        final m = RegExp(r'/(\d+)\s*$').firstMatch(range);
+        return m == null ? 0 : int.tryParse(m.group(1)!) ?? 0;
+      }();
+      final expectedTotalBytes = rangeTotal > 0
+          ? rangeTotal
+          : (contentLength > 0 ? (resumeOffset + contentLength) : 0);
 
       // Record source identity beside the .part for safe resume.
       try {
@@ -2408,8 +2450,8 @@ class DownloadService {
     }
 
     try {
-      // A fresh attempt always starts from a clean folder.
-      if (hlsDir.existsSync()) await hlsDir.delete(recursive: true);
+      // Finding 212: keep segments for resume; identity check
+      // below clears them only if the playlist changed.
       await hlsDir.create(recursive: true);
 
       Future<String?> fetchText(String url) async {
@@ -2783,6 +2825,13 @@ class DownloadService {
             final name = nameFor?.call(i) ??
                 '${prefix}_${i.toString().padLeft(3, '0')}.ts';
             var ok = false;
+            // Finding 212: reuse already-downloaded segment.
+            final existingFile = File('${hlsDir.path}/$name');
+            if (existingFile.existsSync() &&
+                existingFile.lengthSync() > 0) {
+              receivedBytes += existingFile.lengthSync();
+              ok = true;
+            }
             for (var attempt = 0; attempt < 3 && !ok; attempt++) {
               try {
                 ok = await fetchSegment(
@@ -2809,6 +2858,26 @@ class DownloadService {
         return !failed;
       }
 
+      // Finding 212: playlist identity guard for reused segments.
+      final identityFile = File('${hlsDir.path}/identity.txt');
+      final identity = Object.hashAll([
+        ...video.segmentUris,
+        ...(audio?.segmentUris ?? const <String>[]),
+      ]).toString();
+      if (identityFile.existsSync() &&
+          identityFile.readAsStringSync() != identity) {
+        for (final entity in hlsDir.listSync()) {
+          if (entity is File &&
+              !entity.path.endsWith('identity.txt')) {
+            try {
+              entity.deleteSync();
+            } catch (_) {}
+          }
+        }
+        doneSegments = 0;
+        receivedBytes = 0;
+      }
+      await identityFile.writeAsString(identity);
       final videoOk = await downloadSegments(video.segmentUris, 'seg');
       if (task.cancelRequested) {
         if (identical(_activeTasks[itemKey], task)) await _safeDeleteDir(hlsDir);
@@ -3636,6 +3705,9 @@ class DownloadService {
           DownloadItem.fileBaseFor(movieId, season: season, episode: episode);
       await _safeDeleteFile(File('${saveDir.path}/$base.mp4.part'));
       await _safeDeleteFile(File('${saveDir.path}/$base.mkv.part'));
+      // Finding 213: final files too, not only .part.
+      await _safeDeleteFile(File('${saveDir.path}/$base.mp4'));
+      await _safeDeleteFile(File('${saveDir.path}/$base.mkv'));
       await _safeDeleteFile(File('${saveDir.path}/$base.mp4.part.meta'));
       await _safeDeleteFile(File('${saveDir.path}/$base.mkv.part.meta'));
       // Failed HLS items have no localPath, but their segments folder

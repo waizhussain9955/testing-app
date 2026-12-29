@@ -30,7 +30,7 @@ class WebViewFetcher {
             if (c != null && !c.isCompleted) c.complete();
           },
           onWebResourceError: (error) {
-            if (error.isForMainFrame ?? true) _loadFailed = true;
+            if (error.isForMainFrame == true) _loadFailed = true;
           },
         ),
       );
@@ -85,6 +85,7 @@ class WebViewFetcher {
         await Future.delayed(const Duration(milliseconds: 300));
       } catch (_) {}
       _pageFinished = Completer<void>();
+      _loadFailed = false; // Finding 215: blank-load errors stale
       await _controller.loadRequest(Uri.parse(url));
       try {
         await _pageFinished!.future.timeout(const Duration(seconds: 10));
@@ -94,7 +95,14 @@ class WebViewFetcher {
       final marker = siteMarker.toLowerCase();
       final requestedHost = Uri.tryParse(url)?.host.toLowerCase() ?? '';
       while (DateTime.now().isBefore(deadline)) {
-        if (_loadFailed) return null;
+        // Finding 215: a main-frame error is not sticky-fatal;
+        // DOM/marker acceptance below decides. Only give up
+        // early if failed and no DOM arrives for a while.
+        if (_loadFailed &&
+            DateTime.now().isAfter(
+                deadline.subtract(const Duration(seconds: 3)))) {
+          return null;
+        }
         // Only accept DOM from the requested site, not a stale page.
         try {
           final current = await _controller.currentUrl();
