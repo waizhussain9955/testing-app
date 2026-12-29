@@ -119,7 +119,22 @@ class UpdateService {
     } catch (_) {}
   }
 
+  bool _checkInFlight = false;
+  bool _dialogShowing = false;
+
   Future<void> checkUpdate(BuildContext context, {bool silent = false}) async {
+    // Finding 191: one check / one dialog at a time.
+    if (_checkInFlight || _dialogShowing) return;
+    _checkInFlight = true;
+    try {
+      await _checkUpdateInner(context, silent: silent);
+    } finally {
+      _checkInFlight = false;
+    }
+  }
+
+  Future<void> _checkUpdateInner(BuildContext context,
+      {bool silent = false}) async {
     // Finding 84: a previous update's APK (possibly the one that
     // installed this very build) must not sit in cache forever.
     // Cleaning here — the next launch's check — is safe: the
@@ -205,11 +220,13 @@ class UpdateService {
   }
 
   void _showUpdateDialog(BuildContext context, AppUpdateInfo info) {
+    if (_dialogShowing) return;
+    _dialogShowing = true;
     showDialog(
       context: context,
       barrierDismissible: !info.effectiveForceUpdate,
       builder: (ctx) => UpdateDialogWidget(info: info),
-    );
+    ).whenComplete(() => _dialogShowing = false);
   }
 }
 
@@ -252,7 +269,12 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
     if (_isDownloading) return;
     if (_downloadedFilePath != null && File(_downloadedFilePath!).existsSync()) {
       // Already downloaded, install directly
-      await UpdateService().installApk(_downloadedFilePath!);
+      final ok =
+          await UpdateService().installApk(_downloadedFilePath!);
+      if (!ok && mounted) {
+        setState(() => _downloadStatus =
+            'Install start nahi hua. Dobara Update dabao ya app restart karo.');
+      }
       return;
     }
 
@@ -278,13 +300,50 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
       // Finding 84: fixed file name (remote version_name never
       // touches the path) and old versioned APKs removed first,
       // so updates never pile up ~56 MB at a time.
-      await UpdateService().cleanupOldUpdateApks();
       final file = File('${updatesDir.path}/$kUpdateApkFileName');
       targetFile = file;
-
+      // Finding 194: reuse a complete APK from an earlier
+      // Later/restart instead of re-downloading ~56 MB.
       if (file.existsSync()) {
+        final length = file.lengthSync();
+        var reusable = updateSizeAcceptable(
+          receivedBytes: length,
+          totalBytes: 0,
+          expectedBytes: widget.info.fileSizeBytes,
+          fileSizeMb: widget.info.fileSizeMb,
+        );
+        if (reusable) {
+          final raf = await file.open();
+          try {
+            final head = await raf.read(4);
+            final tailLength = length < 65557 ? length : 65557;
+            await raf.setPosition(length - tailLength);
+            final tail = await raf.read(tailLength);
+            reusable = hasApkZipStructure(
+                headBytes: head, tailBytes: tail, fileLength: length);
+          } finally {
+            await raf.close();
+          }
+        }
+        if (reusable) {
+          completed = true;
+          if (!mounted) return;
+          setState(() {
+            _isDownloading = false;
+            _progress = 1.0;
+            _downloadedFilePath = file.path;
+            _downloadStatus = 'Download Complete!';
+          });
+          final ok = await UpdateService().installApk(file.path);
+          if (!ok && mounted) {
+            setState(() => _downloadStatus =
+                'Install start nahi hua. Dobara Update dabao.');
+          }
+          return;
+        }
         file.deleteSync();
       }
+      await UpdateService().cleanupOldUpdateApks();
 
       final client = http.Client();
       _downloadClient = client;
@@ -387,7 +446,11 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
       });
 
       // Launch native package installer
-      await UpdateService().installApk(file.path);
+      final installOk = await UpdateService().installApk(file.path);
+      if (!installOk && mounted) {
+        setState(() => _downloadStatus =
+            'Download ho gaya lekin install start nahi hua. Dobara Update dabao.');
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -456,7 +519,8 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
               ),
             ],
           ),
-          child: Column(
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -727,6 +791,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                 ],
               ),
             ],
+            ),
           ),
         ),
       ),

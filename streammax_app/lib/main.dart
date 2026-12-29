@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -70,6 +71,29 @@ void main() async {
   // after a successful init.
   Future<void> initAds(int attempt) async {
     try {
+      // Finding 195: UMP consent before MobileAds init. Form
+      // shows only where required (EEA/UK/CH); elsewhere this
+      // resolves immediately. Failure never blocks ads init.
+      try {
+        final consentDone = Completer<void>();
+        ConsentInformation.instance.requestConsentInfoUpdate(
+          ConsentRequestParameters(),
+          () async {
+            try {
+              ConsentForm.loadAndShowConsentFormIfRequired((_) {
+                if (!consentDone.isCompleted) consentDone.complete();
+              });
+            } catch (_) {
+              if (!consentDone.isCompleted) consentDone.complete();
+            }
+          },
+          (_) {
+            if (!consentDone.isCompleted) consentDone.complete();
+          },
+        );
+        await consentDone.future
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
       await MobileAds.instance.initialize();
       await AdsService.instance.loadCapState();
       AdsService.instance.preloadAll();
