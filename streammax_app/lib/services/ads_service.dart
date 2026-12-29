@@ -5,6 +5,9 @@ import 'package:flutter/widgets.dart' show WidgetsBinding, AppLifecycleState;
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'server_config.dart';
+import 'server_config_service.dart';
+
 bool _appOpenRetried = false;
 
 /// Rewarded ads: shown before a download starts (user watches a short
@@ -63,11 +66,13 @@ class AdsService {
         .catchError((_) => false);
   }
 
+  AdsConfig get _ads => ServerConfigService.current.ads;
+
   void preloadRewarded() {
-    if (_rewarded != null || _loading) return;
+    if (!_ads.rewardedOn || _rewarded != null || _loading) return;
     _loading = true;
     RewardedAd.load(
-      adUnitId: rewardedUnitId,
+      adUnitId: _ads.unitId('rewarded', rewardedUnitId),
       request: const AdRequest(),
       rewardedAdLoadCallback: RewardedAdLoadCallback(
         onAdLoaded: (ad) {
@@ -86,6 +91,10 @@ class AdsService {
   /// Shows the rewarded ad if one is ready and at least 5 minutes have
   /// passed since the last one, then runs [then] either way.
   Future<void> showRewardedThen(void Function() then) async {
+    if (!_ads.rewardedOn) {
+      then();
+      return;
+    }
     final now = DateTime.now();
     final capped = _lastShown != null &&
         now.difference(_lastShown!) < const Duration(minutes: 5);
@@ -145,10 +154,15 @@ extension AdsServiceFormats on AdsService {
   }
 
   void preloadRewardedInterstitial() {
-    if (_rewardedInterstitial != null || _loadingRI) return;
+    if (!_ads.rewardedInterstitialOn ||
+        _rewardedInterstitial != null ||
+        _loadingRI) {
+      return;
+    }
     _loadingRI = true;
     RewardedInterstitialAd.load(
-      adUnitId: AdsService.rewardedInterstitialUnitId,
+      adUnitId: _ads.unitId(
+          'rewardedInterstitial', AdsService.rewardedInterstitialUnitId),
       request: const AdRequest(),
       rewardedInterstitialAdLoadCallback:
           RewardedInterstitialAdLoadCallback(
@@ -168,6 +182,7 @@ extension AdsServiceFormats on AdsService {
   /// Full-screen rewarded interstitial, at most once per 10 minutes.
   /// Fire-and-forget: never blocks navigation.
   void maybeShowRewardedInterstitial() {
+    if (!_ads.rewardedInterstitialOn) return;
     final now = DateTime.now();
     if (_lastShownRI != null &&
         now.difference(_lastShownRI!) < const Duration(minutes: 10)) {
@@ -224,10 +239,10 @@ extension AdsServiceFormats on AdsService {
   }
 
   void preloadAppOpen() {
-    if (_appOpen != null || _loadingAO) return;
+    if (!_ads.appOpenOn || _appOpen != null || _loadingAO) return;
     _loadingAO = true;
     AppOpenAd.load(
-      adUnitId: AdsService.appOpenUnitId,
+      adUnitId: _ads.unitId('appOpen', AdsService.appOpenUnitId),
       request: const AdRequest(),
       adLoadCallback: AppOpenAdLoadCallback(
         onAdLoaded: (ad) {
@@ -245,6 +260,7 @@ extension AdsServiceFormats on AdsService {
 
   /// App-open ad, at most once per 30 minutes.
   void maybeShowAppOpen() {
+    if (!_ads.appOpenOn) return;
     if (_fullScreenAdShowing) return;
     if (WidgetsBinding.instance.lifecycleState !=
         AppLifecycleState.resumed) {

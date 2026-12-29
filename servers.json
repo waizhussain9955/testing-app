@@ -7,6 +7,12 @@
     "mirrorConfigUrl": "https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json",
     "note": "workersUrl khali rakho jab tak workers/ deploy na ho. Deploy ke baad yahan Worker URL (https://...workers.dev) likh do, app khud Workers config + report use karegi, app update nahi chahiye. Mirror dusra free source hai."
   },
+  "ads": {
+    "note": "Ads remote control: mobile.enabled false = saaray ads band, har format alag switch bhi hai. Edit karke GitHub par save karo, app agli launch par khud le legi, update nahi chahiye. unitIds khali chhoro to app ke built-in AdMob ids chalenge; naya unit lagana ho to yahan ca-app-pub-.../... likho. tv/web abhi ads code nahi hai, switch jagah tayyar hai.",
+    "mobile": {"enabled": true, "banner": true, "native": true, "rewarded": true, "rewardedInterstitial": true, "appOpen": true, "unitIds": {}},
+    "tv": {"enabled": false},
+    "web": {"enabled": false}
+  },
   "servers": [
     {
       "id": "bingeapi",

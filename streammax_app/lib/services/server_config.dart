@@ -198,15 +198,101 @@ class BackendConfig {
   }
 }
 
+/// Remote ads control from servers.json `ads` block (2026-12-30).
+/// Abdul can turn ads on/off from the backend config alone, no app
+/// update: edit `ads.mobile.enabled` or a single format switch in
+/// servers.json on GitHub and every app picks it up on next launch
+/// (same fetch chain as the server list). Defaults are all ON, so a
+/// missing/malformed block keeps today's behaviour exactly.
+/// Unit IDs may be overridden per format, but only a well-formed
+/// AdMob id (ca-app-pub-<digits>/<digits>) is accepted; anything
+/// else falls back to the built-in id, so a typo cannot break ads
+/// or point them at a junk account. TV/web switches live in the
+/// same block for when those surfaces get ads; they have no ads
+/// code yet, so flipping them today changes nothing there.
+class AdsConfig {
+  final bool mobileEnabled;
+  final bool banner;
+  final bool native;
+  final bool rewarded;
+  final bool rewardedInterstitial;
+  final bool appOpen;
+  final Map<String, String> unitIds;
+  final bool tvEnabled;
+  final bool webEnabled;
+
+  const AdsConfig({
+    this.mobileEnabled = true,
+    this.banner = true,
+    this.native = true,
+    this.rewarded = true,
+    this.rewardedInterstitial = true,
+    this.appOpen = true,
+    this.unitIds = const {},
+    this.tvEnabled = false,
+    this.webEnabled = false,
+  });
+
+  static const AdsConfig defaults = AdsConfig();
+
+  bool get bannerOn => mobileEnabled && banner;
+  bool get nativeOn => mobileEnabled && native;
+  bool get rewardedOn => mobileEnabled && rewarded;
+  bool get rewardedInterstitialOn => mobileEnabled && rewardedInterstitial;
+  bool get appOpenOn => mobileEnabled && appOpen;
+
+  static final RegExp _unitIdPattern =
+      RegExp(r'^ca-app-pub-\d{10,}/\d{6,}$');
+
+  /// Config unit id for [format] if present and well-formed,
+  /// otherwise [fallback] (the built-in id).
+  String unitId(String format, String fallback) {
+    final v = unitIds[format];
+    return (v != null && _unitIdPattern.hasMatch(v)) ? v : fallback;
+  }
+
+  static bool _flag(Object? raw, bool fallback) =>
+      raw is bool ? raw : fallback;
+
+  static AdsConfig tryParse(Object? raw) {
+    if (raw is! Map) return defaults;
+    final mobile = raw['mobile'] is Map ? raw['mobile'] as Map : const {};
+    final tv = raw['tv'] is Map ? raw['tv'] as Map : const {};
+    final web = raw['web'] is Map ? raw['web'] as Map : const {};
+    final ids = <String, String>{};
+    final rawIds = mobile['unitIds'];
+    if (rawIds is Map) {
+      for (final e in rawIds.entries) {
+        if (e.key is String && e.value is String) {
+          ids[e.key as String] = (e.value as String).trim();
+        }
+      }
+    }
+    return AdsConfig(
+      mobileEnabled: _flag(mobile['enabled'], true),
+      banner: _flag(mobile['banner'], true),
+      native: _flag(mobile['native'], true),
+      rewarded: _flag(mobile['rewarded'], true),
+      rewardedInterstitial: _flag(mobile['rewardedInterstitial'], true),
+      appOpen: _flag(mobile['appOpen'], true),
+      unitIds: ids,
+      tvEnabled: _flag(tv['enabled'], false),
+      webEnabled: _flag(web['enabled'], false),
+    );
+  }
+}
+
 class ServerConfig {
   final int version;
   final List<ServerConfigEntry> servers;
   final BackendConfig backend;
+  final AdsConfig ads;
 
   const ServerConfig({
     required this.version,
     required this.servers,
     this.backend = BackendConfig.defaults,
+    this.ads = AdsConfig.defaults,
   });
 
   ServerConfigEntry? byId(String id) {
@@ -778,6 +864,7 @@ class ServerConfig {
         version: version,
         servers: entries,
         backend: BackendConfig.tryParse(decoded['backend']),
+        ads: AdsConfig.tryParse(decoded['ads']),
       );
     } catch (_) {
       return null;

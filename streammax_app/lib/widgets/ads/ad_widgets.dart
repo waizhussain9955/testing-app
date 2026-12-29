@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import '../../services/server_config_service.dart';
+
 /// AdMob ad unit IDs (StreamMax Android app).
 class AdIds {
   static const String nativeHome = 'ca-app-pub-9248835307778817/3914961054';
@@ -31,8 +33,10 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
   }
 
   void _load() {
+    final ads = ServerConfigService.current.ads;
+    if (!ads.nativeOn) return;
     _ad = NativeAd(
-      adUnitId: AdIds.nativeHome,
+      adUnitId: ads.unitId('native', AdIds.nativeHome),
       request: const AdRequest(),
       nativeTemplateStyle: NativeTemplateStyle(
         templateType: TemplateType.medium,
@@ -125,8 +129,10 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
   }
 
   void _load() {
+    final ads = ServerConfigService.current.ads;
+    if (!ads.bannerOn) return;
     _ad = BannerAd(
-      adUnitId: AdIds.bannerHome,
+      adUnitId: ads.unitId('banner', AdIds.bannerHome),
       size: AdSize.banner,
       request: const AdRequest(),
       listener: BannerAdListener(
