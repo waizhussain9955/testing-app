@@ -199,20 +199,31 @@ class DownloadItem {
   bool get isEpisode => seasonNumber != null && episodeNumber != null;
 
   /// Identity key used for lookups, active-task tracking and the file name.
-  static String keyFor(int movieId, {int? season, int? episode}) =>
+  // Finding 185: mediaType in identity. Movie keys keep the
+  // legacy form (existing files/items migrate untouched); TV
+  // keys are prefixed so same numeric TMDB ids cannot collide.
+  static String keyFor(int movieId,
+          {int? season, int? episode, String mediaType = 'movie'}) =>
       (season != null && episode != null)
-          ? '${movieId}_s${season}e$episode'
-          : '$movieId';
+          ? '${mediaType == 'tv' ? 'tv_' : ''}${movieId}_s${season}e$episode'
+          : '${mediaType == 'tv' ? 'tv_' : ''}$movieId';
 
   String get key =>
-      keyFor(movie.id, season: seasonNumber, episode: episodeNumber);
+      keyFor(movie.id,
+          season: seasonNumber,
+          episode: episodeNumber,
+          mediaType: movie.mediaType);
 
   /// Base file name (without extension) for this item.
-  static String fileBaseFor(int movieId, {int? season, int? episode}) =>
-      'movie_${keyFor(movieId, season: season, episode: episode)}';
+  static String fileBaseFor(int movieId,
+          {int? season, int? episode, String mediaType = 'movie'}) =>
+      'movie_${keyFor(movieId, season: season, episode: episode, mediaType: mediaType)}';
 
   String get fileBase =>
-      fileBaseFor(movie.id, season: seasonNumber, episode: episodeNumber);
+      fileBaseFor(movie.id,
+          season: seasonNumber,
+          episode: episodeNumber,
+          mediaType: movie.mediaType);
 
   /// Title shown in My Downloads. Episodes show the show title plus their
   /// season/episode label so they are distinguishable at a glance. The
@@ -1415,7 +1426,8 @@ class DownloadService {
     String? episodeTitle,
   }) async {
     final itemKey =
-        DownloadItem.keyFor(movie.id, season: season, episode: episode);
+        DownloadItem.keyFor(movie.id,
+            season: season, episode: episode, mediaType: movie.mediaType);
     // Finding 38: synchronous reservation BEFORE any await. A second
     // call for the same title/episode is blocked immediately, even
     // while the first is still on the Wi-Fi check.
@@ -1459,7 +1471,8 @@ class DownloadService {
   }) async {
     final isEpisode = season != null && episode != null;
     final itemKey =
-        DownloadItem.keyFor(movie.id, season: season, episode: episode);
+        DownloadItem.keyFor(movie.id,
+            season: season, episode: episode, mediaType: movie.mediaType);
 
     // 1. Check duplicates / already completed (keyed by full episode identity)
     final existing =
@@ -3360,8 +3373,21 @@ class DownloadService {
     return fmt(received);
   }
 
+  // Finding 185: id-only lookups resolve mediaType from the
+  // stored item so TV keys match; unknown ids keep legacy key.
+  String _lookupKey(int movieId, {int? season, int? episode}) {
+    for (final item in items) {
+      if (item.movie.id == movieId &&
+          item.seasonNumber == season &&
+          item.episodeNumber == episode) {
+        return item.key;
+      }
+    }
+    return DownloadItem.keyFor(movieId, season: season, episode: episode);
+  }
+
   Future<void> pauseDownload(int movieId, {int? season, int? episode}) async {
-    final key = DownloadItem.keyFor(movieId, season: season, episode: episode);
+    final key = _lookupKey(movieId, season: season, episode: episode);
     final task = _activeTasks[key];
     final item = items.where((i) => i.key == key).firstOrNull;
     if (task != null) {
@@ -3412,7 +3438,7 @@ class DownloadService {
 
   Future<DownloadResult> resumeDownload(int movieId,
       {int? season, int? episode}) async {
-    final key = DownloadItem.keyFor(movieId, season: season, episode: episode);
+    final key = _lookupKey(movieId, season: season, episode: episode);
     final item = items.where((i) => i.key == key).firstOrNull;
     if (item == null) {
       return const DownloadResult(
@@ -3433,7 +3459,7 @@ class DownloadService {
 
   Future<DownloadResult> retryDownload(int movieId,
       {int? season, int? episode}) async {
-    final key = DownloadItem.keyFor(movieId, season: season, episode: episode);
+    final key = _lookupKey(movieId, season: season, episode: episode);
     final item = items.where((i) => i.key == key).firstOrNull;
     if (item == null) {
       return const DownloadResult(
@@ -3481,7 +3507,7 @@ class DownloadService {
   }
 
   Future<void> cancelDownload(int movieId, {int? season, int? episode}) async {
-    final key = DownloadItem.keyFor(movieId, season: season, episode: episode);
+    final key = _lookupKey(movieId, season: season, episode: episode);
     final task = _activeTasks[key];
     if (task != null) {
       task.cancelRequested = true;
@@ -3494,7 +3520,7 @@ class DownloadService {
 
   /// Remove downloaded item and safely clean up final or `.part` files on storage.
   Future<void> removeDownload(int movieId, {int? season, int? episode}) async {
-    final key = DownloadItem.keyFor(movieId, season: season, episode: episode);
+    final key = _lookupKey(movieId, season: season, episode: episode);
     final task = _activeTasks[key];
     if (task != null) {
       task.cancelRequested = true;
@@ -3521,7 +3547,7 @@ class DownloadService {
 
     try {
       final saveDir = await _getSaveDirectory();
-      final base =
+      final base = itemToRemove?.fileBase ??
           DownloadItem.fileBaseFor(movieId, season: season, episode: episode);
       await _safeDeleteFile(File('${saveDir.path}/$base.mp4.part'));
       await _safeDeleteFile(File('${saveDir.path}/$base.mkv.part'));

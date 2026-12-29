@@ -1628,6 +1628,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               // not flip the main Download button to 'Saved'.
                               final isDownloaded = downloads.any((d) =>
                                   d.movie.id == _currentMovie.id &&
+                                  d.movie.mediaType ==
+                                      _currentMovie.mediaType &&
                                   d.isCompleted &&
                                   !d.isEpisode);
                               return OutlinedButton.icon(
@@ -1665,12 +1667,18 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         _currentMovie.releaseDate);
                                     return;
                                   }
-                                  if (_isGameOfThrones && !isDownloaded) {
+                                  // Finding 185: TV main Download is
+                                  // an S1E1 episode download, labelled
+                                  // as such, not a whole-show save.
+                                  if (_currentMovie.mediaType == 'tv' &&
+                                      !isDownloaded) {
                                     // Same sheet as episode downloads:
                                     // Hindi row on top, then servers.
                                     await _downloadEpisode(Episode(
                                       id: 0,
-                                      name: 'Winter Is Coming',
+                                      name: _isGameOfThrones
+                                          ? 'Winter Is Coming'
+                                          : 'Episode 1',
                                       overview: '',
                                       episodeNumber: 1,
                                       seasonNumber: 1,

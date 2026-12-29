@@ -88,6 +88,12 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// Hindi Watch server tapped in the download sheet while another
   /// server was playing: switch to it, then auto-download on playback.
   bool _pendingAutoDownload = false;
+  // Finding 182: pending auto-download bound to identity.
+  String? _pendingDownloadServerKey;
+  int? _pendingDownloadSeason;
+  int? _pendingDownloadEpisode;
+  int _pendingDownloadToken = -1;
+  int _languageSwitchSeq = 0; // Finding 183.
   late List<StreamServer> _currentServers;
   late final WebViewController _webController;
   final WebViewPlayerService _webPlayerService = WebViewPlayerService();
@@ -216,7 +222,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     _episodes =
         widget.allEpisodes != null ? List.from(widget.allEpisodes!) : null;
 
-    if ((_episodes == null || _episodes!.isEmpty) &&
+    final offlineAtInit = widget.localFilePath != null &&
+        widget.localFilePath!.trim().isNotEmpty;
+    if (!offlineAtInit &&
+        (_episodes == null || _episodes!.isEmpty) &&
         (widget.seasonNumber != null || widget.movie.mediaType == 'tv')) {
       ApiService.getSeasonEpisodes(widget.movie.id, widget.seasonNumber ?? 1)
           .then((eps) {
@@ -802,11 +811,31 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     if ((widget.autoDownloadOnPlay && !_autoDownloadDone) ||
         _pendingAutoDownload) {
+      final currentKey = _selectedServerIndex >= 0 &&
+              _selectedServerIndex < _currentServers.length
+          ? (_currentServers[_selectedServerIndex].configId ??
+              _currentServers[_selectedServerIndex].url)
+          : null;
+      final identityOk = !_pendingAutoDownload ||
+          (_pendingDownloadServerKey == null ||
+              _pendingDownloadServerKey == currentKey) &&
+              _pendingDownloadSeason == _progressSeason &&
+              _pendingDownloadEpisode == _progressEpisode;
       _autoDownloadDone = true;
       _pendingAutoDownload = false;
-      Future.delayed(const Duration(seconds: 2), () {
-        if (mounted) _downloadPlayingStream();
-      });
+      if (identityOk) {
+        final tokenAtStart = _activeLoadToken;
+        final seasonAtStart = _progressSeason;
+        final episodeAtStart = _progressEpisode;
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted &&
+              _activeLoadToken == tokenAtStart &&
+              _progressSeason == seasonAtStart &&
+              _progressEpisode == episodeAtStart) {
+            _downloadPlayingStream();
+          }
+        });
+      }
     }
     _maybeApplyResumeSeek();
     _playbackStartInProgress = false;
@@ -1534,6 +1563,27 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// HLS), with Hindi audio preference for GOT. Used by the detail
   /// screen's one-tap Hindi download.
   Future<void> _downloadPlayingStream() async {
+    // Finding 184: identity snapshot; switch during capture cancels.
+    final captureToken = _activeLoadToken;
+    final captureSeason = _progressSeason;
+    final captureEpisode = _progressEpisode;
+    final captureServerKey = _selectedServerIndex >= 0 &&
+            _selectedServerIndex < _currentServers.length
+        ? (_currentServers[_selectedServerIndex].configId ??
+            _currentServers[_selectedServerIndex].url)
+        : null;
+    bool captureStillCurrent() {
+      final key = _selectedServerIndex >= 0 &&
+              _selectedServerIndex < _currentServers.length
+          ? (_currentServers[_selectedServerIndex].configId ??
+              _currentServers[_selectedServerIndex].url)
+          : null;
+      return _activeLoadToken == captureToken &&
+          _progressSeason == captureSeason &&
+          _progressEpisode == captureEpisode &&
+          key == captureServerKey;
+    }
+
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
       const SnackBar(
@@ -1544,12 +1594,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
     String? captured;
     for (var attempt = 0; attempt < 4 && captured == null; attempt++) {
+      if (!captureStillCurrent()) return;
       captured = await _capturePlayingStreamUrl();
       if (captured == null) {
         await Future.delayed(const Duration(seconds: 2));
       }
     }
-    if (!mounted) return;
+    if (!mounted || !captureStillCurrent()) return;
     if (captured == null) {
       messenger.showSnackBar(
         const SnackBar(
@@ -1565,9 +1616,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     final result = await DownloadService().startDownload(
       widget.movie,
       downloadUrl: _withStreamReferer(captured),
-      season: isTv ? (widget.seasonNumber ?? 1) : null,
+      season: isTv ? (captureSeason ?? widget.seasonNumber ?? 1) : null,
       episode: isTv
-          ? (_currentEpisodeNumber ?? widget.episodeNumber ?? 1)
+          ? (captureEpisode ??
+              _currentEpisodeNumber ??
+              widget.episodeNumber ??
+              1)
           : null,
       episodeTitle: _currentEpisodeTitle ?? widget.episodeTitle,
       isHindiAudio: _isHindiAudio ||
@@ -1771,8 +1825,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (server != null &&
             index != currentIndex &&
             _isHindiWatchServer(server)) {
-          _pendingAutoDownload = true;
           _switchServer(index);
+          _armPendingAutoDownload();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
@@ -2387,12 +2441,31 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  void _armPendingAutoDownload() {
+    _pendingAutoDownload = true;
+    _pendingDownloadServerKey =
+        _selectedServerIndex >= 0 &&
+                _selectedServerIndex < _currentServers.length
+            ? (_currentServers[_selectedServerIndex].configId ??
+                _currentServers[_selectedServerIndex].url)
+            : null;
+    _pendingDownloadSeason = _progressSeason;
+    _pendingDownloadEpisode = _progressEpisode;
+    _pendingDownloadToken = _activeLoadToken;
+  }
+
+  void _cancelPendingAutoDownload() {
+    _pendingAutoDownload = false;
+    _pendingDownloadServerKey = null;
+  }
+
   void _switchServer(int index, {bool auto = false, bool force = false}) {
     if (index < 0 || index >= _currentServers.length) return;
     // Finding 107: re-selecting the playing server is a no-op
     // (no reload, no pinning, no fallback reset). Explicit
     // Retry/Reload passes force: true.
     if (!force && !auto && index == _selectedServerIndex) return;
+    _cancelPendingAutoDownload(); // Finding 182
     _prepareResumeForReload();
     _activeLoadToken++;
     _serverLoadStartedAt = DateTime.now();
@@ -2536,8 +2609,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (idx == _selectedServerIndex) {
           _downloadPlayingStream();
         } else {
-          _pendingAutoDownload = true;
           _switchServer(idx);
+          _armPendingAutoDownload();
         }
         return;
       }
@@ -2549,6 +2622,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _switchEpisode(Episode ep,
       {bool hindiDownload = false}) async {
+    // Finding 181: offline session never becomes online streaming.
+    if (_isOfflineMode) return;
     // Finding 107: switching to the episode already playing is
     // a no-op (the Hindi-download path is handled separately in
     // _downloadHindiEpisodeFromList).
@@ -2558,6 +2633,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             (_progressSeason ?? widget.seasonNumber ?? 1)) {
       return;
     }
+    _cancelPendingAutoDownload(); // Finding 182
     final switchSeq = ++_episodeSwitchSeq;
     // Save the outgoing episode's progress before switching identity.
     await _pollAndSaveProgress();
@@ -2616,11 +2692,12 @@ class _PlayerScreenState extends State<PlayerScreen>
             _currentServers.indexWhere((s) => _isHindiWatchServer(s));
         if (hindiIdx >= 0) {
           startIndex = hindiIdx;
-          _pendingAutoDownload = true;
+          _pendingAutoDownload = true; // armed below
         }
       }
       _selectedServerIndex = startIndex;
     });
+    if (_pendingAutoDownload) _armPendingAutoDownload();
     if (hindiDownload && !_pendingAutoDownload && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -2722,6 +2799,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       return;
     }
+    final langSeq = ++_languageSwitchSeq;
+    final episodeSeqAtStart = _episodeSwitchSeq;
     setState(() => _isHindiAudio = isHindi);
 
     final activeUrl = _currentServers.isNotEmpty
@@ -2737,7 +2816,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         );
         ok = raw == true || raw.toString() == 'true';
       } catch (_) {}
-      if (!mounted) return;
+      if (!mounted || langSeq != _languageSwitchSeq) return;
       // Finding 131: no track = revert state so retry is possible.
       if (!ok) setState(() => _isHindiAudio = !isHindi);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2791,7 +2870,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       isHindiAudio: isHindi,
     );
 
-    if (!mounted) return;
+    // Finding 183: stale language/episode resolve never applies.
+    if (!mounted ||
+        langSeq != _languageSwitchSeq ||
+        episodeSeqAtStart != _episodeSwitchSeq) {
+      return;
+    }
     setState(() {
       _netMirrorStreamUrl = resolved.netMirrorUrl ?? _netMirrorStreamUrl;
       _movieBoxStreamUrl = resolved.movieBoxUrl ?? _movieBoxStreamUrl;
@@ -2841,9 +2925,10 @@ class _PlayerScreenState extends State<PlayerScreen>
             _currentServers[_selectedServerIndex], _visibleSelectedIndex)
         : 'Mirror 1';
 
-    final showTvControls = widget.movie.mediaType == 'tv' ||
+    final showTvControls = !_isOfflineMode &&
+        (widget.movie.mediaType == 'tv' ||
         widget.seasonNumber != null ||
-        (_episodes != null && _episodes!.isNotEmpty);
+        (_episodes != null && _episodes!.isNotEmpty));
 
     final showAudioBtn = !_isOfflineMode &&
         (widget.movie.id == 71446 ||
