@@ -1498,7 +1498,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       onExtraRowTap: widget.movie.id == 1399
           ? () {
               _prepareForPush();
-              return Navigator.push(
+              // VoidCallback: returning the push future is a
+              // compile error (build break at 20f4fbd).
+              Navigator.push(
                 context,
                 MaterialPageRoute(
                   builder: (_) => ProviderSearchScreen(
