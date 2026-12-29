@@ -262,6 +262,11 @@ class AdBlockerService {
     // whatsapp:// schemes, must never load in the player.
     'whatsapp.com',
     'whatsapp.net',
+    // WhatsApp short link (round 3 verify 2026-12-29): wa.me was
+    // the one WhatsApp escape host not yet explicitly blocked, so
+    // it could still load in a subframe / Server Test screen where
+    // only explicit blocks apply. Add-only; nothing removed.
+    'wa.me',
     't.me',
     'telegram.me',
     'telegram.org',
@@ -692,6 +697,14 @@ class AdBlockerService {
           'contentad', 'adform', 'amazon-adsystem', 'nap5k',
           'onclkds', '22bet', '4rabet', 'betwinner', 'megapari',
           'pyppo', 'inkvm', 'e-captcha', 'ecaptcha',
+          // WhatsApp/Telegram + betting escapes (round 3 verify
+          // 2026-12-29): mirror the Dart blocked list in JS so the
+          // VidMeth picker-tap allowance and ad-card scans can
+          // never treat a WhatsApp/betting link as a player link.
+          'whatsapp', 'wa.me', 't.me', 'telegram',
+          '1xbet', 'melbet', 'parimatch', 'bet365', 'mostbet',
+          'linebet', '1win', 'casino', 'betway', 'dafabet',
+          'fun88', 'roobet',
           'chaturbate', 'livejasmin', 'bongacams', 'camsoda'
         ];
         var adMarkerRe =
