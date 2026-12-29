@@ -17,7 +17,7 @@ StreamMax is designed to keep your personal data on your own phone. The followin
 • Your watch history and Continue Watching list
 • Movies and episodes you download for offline viewing
 • Your app settings, such as video quality, Wi-Fi-only downloads, and parental control PIN
-• A crash log, saved only if the app closes unexpectedly, so you can see what happened
+• A crash log, saved only on this device if the app closes unexpectedly, to help diagnose problems
 
 We do not have access to this information. If you delete the app, this data is deleted with it.
 
@@ -105,7 +105,7 @@ What you can do with StreamMax:
 • Hindi dubbed content — enjoy popular movies and series with Hindi audio, including full Hindi seasons of your favourite shows.
 • Download for offline — save movies and episodes to your phone and watch them anywhere, even without internet.
 • Continue Watching — pick up exactly where you left off; StreamMax remembers your position in every title.
-• Watch History — see everything you have watched recently, and clear it anytime from My Profile.
+• Watch History — your latest 50 watched titles (finished titles are removed automatically); clear it anytime from My Profile.
 • Cast to TV — send your movie to a Smart TV and enjoy it on the big screen.
 • Fast search — find any movie, series, or episode in seconds.
 • Personal profile — set your name and avatar colour to make the app your own.

@@ -198,6 +198,9 @@ class WatchHistoryService {
   /// of after an async storage round-trip.
   List<WatchEntry>? _cache;
 
+  // Finding 172: a load failure is not an empty history.
+  bool _loadFailed = false;
+
   /// Cached [getAll] future for FutureBuilders (finding 65): creating
   /// a fresh future in build() restarted the builder on every rebuild
   /// of Home/Profile. Refreshed only when [revision] moves.
@@ -251,9 +254,20 @@ class WatchHistoryService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
-      if (raw == null || raw.isEmpty) return [];
+      if (raw == null || raw.isEmpty) {
+        _cache = [];
+        _loadFailed = false;
+        return [];
+      }
       final decoded = json.decode(raw);
-      if (decoded is! List) return [];
+      if (decoded is! List) {
+        // Quarantine corrupt top-level data instead of overwriting.
+        try {
+          await prefs.setString('${_storageKey}_corrupt_backup', raw);
+        } catch (_) {}
+        _loadFailed = true;
+        return [];
+      }
       final entries = <WatchEntry>[];
       for (final item in decoded) {
         if (item is Map) {
@@ -266,9 +280,11 @@ class WatchHistoryService {
       }
       entries.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       _cache = entries;
+      _loadFailed = false;
       return List.of(entries);
     } catch (e) {
       debugPrint('[WatchHistory] load failed: $e');
+      _loadFailed = true;
       return [];
     }
   }
@@ -301,9 +317,18 @@ class WatchHistoryService {
   /// Saves (or updates) progress for [entry]. Finished entries (>95%) and
   /// near-zero positions (<5s, likely accidental opens) are removed
   /// instead of stored.
+  /// Finding 172: true when storage state is known-good enough
+  /// to overwrite. Retries one load after a failure.
+  Future<bool> _ensureLoaded() async {
+    if (_cache != null) return true;
+    await getAll();
+    return !_loadFailed;
+  }
+
   Future<void> saveProgress(WatchEntry entry) {
     return _serialized(() async {
     try {
+      if (!await _ensureLoaded()) return;
       if (_removedKeys.contains(entry.key)) return;
       final all = await getAll();
       all.removeWhere((e) => e.key == entry.key);
@@ -347,6 +372,7 @@ class WatchHistoryService {
     }
     return _serialized(() async {
     try {
+      if (!await _ensureLoaded()) return;
       final all = await getAll();
       final kept = all.where((e) => e.key != key).toList();
       if (kept.length != all.length) {
@@ -433,10 +459,19 @@ class WatchHistoryService {
     }
     _cache = List.of(entries);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _storageKey,
-      json.encode(entries.map((e) => e.toJson()).toList()),
-    );
+    final encoded =
+        json.encode(entries.map((e) => e.toJson()).toList());
+    var ok = await prefs.setString(_storageKey, encoded);
+    if (!ok) {
+      // Finding 174: one retry, then roll cache back so UI and
+      // storage do not silently diverge.
+      ok = await prefs.setString(_storageKey, encoded);
+    }
+    if (!ok) {
+      _cache = previous;
+      revision.value++;
+      return;
+    }
     if (notify) revision.value++;
   }
 }

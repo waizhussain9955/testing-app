@@ -11,7 +11,18 @@ import 'server_test_screen.dart';
 
 /// Finding 110: history removal with an Undo snackbar, shared
 /// by the profile top-3 list and the full Watch History screen.
-void removeHistoryWithUndo(BuildContext context, WatchEntry entry) {
+Future<bool> confirmHistoryDelete(BuildContext context) async {
+  if (!SettingsService().isParentalEnabled) return true;
+  return ProfileTab.showVerifyPinDialog(context);
+}
+
+Future<void> removeHistoryWithUndo(BuildContext context, WatchEntry entry,
+    {bool alreadyVerified = false}) async {
+  // Finding 171: history delete is PIN-gated like settings.
+  if (!alreadyVerified && SettingsService().isParentalEnabled) {
+    final ok = await ProfileTab.showVerifyPinDialog(context);
+    if (!ok || !context.mounted) return;
+  }
   WatchHistoryService().remove(entry.key);
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   ScaffoldMessenger.of(context).showSnackBar(
@@ -111,7 +122,7 @@ class ProfileTab extends StatelessWidget {
       action();
       return;
     }
-    final ok = await _showVerifyPinDialog(context);
+    final ok = await showVerifyPinDialog(context);
     if (ok && context.mounted) {
       action();
     }
@@ -173,7 +184,14 @@ class ProfileTab extends StatelessWidget {
                   onTap: () async {
                     if (busy) return;
                     busy = true;
-                    await SettingsService().setDefaultQuality(q);
+                    final saved =
+                        await SettingsService().setDefaultQuality(q);
+                    if (!saved && ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(
+                            content: Text('Could not save quality')),
+                      );
+                    }
                     if (ctx.mounted &&
                         (ModalRoute.of(ctx)?.isCurrent ?? false)) {
                       Navigator.pop(ctx);
@@ -189,7 +207,7 @@ class ProfileTab extends StatelessWidget {
     );
   }
 
-  Future<bool> _showVerifyPinDialog(BuildContext context) async {
+  static Future<bool> showVerifyPinDialog(BuildContext context) async {
     final controller = TextEditingController();
     String? error;
     var busy = false; // Finding 122.
@@ -418,7 +436,7 @@ class ProfileTab extends StatelessWidget {
                 subtitle: const Text('Requires current PIN verification', style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 12)),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final verified = await _showVerifyPinDialog(context);
+                  final verified = await showVerifyPinDialog(context);
                   if (verified) {
                     final done =
                         await SettingsService().resetParentalPin();
@@ -443,7 +461,7 @@ class ProfileTab extends StatelessWidget {
                 subtitle: const Text('Requires current PIN verification', style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 12)),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final verified = await _showVerifyPinDialog(context);
+                  final verified = await showVerifyPinDialog(context);
                   if (!verified || !context.mounted) return;
                   final confirm = await showDialog<bool>(
                     context: context,
@@ -517,10 +535,12 @@ class ProfileTab extends StatelessWidget {
                     // edit-profile button, not just a letter/icon.
                     button: true,
                     label: 'Edit profile',
-                    onTap: () => _showEditProfileDialog(context),
+                    onTap: () => _openProtectedAction(
+                        context, () => _showEditProfileDialog(context)),
                     child: ExcludeSemantics(
                       child: GestureDetector(
-                    onTap: () => _showEditProfileDialog(context),
+                    onTap: () => _openProtectedAction(
+                        context, () => _showEditProfileDialog(context)),
                     child: Stack(
                       children: [
                         CircleAvatar(
@@ -646,7 +666,16 @@ class ProfileTab extends StatelessWidget {
                 value: wifiOnly,
                 onChanged: (val) => _openProtectedAction(
                   context,
-                  () => settings.setWifiOnlyDownload(val),
+                  () async {
+                    final saved =
+                        await settings.setWifiOnlyDownload(val);
+                    if (!saved && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text('Could not save setting')),
+                      );
+                    }
+                  },
                 ),
               ),
             ),
@@ -808,7 +837,15 @@ class ProfileTab extends StatelessWidget {
                 if (busy) return;
                 busy = true;
                 try {
-                  await settings.setProfile(nameCtrl.text, selectedColor);
+                  final saved = await settings.setProfile(
+                      nameCtrl.text, selectedColor);
+                  if (!saved && ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                          content: Text('Could not save profile')),
+                    );
+                    return;
+                  }
                   if (ctx.mounted &&
                       (ModalRoute.of(ctx)?.isCurrent ?? false)) {
                     Navigator.pop(ctx);
@@ -903,8 +940,10 @@ class ProfileTab extends StatelessWidget {
                           child: const Icon(Icons.delete_rounded,
                               color: Colors.white),
                         ),
+                        confirmDismiss: (_) => confirmHistoryDelete(context),
                         onDismissed: (_) =>
-                            removeHistoryWithUndo(context, entry),
+                            removeHistoryWithUndo(context, entry,
+                                alreadyVerified: true),
                         child: Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           decoration: BoxDecoration(
@@ -1047,6 +1086,11 @@ class WatchHistoryScreen extends StatelessWidget {
   const WatchHistoryScreen({super.key});
 
   Future<void> _confirmClear(BuildContext context) async {
+    // Finding 171: clear-all is PIN-gated.
+    if (SettingsService().isParentalEnabled) {
+      final verified = await ProfileTab.showVerifyPinDialog(context);
+      if (!verified || !context.mounted) return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1147,8 +1191,10 @@ class WatchHistoryScreen extends StatelessWidget {
                     child: const Icon(Icons.delete_rounded,
                         color: Colors.white),
                   ),
-                  onDismissed: (_) =>
-                      removeHistoryWithUndo(context, entry),
+                  confirmDismiss: (_) => confirmHistoryDelete(context),
+                        onDismissed: (_) =>
+                      removeHistoryWithUndo(context, entry,
+                          alreadyVerified: true),
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 10),
                     decoration: BoxDecoration(

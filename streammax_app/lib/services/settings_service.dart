@@ -125,21 +125,35 @@ class SettingsService {
     _initialized = true;
   }
 
-  Future<void> setDefaultQuality(String quality) async {
-    if (!qualityOptions.contains(quality)) return;
+  // Finding 173: write result checked; failure rolls the
+  // notifier back and returns false so UI can say so.
+  Future<bool> setDefaultQuality(String quality) async {
+    if (!qualityOptions.contains(quality)) return false;
+    final previous = defaultQualityNotifier.value;
     defaultQualityNotifier.value = quality;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kVideoQualityKey, quality);
-    } catch (_) {}
+      final ok = await prefs.setString(_kVideoQualityKey, quality);
+      if (!ok) defaultQualityNotifier.value = previous;
+      return ok;
+    } catch (_) {
+      defaultQualityNotifier.value = previous;
+      return false;
+    }
   }
 
-  Future<void> setWifiOnlyDownload(bool enabled) async {
+  Future<bool> setWifiOnlyDownload(bool enabled) async {
+    final previous = wifiOnlyNotifier.value;
     wifiOnlyNotifier.value = enabled;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_kWifiOnlyKey, enabled);
-    } catch (_) {}
+      final ok = await prefs.setBool(_kWifiOnlyKey, enabled);
+      if (!ok) wifiOnlyNotifier.value = previous;
+      return ok;
+    } catch (_) {
+      wifiOnlyNotifier.value = previous;
+      return false;
+    }
   }
 
   /// Reads the atomic PIN record, migrating the legacy three-key
@@ -491,16 +505,28 @@ extension SettingsServiceProfile on SettingsService {
   String get profileName => profileNameNotifier.value;
   int get profileColor => profileColorNotifier.value;
 
-  Future<void> setProfile(String name, int color) async {
+  Future<bool> setProfile(String name, int color) async {
+    final prevName = profileNameNotifier.value;
+    final prevColor = profileColorNotifier.value;
     profileNameNotifier.value = name.trim();
     profileColorNotifier.value = color;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
+      final okName = await prefs.setString(
           SettingsService._kProfileNameKey, name.trim());
-      await prefs.setInt(SettingsService._kProfileColorKey, color);
+      final okColor =
+          await prefs.setInt(SettingsService._kProfileColorKey, color);
+      if (!okName || !okColor) {
+        profileNameNotifier.value = prevName;
+        profileColorNotifier.value = prevColor;
+        return false;
+      }
+      return true;
     } catch (e) {
       debugPrint('[SettingsService] Profile save error: $e');
+      profileNameNotifier.value = prevName;
+      profileColorNotifier.value = prevColor;
+      return false;
     }
   }
 }
