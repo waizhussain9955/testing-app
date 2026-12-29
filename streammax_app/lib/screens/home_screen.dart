@@ -549,18 +549,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
             // ── 5. All Tab — Horizontal Movie Sections ──────────────
             if (_selectedCategory == 'All') ...[
-              _buildSection(title: '🔥 Trending Worldwide',           movies: _trendingMovies),
+              _buildSection(title: '🔥 Trending Worldwide',           movies: _trendingMovies, category: 'Trending'),
               const SliverToBoxAdapter(child: NativeAdWidget()),
               if (_pakistaniDramas.isNotEmpty)
-                _buildSection(title: '🇵🇰 Pakistani Drama Serials',     movies: _pakistaniDramas),
-              _buildSection(title: '📺 Top TV Series & Shows',        movies: _series),
-              _buildSection(title: '🇮🇳 Bollywood & Hindi Cinema',    movies: _bollywood),
+                _buildSection(title: '🇵🇰 Pakistani Drama Serials',     movies: _pakistaniDramas, category: 'Pakistani Serials'),
+              _buildSection(title: '📺 Top TV Series & Shows',        movies: _series, category: 'TV Series'),
+              _buildSection(title: '🇮🇳 Bollywood & Hindi Cinema',    movies: _bollywood, category: 'Bollywood'),
               const SliverToBoxAdapter(child: NativeAdWidget()),
-              _buildSection(title: '🎬 Hollywood Blockbusters',       movies: _hollywood),
-              _buildSection(title: '🎧 Hindi Dubbed Hollywood',       movies: _hindiDubbed),
-              _buildSection(title: '💥 Action & Thrillers',           movies: _action),
-              _buildSection(title: '⛩️ Popular Anime',               movies: _anime),
-              _buildSection(title: '⭐ Critically Acclaimed',         movies: _topRated),
+              _buildSection(title: '🎬 Hollywood Blockbusters',       movies: _hollywood, category: 'Hollywood'),
+              _buildSection(title: '🎧 Hindi Dubbed',       movies: _hindiDubbed, category: 'Hindi Dubbed'),
+              _buildSection(title: '💥 Action & Thrillers',           movies: _action, category: 'Action'),
+              _buildSection(title: '⛩️ Popular Anime',               movies: _anime, category: 'Anime'),
+              _buildSection(title: '⭐ Critically Acclaimed',         movies: _topRated, category: 'Top Rated'),
             ],
 
             const SliverToBoxAdapter(child: BannerAdWidget()),
@@ -960,7 +960,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Icon(Icons.star_rounded, color: Color(0xFFFFB800), size: 10),
                     const SizedBox(width: 2),
                     Text(
-                      movie.rating.toStringAsFixed(1),
+                      movie.rating > 0 ? movie.rating.toStringAsFixed(1) : 'N/A',
                       style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
                     ),
                   ],
@@ -1011,7 +1011,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      movie.year.isNotEmpty ? movie.year : '2024',
+                      movie.year.isNotEmpty ? movie.year : 'N/A',
                       style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 9.5),
                     ),
                   ],
@@ -1041,7 +1041,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ── Horizontal scrollable row section ──────────────────────────
-  Widget _buildSection({required String title, required List<Movie> movies}) {
+  Widget _buildSection({required String title, required List<Movie> movies, String? category}) {
     if (movies.isEmpty) return const SliverToBoxAdapter(child: SizedBox.shrink());
 
     return SliverToBoxAdapter(
@@ -1065,16 +1065,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 GestureDetector(
                   onTap: () {
-                    final catMap = {
-                      'Trending': 'Trending', 'Pakistani': 'Pakistani Serials',
-                      'TV Series': 'TV Series', 'Bollywood': 'Bollywood',
-                      'Hollywood': 'Hollywood', 'Hindi Dubbed': 'Hindi Dubbed',
-                      'Action': 'Action', 'Anime': 'Anime', 'Critically': 'Top Rated',
-                    };
-                    final matchKey = catMap.keys.firstWhere(
-                        (k) => title.contains(k), orElse: () => '');
-                    if (matchKey.isNotEmpty) {
-                      setState(() => _selectedCategory = catMap[matchKey]!);
+                    // Finding 161: explicit category, no title match.
+                    if (category != null) {
+                      setState(() => _selectedCategory = category);
                     }
                   },
                   child: Container(
@@ -1180,7 +1173,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 const Icon(Icons.star_rounded, color: Color(0xFFFFB800), size: 10),
                                 const SizedBox(width: 2),
                                 Text(
-                                  movie.rating.toStringAsFixed(1),
+                                  movie.rating > 0 ? movie.rating.toStringAsFixed(1) : 'N/A',
                                   style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
                                 ),
                               ],
@@ -1229,7 +1222,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 const SizedBox(height: 1),
                                 Text(
-                                  movie.year.isNotEmpty ? movie.year : '2024',
+                                  movie.year.isNotEmpty ? movie.year : 'N/A',
                                   style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 9.5),
                                 ),
                               ],

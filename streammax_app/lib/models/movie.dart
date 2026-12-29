@@ -308,7 +308,7 @@ class Movie {
     if (parsedYear.isEmpty) {
       final dateStr =
           _safeString(json['release_date'] ?? json['first_air_date']) ?? '';
-      parsedYear = dateStr.isNotEmpty ? dateStr.split('-').first : '2024';
+      parsedYear = dateStr.isNotEmpty ? dateStr.split('-').first : '';
     }
 
     // Finding 88: imdbId must survive the save/load round-trip

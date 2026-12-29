@@ -294,8 +294,32 @@ class ApiService {
   /// 'sample') travels with the return value instead of the shared
   /// [lastFeedSource] static, so a concurrent refresh cannot make
   /// this result report another request's source.
+  static Future<({Map<String, List<Movie>> feed, String source})>?
+      _homeFeedInFlight;
+
   static Future<({Map<String, List<Movie>> feed, String source})>
-      getHomeFeedWithSource({bool isOfflineOnly = false}) async {
+      getHomeFeedWithSource(
+          {bool isOfflineOnly = false, bool forceRefresh = false}) {
+    // Finding 162: coalesce concurrent refreshes.
+    if (!isOfflineOnly && _homeFeedInFlight != null) {
+      return _homeFeedInFlight!;
+    }
+    final future = _getHomeFeedWithSourceInner(
+        isOfflineOnly: isOfflineOnly, forceRefresh: forceRefresh);
+    if (!isOfflineOnly) {
+      _homeFeedInFlight = future;
+      future.whenComplete(() {
+        if (identical(_homeFeedInFlight, future)) {
+          _homeFeedInFlight = null;
+        }
+      }).ignore();
+    }
+    return future;
+  }
+
+  static Future<({Map<String, List<Movie>> feed, String source})>
+      _getHomeFeedWithSourceInner(
+          {bool isOfflineOnly = false, bool forceRefresh = false}) async {
     if (isOfflineOnly) {
       final cached = await getCachedHomeFeed();
       if (cached != null) {
@@ -307,6 +331,21 @@ class ApiService {
     }
 
     final cachedFeed = await getCachedHomeFeed();
+    if (!forceRefresh && cachedFeed != null && cachedFeed.length >= 8) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final ts = _readHomeCacheTimestamps(prefs, cachedFeed.keys);
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        final newest = ts.values.isEmpty
+            ? 0
+            : ts.values.reduce((a, b) => a > b ? a : b);
+        // Finding 162: 45-min TTL, skip full 10-category fetch.
+        if (newest > 0 && nowMs - newest < 45 * 60 * 1000) {
+          lastFeedSource = 'cache';
+          return (feed: cachedFeed, source: 'cache');
+        }
+      } catch (_) {}
+    }
 
     try {
       final today = DateTime.now().toIso8601String().split('T').first;
@@ -506,7 +545,7 @@ class ApiService {
           overview: _safeString(d['overview']) ?? '',
           posterUrl: tmdbImageUrl(d['poster_path'], 'w342'),
           backdropUrl: tmdbImageUrl(d['backdrop_path'], 'w780'),
-          rating: _safeDouble(d['vote_average'], 8.0),
+          rating: _safeDouble(d['vote_average']),
           year: (_safeString(d['release_date']) ?? '').split('-').first,
           mediaType: 'movie',
           genres: _genreNames(d['genres']),
@@ -556,7 +595,7 @@ class ApiService {
           overview: _safeString(d['overview']) ?? '',
           posterUrl: tmdbImageUrl(d['poster_path'], 'w342'),
           backdropUrl: tmdbImageUrl(d['backdrop_path'], 'w780'),
-          rating: _safeDouble(d['vote_average'], 8.5),
+          rating: _safeDouble(d['vote_average']),
           year: (_safeString(d['first_air_date']) ?? '').split('-').first,
           mediaType: 'tv',
           genres: _genreNames(d['genres']),
@@ -592,8 +631,8 @@ class ApiService {
       'movie': Movie(
         id: id,
         title: 'TV Series',
-        rating: 8.5,
-        year: '2024',
+        rating: 0,
+        year: '',
         mediaType: 'tv',
         servers: generateServers(id, isTv: true, season: 1, episode: 1),
       ),
