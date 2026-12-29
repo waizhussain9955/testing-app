@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -524,6 +525,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _saveProgressNow(force: true);
     _progressTimer?.cancel();
     _hideControlsTimer?.cancel();
+    _visibleSelectedNotifier.dispose();
     _audioChannel
         .invokeMethod('keepScreenOn', {'enabled': false}).catchError((_) {});
     _audioChannel
@@ -1458,6 +1460,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _openServerSheet() {
+    _visibleSelectedNotifier.value = _visibleSelectedIndex;
     final indices = _visibleServerIndices;
     showServerSelectionSheet(
       context: context,
@@ -1467,6 +1470,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       alreadyCapped: true,
       servers: [for (final i in indices) _currentServers[i]],
       selectedIndex: _visibleSelectedIndex,
+      selectedListenable: _visibleSelectedNotifier,
       onSelectServer: (visibleIdx) {
         if (visibleIdx >= 0 && visibleIdx < indices.length) {
           _switchServer(indices[visibleIdx]);
@@ -1556,6 +1560,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// message instead of failing silently.
   // Finding 123: shared across player screens.
   static bool _castingActive = false;
+  // Finding 133: live selection for an open server sheet.
+  final ValueNotifier<int> _visibleSelectedNotifier = ValueNotifier<int>(0);
   bool get _isCasting => _castingActive;
   set _isCasting(bool v) => _castingActive = v;
 
@@ -2370,6 +2376,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       final switched = _currentServers[index];
       _triedConfigIds.add(switched.configId ?? switched.url);
     });
+    _visibleSelectedNotifier.value = _visibleSelectedIndex;
     _startWatchdogTimer();
     _loadActiveStream(_currentServers[index].url);
     // Finding 98: the snackbar uses the visible-list position,
@@ -2424,7 +2431,58 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     _fallbackAttempts = 0;
     _triedConfigIds.clear();
+    if (_currentServers.isEmpty) {
+      // Finding 132: Retry with no servers re-resolves instead
+      // of silently doing nothing.
+      _reResolveServers();
+      return;
+    }
     _switchServer(_selectedServerIndex, auto: false, force: true);
+  }
+
+  Future<void> _reResolveServers() async {
+    setState(() {
+      _isLoading = true;
+      _allMirrorsExhausted = false;
+      _contentNotFound = false;
+      _lastErrorReason = null;
+    });
+    final season = _progressSeason ?? widget.seasonNumber ?? 1;
+    final episode = _currentEpisodeNumber ?? widget.episodeNumber ?? 1;
+    try {
+      final resolved = await StreamResolverService.resolveServers(
+        widget.movie,
+        isTv: widget.movie.mediaType == 'tv',
+        season: season,
+        episode: episode,
+        isHindiAudio: _isHindiAudio,
+      );
+      if (!mounted) return;
+      setState(() {
+        _currentServers = resolved.servers;
+        _ensureGotHindiServer(season);
+        _selectedServerIndex = 0;
+        _visibleSelectedNotifier.value = 0;
+      });
+      if (_currentServers.isNotEmpty) {
+        _startWatchdogTimer();
+        _loadActiveStream(_currentServers.first.url);
+      } else {
+        setState(() {
+          _isLoading = false;
+          _allMirrorsExhausted = true;
+          _lastErrorReason =
+              'Abhi koi server nahi mila. Internet check karke Retry dabao.';
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _allMirrorsExhausted = true;
+        _lastErrorReason = 'Server load nahi hue. Retry dabao.';
+      });
+    }
   }
 
   /// HD Hindi download picked from the episode list: switch to that
@@ -2608,24 +2666,34 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     if (activeUrl.contains('.m3u8')) {
       final langPrefix = isHindi ? 'hin' : 'eng';
-      _webController
-          .runJavaScript(
-            'if(window.selectAudioByLang) window.selectAudioByLang("$langPrefix");',
-          )
-          .catchError((_) {});
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: const Color(0xF0131720),
-            content: Text(
-              isHindi ? 'Hindi Dubbed track requested' : 'English Original Audio active',
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-            ),
-            duration: const Duration(seconds: 2),
-          ),
+      var ok = false;
+      try {
+        final raw = await _webController.runJavaScriptReturningResult(
+          'window.selectAudioByLang ? window.selectAudioByLang("$langPrefix") : false',
         );
-      }
+        ok = raw == true || raw.toString() == 'true';
+      } catch (_) {}
+      if (!mounted) return;
+      // Finding 131: no track = revert state so retry is possible.
+      if (!ok) setState(() => _isHindiAudio = !isHindi);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xF0131720),
+          content: Text(
+            ok
+                ? (isHindi
+                    ? 'Hindi Dubbed track selected'
+                    : 'English Original Audio active')
+                : (isHindi
+                    ? 'Is server par Hindi track nahi hai'
+                    : 'Is server par English track nahi hai'),
+            style: const TextStyle(
+                color: Colors.white, fontWeight: FontWeight.w600),
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
       return;
     }
 

@@ -66,13 +66,24 @@ void main() async {
   // uses it once loaded, defaults apply until then.
   ServerScoreService.ensureLoaded();
   // AdMob (native + banner on home). Never blocks launch.
-  MobileAds.instance.initialize().then((_) async {
-    await AdsService.instance.loadCapState();
-    AdsService.instance.preloadAll();
-  });
-  // App-open ad shortly after launch (capped inside AdsService).
-  Future.delayed(const Duration(seconds: 4),
-      () => AdsService.instance.maybeShowAppOpen());
+  // Finding 135: init/cap failure retries once; app-open only
+  // after a successful init.
+  Future<void> initAds(int attempt) async {
+    try {
+      await MobileAds.instance.initialize();
+      await AdsService.instance.loadCapState();
+      AdsService.instance.preloadAll();
+      Future.delayed(const Duration(seconds: 4),
+          () => AdsService.instance.maybeShowAppOpen());
+    } catch (e) {
+      debugPrint('[Ads] init failed (attempt $attempt): $e');
+      if (attempt < 2) {
+        Future.delayed(const Duration(seconds: 20),
+            () => initAds(attempt + 1));
+      }
+    }
+  }
+  initAds(1);
   await DownloadService().init();
   
   // Await Firebase init with a safe 3-second timeout so it never blocks offline launch
@@ -220,6 +231,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
   void _onTabChanged(int index) {
     if (_currentIndex == index) return;
+    _lastBackPressTime = null; // Finding 134
     setState(() => _currentIndex = index);
     if (index >= 0 && index < _tabNames.length) {
       FirebaseService().logScreenView(_tabNames[index]);
@@ -255,6 +267,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
         // If not on Home tab, go to Home tab first
         if (_currentIndex != 0) {
+          _lastBackPressTime = null; // Finding 134
           setState(() => _currentIndex = 0);
           return;
         }

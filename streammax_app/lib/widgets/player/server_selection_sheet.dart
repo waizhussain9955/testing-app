@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/movie.dart';
 
@@ -11,7 +12,14 @@ void showServerSelectionSheet({
   /// selected + GOT Hindi pin). Capping again here dropped the
   /// play4u.org pin, so an already-capped list is shown as-is.
   bool alreadyCapped = false,
+
+  /// Finding 133: live visible-selection; auto-fallback behind
+  /// an open sheet updates the check-mark instead of leaving it
+  /// on the failed server.
+  ValueListenable<int>? selectedListenable,
 }) {
+  final effectiveListenable =
+      selectedListenable ?? ValueNotifier<int>(selectedIndex);
   // Visible cap: best 5 only, plus the selected server and any
   // Hindi Watch pin beyond the cap. Returned index is the
   // original pool index, not the capped-list position.
@@ -38,7 +46,9 @@ void showServerSelectionSheet({
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (ctx) {
-      return Container(
+      return ValueListenableBuilder<int>(
+        valueListenable: effectiveListenable,
+        builder: (ctx, liveSelected, _) => Container(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(ctx).size.height * 0.85,
         ),
@@ -89,7 +99,8 @@ void showServerSelectionSheet({
                       children: [
                         ...visibleIndices.map((idx) {
                           final s = servers[idx];
-                          final isSelected = idx == selectedIndex;
+                          final isSelected =
+                              visibleIndices.indexOf(idx) == liveSelected;
                           return Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             decoration: BoxDecoration(
@@ -192,6 +203,7 @@ void showServerSelectionSheet({
               ],
             ),
           ),
+        ),
         ),
       );
     },
