@@ -290,6 +290,9 @@ class SettingsService {
   /// clears the count. Without this a 4-digit PIN (10,000 combos)
   /// could simply be guessed through the open dialog.
   Future<bool> verifyParentalPin(String pin) async {
+    // Empty/short input is not a guess and must not count toward
+    // the lockout. Legacy signed PINs are >= 4 chars incl. sign.
+    if (pin.trim().length < 4) return false;
     try {
       final prefs = await SharedPreferences.getInstance();
       final nowMs = DateTime.now().millisecondsSinceEpoch;

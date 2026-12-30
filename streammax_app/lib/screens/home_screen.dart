@@ -14,6 +14,7 @@ import 'player_screen.dart';
 import 'provider_search_screen.dart';
 import '../services/firebase_service.dart';
 import '../services/watch_history_service.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -60,6 +61,12 @@ class _HomeScreenState extends State<HomeScreen> {
     {'label': 'Anime', 'icon': '⛩️'},
     {'label': 'Top Rated', 'icon': '⭐'},
   ];
+
+  @override
+  void dispose() {
+    _homeScroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -156,9 +163,30 @@ class _HomeScreenState extends State<HomeScreen> {
     // page is 3; every other category starts from page 1.
     final nextPage =
         (_categoryPage[label] ?? (label == 'Latest' ? 2 : 1)) + 1;
+    final feedSeq = _loadFeedSeq;
     setState(() => _isLoadingMoreCategory = true);
     final res = await ApiService.getCategoryPage(key, page: nextPage);
     if (!mounted) return;
+    // A refresh replaced the feed (and cleared page state) while
+    // this page was in flight: merging it would skip pages.
+    if (feedSeq != _loadFeedSeq) {
+      setState(() => _isLoadingMoreCategory = false);
+      return;
+    }
+    if (res.failed) {
+      // Transient failure is not the end of the category: keep
+      // Load More available for a retry instead of marking the
+      // category exhausted until the next refresh.
+      setState(() => _isLoadingMoreCategory = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('More titles load nahi hue. Internet check karo.'),
+          backgroundColor: Color(0xFFE50914),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
     setState(() {
       _isLoadingMoreCategory = false;
       if (res.results.isEmpty) {
@@ -643,20 +671,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// accidental long-press / X tap no longer loses the resume
   /// point for good.
   void _removeHistoryWithUndo(WatchEntry entry) {
-    WatchHistoryService().remove(entry.key);
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Removed "${entry.title}" from Continue Watching'),
-        backgroundColor: const Color(0xFF131720),
-        duration: const Duration(seconds: 4),
-        action: SnackBarAction(
-          label: 'Undo',
-          textColor: const Color(0xFFE50914),
-          onPressed: () => WatchHistoryService().restore(entry),
-        ),
-      ),
-    );
+    // Same PIN gate as Profile history delete (finding 171):
+    // Home long-press / X must not bypass parental control.
+    removeHistoryWithUndo(context, entry);
   }
 
   Widget _buildContinueCard(WatchEntry entry) {

@@ -24,6 +24,8 @@ class FirebaseService {
 
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;
+  bool _initStarted = false;
+  bool _messagingSetupStarted = false;
 
   FirebaseMessaging? _messaging;
   String? _fcmToken;
@@ -48,6 +50,11 @@ class FirebaseService {
   }
 
   Future<void> init() async {
+    // Idempotent: a second call must not register duplicate FCM
+    // listeners (double foreground notifications / double tap
+    // navigation).
+    if (_initStarted) return;
+    _initStarted = true;
     try {
       // 1. Initialize Firebase Core
       await Firebase.initializeApp();
@@ -166,6 +173,8 @@ class FirebaseService {
   }
 
   Future<void> _setupMessaging() async {
+    if (_messagingSetupStarted) return;
+    _messagingSetupStarted = true;
     // Finding 121: handlers first, every step isolated. One
     // permission/topic/token failure must never stop the rest.
     _messaging = FirebaseMessaging.instance;

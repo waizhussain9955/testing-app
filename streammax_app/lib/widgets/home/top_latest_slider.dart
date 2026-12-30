@@ -24,7 +24,8 @@ class TopLatestMoviesSlider extends StatefulWidget {
   State<TopLatestMoviesSlider> createState() => _TopLatestMoviesSliderState();
 }
 
-class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
+class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider>
+    with WidgetsBindingObserver {
   late final PageController _pageController;
   int _currentIndex = 0;
   Timer? _autoPlayTimer;
@@ -36,6 +37,14 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
   /// screen. Timer.periodic itself ignores TickerMode, so gate here.
   bool _tickerEnabled = true;
   bool _routeIsCurrent = true;
+  bool _appResumed = true;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Timer.periodic keeps firing in background: gate auto-slide
+    // so pages do not advance (and animate) while app is away.
+    _appResumed = state == AppLifecycleState.resumed;
+  }
 
   @override
   void didChangeDependencies() {
@@ -48,6 +57,7 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
   void initState() {
     super.initState();
     _pageController = PageController(viewportFraction: 1.0);
+    WidgetsBinding.instance.addObserver(this);
     _startAutoPlay();
   }
 
@@ -67,7 +77,7 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
     _autoPlayTimer?.cancel();
     _autoPlayTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted || _userInteracting || widget.movies.length <= 1) return;
-      if (!_tickerEnabled || !_routeIsCurrent) return;
+      if (!_tickerEnabled || !_routeIsCurrent || !_appResumed) return;
       if (!_pageController.hasClients) return;
       final next = (_currentIndex + 1) % widget.movies.length;
       _pageController.animateToPage(
@@ -106,6 +116,7 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _autoPlayTimer?.cancel();
     _resumeTimer?.cancel();
     _pageController.dispose();

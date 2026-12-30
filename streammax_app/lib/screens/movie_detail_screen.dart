@@ -11,6 +11,8 @@ import 'provider_search_screen.dart';
 import '../services/firebase_service.dart';
 import '../services/watch_history_service.dart';
 import '../widgets/player/download_server_sheet.dart';
+import '../services/settings_service.dart';
+import 'profile_screen.dart';
 
 class MovieDetailScreen extends StatefulWidget {
   final Movie movie;
@@ -177,6 +179,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Future<void> _startOver() async {
+    // Start Over erases this title's history: same PIN gate as
+    // Profile history delete (finding 171), no bypass here.
+    if (SettingsService().isParentalEnabled) {
+      final ok = await ProfileTab.showVerifyPinDialog(context);
+      if (!ok || !mounted) return;
+    }
     // Finding 102: clear EVERY entry for this title, not just the
     // latest + S1E1. Any surviving older episode entry became the
     // Resume point again as soon as S1E1 was closed early (<5s, no
@@ -299,6 +307,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
 
   Future<void> _loadEpisodes(int seasonNumber) async {
     final seq = ++_episodesLoadSeq;
+    if (!mounted) return;
     setState(() => _isLoadingEpisodes = true);
     final eps = await ApiService.getSeasonEpisodes(_currentMovie.id, seasonNumber);
     // Ignore a slow older season landing after a newer selection.
@@ -372,8 +381,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         setState(() {
           _hindiAvailability = _HindiAvailability.unavailable;
           _play4uHindiConfirmed = false;
-          _isHindiAudio = false;
+          if (!_languageChoiceExplicit) _isHindiAudio = false;
         });
+        // User already chose English explicitly: no popup.
+        if (_languageChoiceExplicit && !_isHindiAudio) return;
         _showHindiUnavailablePopupOnce();
       }
       return;
@@ -405,10 +416,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         if (!_languageChoiceExplicit) _isHindiAudio = true;
       } else {
         _hindiAvailability = _HindiAvailability.unavailable;
-        _isHindiAudio = false;
+        // Never flip an explicit user language choice.
+        if (!_languageChoiceExplicit) _isHindiAudio = false;
       }
     });
-    if (!confirmed && !knownHindi) {
+    if (!confirmed &&
+        !knownHindi &&
+        !(_languageChoiceExplicit && !_isHindiAudio)) {
       _showHindiUnavailablePopupOnce();
     }
   }

@@ -340,6 +340,15 @@ class WatchHistoryService {
   Future<void> saveProgress(WatchEntry entry) {
     return _serialized(() async {
     try {
+      // A corrupt progress report (NaN/infinite/negative, bad id)
+      // must never delete the existing resume entry.
+      if (entry.movieId <= 0 ||
+          !entry.positionSeconds.isFinite ||
+          !entry.durationSeconds.isFinite ||
+          entry.positionSeconds < 0 ||
+          entry.durationSeconds < 0) {
+        return;
+      }
       if (!await _ensureLoaded()) return;
       if (_removedKeys.contains(entry.key)) return;
       final all = await getAll();
@@ -445,14 +454,23 @@ class WatchHistoryService {
 
   Future<void> clearAll() {
     return _serialized(() async {
-      final wasEmpty = _cache != null && _cache!.isEmpty;
+      final previous = _cache;
+      final wasEmpty = previous != null && previous.isEmpty;
       _cache = [];
       if (!wasEmpty) revision.value++;
+      var ok = false;
       try {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.remove(_storageKey);
+        ok = await prefs.remove(_storageKey);
       } catch (e) {
         debugPrint('[WatchHistory] clear failed: $e');
+      }
+      if (!ok) {
+        // Storage still holds the history: roll the cache back so
+        // UI and disk do not diverge (cleared items would silently
+        // resurrect on next launch).
+        _cache = previous;
+        revision.value++;
       }
     });
   }

@@ -68,8 +68,10 @@ class _SearchScreenState extends State<SearchScreen> {
     final res = await ApiService.searchPage(_activeQuery, page: nextPage);
     if (!mounted) return;
     if (seq != _searchSeq) {
-      // A newer search superseded this page load.
-      setState(() => _isLoadingMore = false);
+      // A newer search superseded this page load. Do not touch
+      // _isLoadingMore: the newer search / its own load-more owns
+      // the flag now, clearing it here could allow a duplicate
+      // page fetch.
       return;
     }
     if (res.failed && mounted) {
@@ -84,8 +86,9 @@ class _SearchScreenState extends State<SearchScreen> {
     setState(() {
       _isLoadingMore = false;
       if (res.results.isEmpty) {
-        // Empty page (or failure): stop offering load-more.
-        _searchTotalPages = _searchPage;
+        // Genuine empty page ends pagination; a transient failure
+        // keeps Load More available so the user can retry.
+        if (!res.failed) _searchTotalPages = _searchPage;
       } else {
         _results = ApiService.dedupeMovies([..._results, ...res.results]);
         _searchPage = nextPage;

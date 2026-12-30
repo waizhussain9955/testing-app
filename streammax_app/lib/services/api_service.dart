@@ -814,7 +814,8 @@ class ApiService {
   /// 'trending', 'series', 'bollywood', 'topRated', 'action',
   /// 'hollywood', 'hindiDubbed', 'anime', 'pakistani_dramas').
   /// Same endpoints as [getHomeFeed]; page defaults to 1.
-  static Future<({List<Movie> results, int page, int totalPages})>
+  static Future<
+          ({List<Movie> results, int page, int totalPages, bool failed})>
       getCategoryPage(String category, {int page = 1}) async {
     final today = DateTime.now().toIso8601String().split('T').first;
     final spec = switch (category) {
@@ -855,7 +856,7 @@ class ApiService {
       _ => null,
     };
     if (spec == null) {
-      return (results: <Movie>[], page: page, totalPages: page);
+      return (results: <Movie>[], page: page, totalPages: page, failed: false);
     }
     final (path, type, hindiDubbed) = spec;
     final sep = path.contains('?') ? '&' : '?';
@@ -874,10 +875,13 @@ class ApiService {
               _mapJsonToMovie(item, type, isHindiDubbed: hindiDubbed),
           include: (item) => item['poster_path'] != null,
         );
-        return (results: results, page: page, totalPages: totalPages);
+        return (
+            results: results, page: page, totalPages: totalPages, failed: false);
       }
     } catch (_) {}
-    return (results: <Movie>[], page: page, totalPages: page);
+    // Failure is distinct from a genuine empty last page, so the
+    // caller can offer a retry instead of ending pagination.
+    return (results: <Movie>[], page: page, totalPages: page, failed: true);
   }
 
   static Movie _mapJsonToMovie(Map<String, dynamic> json, String defaultType, {bool isHindiDubbed = false}) {

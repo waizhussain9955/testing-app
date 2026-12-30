@@ -22,10 +22,29 @@ import 'services/crash_log_service.dart';
 final GlobalKey<NavigatorState> rootNavigatorKey =
     GlobalKey<NavigatorState>();
 
+int? _lastNotificationId;
+String? _lastNotificationType;
+DateTime? _lastNotificationAt;
+
 void _openNotificationTitle(Map<String, dynamic> data) {
   final id = int.tryParse(
       (data['movie_id'] ?? data['tmdb_id'] ?? data['id'] ?? '').toString());
   if (id == null || id <= 0) return;
+  // The same tap can arrive via both the native push channel and
+  // FCM opened-app/initial-message: open the title once.
+  final typeKey =
+      (data['media_type'] ?? data['mediaType'] ?? 'movie').toString();
+  final now = DateTime.now();
+  if (_lastNotificationId == id &&
+      _lastNotificationType == typeKey &&
+      _lastNotificationAt != null &&
+      now.difference(_lastNotificationAt!) <
+          const Duration(seconds: 3)) {
+    return;
+  }
+  _lastNotificationId = id;
+  _lastNotificationType = typeKey;
+  _lastNotificationAt = now;
   final mediaType =
       (data['media_type'] ?? data['mediaType'] ?? 'movie').toString();
   final title = (data['movie_title'] ?? data['title'] ?? 'StreamMax')

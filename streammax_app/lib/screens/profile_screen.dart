@@ -254,6 +254,12 @@ class ProfileTab extends StatelessWidget {
                 // Finding 82: persisted lockout after repeated
                 // wrong PINs; tell the user how long to wait
                 // instead of letting them keep guessing.
+                // Empty/short entry is a mistap, not a guess:
+                // never let it burn the lockout budget.
+                if (controller.text.trim().length < 4) {
+                  setDialogState(() => error = 'Enter 4-6 digit PIN');
+                  return;
+                }
                 final settings = SettingsService();
                 var wait = await settings.pinLockoutRemaining();
                 if (!ctx.mounted) return;
