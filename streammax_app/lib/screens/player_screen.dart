@@ -1001,6 +1001,17 @@ class _PlayerScreenState extends State<PlayerScreen>
         _setupStreamingController();
       }
       final setupLoadToken = _activeLoadToken;
+      // Crash/ANR guard (2026-12-30, English Server 1 app band):
+      // do not run 10 embed probes at the same moment the
+      // WebView is loading its heaviest page. Player gets a
+      // head start; probes only prune the fallback pool.
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      if (!mounted ||
+          _activeLoadToken != setupLoadToken ||
+          _playbackStarted ||
+          _playbackStartInProgress) {
+        return;
+      }
       final filtered = await StreamResolverService.filterServersForTitle(
         movie: widget.movie,
         servers: memoryFiltered,
