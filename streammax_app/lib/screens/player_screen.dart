@@ -1487,6 +1487,14 @@ class _PlayerScreenState extends State<PlayerScreen>
           // may push the deadline a little (capped), never
           // stand the watchdog down.
           _onLoadProgress(ResumeServerLogic.progressLoading);
+          if (_watchdogDeadlineSeconds <
+              ResumeServerLogic.containerReadyMinSeconds &&
+              _watchdogCapSeconds >=
+                  ResumeServerLogic.containerReadyMinSeconds) {
+            _watchdogDeadlineSeconds =
+                ResumeServerLogic.containerReadyMinSeconds.toDouble();
+            _armWatchdogTimer();
+          }
           setState(() {
             _hasLoadedSuccessfully = true;
             _contentNotFound = false;

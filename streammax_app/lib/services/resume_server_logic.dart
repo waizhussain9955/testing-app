@@ -48,6 +48,12 @@ class ResumeServerLogic {
   static const int firstResumeNoProgressSeconds = 12;
   static const int secondResumeNoProgressSeconds = 8;
 
+  /// Cross-origin iframe embeds hide their buffering from
+  /// the monitor: container-ready alone earns at least the
+  /// old 9s, so an invisible-but-loading embed is not cut
+  /// earlier than before this change.
+  static const int containerReadyMinSeconds = 9;
+
   /// One-time grace at the deadline when the video is
   /// near-play (buffered / canplay) instead of switching
   /// at the moment it was about to start.
