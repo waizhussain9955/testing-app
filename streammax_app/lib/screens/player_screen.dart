@@ -183,6 +183,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   // ── Resume / watch history (local only, no server changes) ──────────
   Timer? _progressTimer;
+  bool _progressPollInFlight = false;
   double _resumePositionSeconds = 0;
   bool _resumeSeekApplied = false;
   bool _resumeSeekInFlight = false;
@@ -325,7 +326,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     return v.currentTime + ',' + d + ',' + (v.paused ? '1' : '0') + ',' + (v.ended ? '1' : '0');
   } catch(e) { return ''; }
 })()
-''');
+''').timeout(const Duration(seconds: 3), onTimeout: () => null);
       final text = raw?.toString().replaceAll('"', '').trim() ?? '';
       final parts = text.split(',');
       if (parts.length < 2) return null;
@@ -344,6 +345,18 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _pollAndSaveProgress() async {
+    // Sweep1: a slow WebView JS read must not pile up
+    // overlapping polls every 5s (hang / out-of-order saves).
+    if (!mounted || !_playbackStarted || _progressPollInFlight) return;
+    _progressPollInFlight = true;
+    try {
+      await _pollAndSaveProgressNow();
+    } finally {
+      _progressPollInFlight = false;
+    }
+  }
+
+  Future<void> _pollAndSaveProgressNow() async {
     if (!mounted || !_playbackStarted) return;
     final token = _activeLoadToken; // Finding 153
     final seasonAtStart = _progressSeason;
@@ -376,9 +389,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     // Movie/episode finished: real title (over 5 min, so a short
     // provider ad never counts) at its end and paused/ended.
+    // Sweep1: pausing in the last 2 seconds (credits) is not
+    // "ended"; only a real ended flag or the final second is.
     final atEnd = pos.duration > 300 &&
-        pos.position >= pos.duration - 2 &&
-        (pos.ended || pos.paused);
+        ((pos.ended && pos.position >= pos.duration - 2) ||
+            (pos.paused && pos.position >= pos.duration - 1));
     if (atEnd && !_showEndScreen) {
       _onPlaybackEnded(pos.position, pos.duration);
       return;
@@ -448,6 +463,20 @@ class _PlayerScreenState extends State<PlayerScreen>
       // force-kill; dispose() releases wakelock/orientation.
       Navigator.of(context).pop();
     });
+  }
+
+  /// Sweep1: any new load (server/episode/language/retry)
+  /// stands the end screen + close timer down and restores
+  /// the wake lock, so the 2-minute timer can never pop the
+  /// player in the middle of the next movie/episode.
+  void _clearEndScreenForNewPlayback() {
+    _inactivityTimer?.cancel();
+    if (_showEndScreen) {
+      _showEndScreen = false;
+      _audioChannel
+          .invokeMethod('keepScreenOn', {'enabled': true})
+          .catchError((_) {});
+    }
   }
 
   void _replayFromStart() {
@@ -641,8 +670,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     _saveProgressNow(force: true);
     _progressTimer?.cancel();
     _hideControlsTimer?.cancel();
-    _visibleSelectedNotifier.dispose();
-    _volumeNotifier.dispose();
+    // Sweep1: notifiers stay alive while covered; they are
+    // final fields reused by didPopNext/build and disposed
+    // only in dispose(). Disposing here crashed on return
+    // (used-after-dispose) when volume/server changed.
     _audioChannel
         .invokeMethod('keepScreenOn', {'enabled': false}).catchError((_) {});
     _audioChannel
@@ -683,8 +714,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   void didPopNext() {
     if (!_coveredByNextRoute) return;
     _coveredByNextRoute = false;
+    // Sweep1: after the movie ended the wake lock stays off,
+    // and the 2-minute close timer re-arms (it may have fired
+    // while covered and given up).
     _audioChannel
-        .invokeMethod('keepScreenOn', {'enabled': true}).catchError((_) {});
+        .invokeMethod('keepScreenOn', {'enabled': !_showEndScreen})
+        .catchError((_) {});
+    if (_showEndScreen) _armInactivityTimer();
     _audioChannel
         .invokeMethod('setInterceptVolumeKeys', {'enabled': true})
         .catchError((_) {});
@@ -758,6 +794,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _loadWatchdogTimer?.cancel();
     _volumeHudTimer?.cancel();
     _brightnessHudTimer?.cancel();
+    _visibleSelectedNotifier.dispose();
+    _volumeNotifier.dispose();
     _webPlayerService.stopOfflineLoopback();
     _webController.loadRequest(Uri.parse('about:blank')).catchError((_) {});
     // Finding 91: restore every orientation; locking the whole app
@@ -2104,6 +2142,15 @@ class _PlayerScreenState extends State<PlayerScreen>
         // the server alone (user can switch manually).
         return;
       }
+      // Sweep1: start gate still running at 9s: re-arm once
+      // instead of leaving this load with no watchdog at all.
+      if (mounted &&
+          loadToken == _activeLoadToken &&
+          !_playbackStarted &&
+          _playbackStartInProgress) {
+        _startWatchdogTimer();
+        return;
+      }
       if (mounted &&
           loadToken == _activeLoadToken &&
           !_playbackStarted &&
@@ -2618,6 +2665,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     // (no reload, no pinning, no fallback reset). Explicit
     // Retry/Reload passes force: true.
     if (!force && !auto && index == _selectedServerIndex) return;
+    _clearEndScreenForNewPlayback();
     _cancelPendingAutoDownload(); // Finding 182
     _prepareResumeForReload();
     _activeLoadToken++;
@@ -2789,6 +2837,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             (_progressSeason ?? widget.seasonNumber ?? 1)) {
       return;
     }
+    _clearEndScreenForNewPlayback();
     _cancelPendingAutoDownload(); // Finding 182
     final switchSeq = ++_episodeSwitchSeq;
     // Save the outgoing episode's progress before switching identity.
@@ -2996,6 +3045,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
+    _clearEndScreenForNewPlayback();
     _prepareResumeForReload();
     _activeLoadToken++;
     _loadWatchdogTimer?.cancel();

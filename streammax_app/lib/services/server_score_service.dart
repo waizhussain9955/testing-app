@@ -30,6 +30,10 @@ class ServerScoreService {
   static bool _loaded = false;
   static Future<void>? _loading;
   static bool _flushing = false;
+  // Sweep1: records serialize; parallel record() calls used
+  // to race the report-queue read-modify-write (lost reports)
+  // and a flush could delete reports queued while it posted.
+  static Future<void> _queue = Future<void>.value();
 
   static int get _nowMs => DateTime.now().millisecondsSinceEpoch;
 
@@ -93,7 +97,7 @@ class ServerScoreService {
     int? startMs,
   }) {
     if (configId == null || configId.isEmpty) return;
-    unawaited(() async {
+    _queue = _queue.then((_) async {
       try {
         await ensureLoaded();
         final now = _nowMs;
@@ -123,7 +127,7 @@ class ServerScoreService {
       } catch (e) {
         debugPrint('[ServerScore] record error: $e');
       }
-    }());
+    }).catchError((_) {});
   }
 
   static Future<List<Map<String, Object?>>> _readQueue(

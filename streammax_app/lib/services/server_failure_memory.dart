@@ -65,6 +65,12 @@ class ServerFailureMemory {
     } catch (_) {}
   }
 
+  // Sweep1: one failed queue task must not poison the chain
+  // (every later record/clear would silently never run).
+  static void _enqueue(Future<void> Function() task) {
+    _queue = _queue.then((_) => task()).catchError((_) {});
+  }
+
   static void recordFailure({
     required String mediaType,
     required int tmdbId,
@@ -74,7 +80,7 @@ class ServerFailureMemory {
     int days = defaultDays,
     String scope = '',
   }) {
-    _queue = _queue.then((_) async {
+    _enqueue(() async {
       await ensureLoaded();
       if (!_loaded) return;
       ServerFailureMemoryLogic.record(
@@ -100,7 +106,7 @@ class ServerFailureMemory {
     required String? configId,
     String scope = '',
   }) {
-    _queue = _queue.then((_) async {
+    _enqueue(() async {
       await ensureLoaded();
       if (!_loaded) return;
       final before = _entries.length;

@@ -9,6 +9,7 @@ import 'server_config.dart';
 import 'server_config_service.dart';
 
 int _appOpenRetries = 0; // Finding 199
+DateTime? _appOpenWindowStart; // Sweep1: launch window only
 
 /// Rewarded ads: shown before a download starts (user watches a short
 /// ad, then the download begins). If no ad is ready, the download
@@ -121,9 +122,12 @@ class AdsService {
     _rewardedLoadedAt = null;
     _fullScreenAdShowing = true;
     var done = false;
+    var shown = false;
+    Timer? safetyTimer;
     void finish() {
       if (done) return;
       done = true;
+      safetyTimer?.cancel();
       _fullScreenAdShowing = false;
       ad.dispose();
       preloadRewarded();
@@ -132,6 +136,7 @@ class AdsService {
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (_) {
+        shown = true;
         _lastShown = DateTime.now();
         _saveCap('ad_last_rewarded', _lastShown!);
       },
@@ -141,6 +146,12 @@ class AdsService {
         finish();
       },
     );
+    // Sweep1: same stuck-flag guard as the other formats. If
+    // the ad never actually appears and no callback arrives,
+    // the download must still start instead of hanging.
+    safetyTimer = Timer(const Duration(seconds: 30), () {
+      if (!shown) finish();
+    });
     try {
       await ad.show(onUserEarnedReward: (_, __) {});
     } catch (_) {
@@ -291,6 +302,14 @@ extension AdsServiceFormats on AdsService {
   /// App-open ad, at most once per 30 minutes.
   void maybeShowAppOpen() {
     if (!_ads.appOpenOn) return;
+    // Sweep1: app-open is a launch ad. Retries/load callbacks
+    // landing minutes later must not pop it over the player
+    // or a movie the user already opened.
+    _appOpenWindowStart ??= DateTime.now();
+    if (DateTime.now().difference(_appOpenWindowStart!) >
+        const Duration(seconds: 90)) {
+      return;
+    }
     if (_fullScreenAdShowing) return;
     if (WidgetsBinding.instance.lifecycleState !=
         AppLifecycleState.resumed) {
