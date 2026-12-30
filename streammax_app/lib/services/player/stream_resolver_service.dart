@@ -290,7 +290,7 @@ class StreamResolverService {
           // phone) starved the player start. Visible 5 + next
           // 5 backups are enough; deeper backups fail open and
           // the watchdog/fallback handles them if ever reached.
-          .take(10)
+          .take(6)
           .toList();
       if (embedServers.isNotEmpty) {
         final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -400,9 +400,9 @@ class StreamResolverService {
       await for (final chunk in streamed.stream
           .timeout(const Duration(milliseconds: 2500))) {
         bytes.addAll(chunk);
-        if (bytes.length >= 131072) break;
+        if (bytes.length >= 65536) break;
       }
-      final bodyText = String.fromCharCodes(bytes.take(131072));
+      final bodyText = String.fromCharCodes(bytes.take(65536));
       final candidates = TitleIdentityLogic.extractCandidates(bodyText);
       final identity = TitleIdentityLogic.verdictForCandidates(
         movie.title,
@@ -412,11 +412,12 @@ class StreamResolverService {
       if (identity == TitleVerdict.mismatch) {
         return _ProbeVerdict.rejectTitle;
       }
-      var body = bodyText.toLowerCase();
-      body = body.replaceAll(
-          RegExp(r'<script[\s\S]*?</script>'), ' ');
-      body = body.replaceAll(RegExp(r'<style[\s\S]*?</style>'), ' ');
-      body = body.replaceAll(RegExp(r'<[^>]+>'), ' ');
+      // ANR fix: no regex over the page body. The old
+      // <script[\s\S]*?</script> strip over up to 128 KB of
+      // minified JS, times 10 parallel probes on the UI isolate,
+      // could saturate the main thread (details/player ANR).
+      // Linear scan removes script/style blocks and tags.
+      final body = _visibleText(bodyText);
       const markers = [
         'media not found',
         'video not found',
@@ -437,6 +438,38 @@ class StreamResolverService {
     } finally {
       client.close();
     }
+  }
+
+
+  /// Lowercased visible text: script/style blocks and tags
+  /// removed with a single linear scan (no regex backtracking).
+  static String _visibleText(String html) {
+    final lower = html.toLowerCase();
+    final out = StringBuffer();
+    var i = 0;
+    while (i < lower.length) {
+      if (lower.startsWith('<script', i) ||
+          lower.startsWith('<style', i)) {
+        final closeTag =
+            lower.startsWith('<script', i) ? '</script>' : '</style>';
+        final end = lower.indexOf(closeTag, i);
+        if (end < 0) break;
+        i = end + closeTag.length;
+        out.write(' ');
+        continue;
+      }
+      final ch = lower[i];
+      if (ch == '<') {
+        final end = lower.indexOf('>', i);
+        if (end < 0) break;
+        i = end + 1;
+        out.write(' ');
+        continue;
+      }
+      out.write(ch);
+      i++;
+    }
+    return out.toString();
   }
 
   /// Performs a fast HEAD/GET reachability check for a server URL.

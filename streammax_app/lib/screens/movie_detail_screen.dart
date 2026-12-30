@@ -6,7 +6,6 @@ import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/server_config_service.dart';
 import '../services/download_service.dart';
-import '../services/player/stream_resolver_service.dart';
 import 'player_screen.dart';
 import 'provider_search_screen.dart';
 import '../services/firebase_service.dart';
@@ -734,22 +733,30 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       initialServerIndex =
           _preferredServerIndex(generated, preferredConfigId);
     } else {
-      // Resolve fast streams in parallel (MovieBox + NetMirror +
-      // live mirrors), then pin the language's Server 1 first so
-      // Play/Resume follows the Phase 2 ranking. Resolved direct
-      // streams remain in the fallback pool behind it.
-      final resolved = await StreamResolverService.resolveServers(
-        _currentMovie,
+      // ANR fix (2026-12-30): Watch Now/Resume used to await the
+      // full resolver here (config + Hindi providers up to 6s +
+      // 10 embed probes) while still on the details page, so the
+      // tap looked frozen and Android showed "isn't responding"
+      // over the details screen. Navigate immediately with the
+      // same generated ranked pool the server buttons use; the
+      // player memory-filters instantly and probes in the
+      // background after load settles, and its watchdog moves
+      // off a black/connecting server without a reload.
+      final generated = ApiService.generateServers(
+        _currentMovie.id,
         isTv: isTv,
         season: sNum,
         episode: epNum,
         isHindiAudio: languageHindi,
+        originalLanguage: _currentMovie.originalLanguage,
+        imdbId: _currentMovie.imdbId,
+        hdHindiAvailable: languageHindi && _play4uHindiConfirmed,
       );
       final defaultConfigId = preferredConfigId ??
           _detailServers(hindi: languageHindi).firstOrNull?.configId;
-      playerServers = resolved.servers;
+      playerServers = generated;
       initialServerIndex =
-          _preferredServerIndex(resolved.servers, defaultConfigId);
+          _preferredServerIndex(generated, defaultConfigId);
     }
 
     if (mounted) {
