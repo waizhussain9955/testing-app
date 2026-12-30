@@ -14,6 +14,7 @@ import '../providers/provider.dart';
 import 'firebase_service.dart';
 import 'moviebox_service.dart';
 import 'settings_service.dart';
+import 'download_resume_logic.dart';
 
 // Safe scalar parsers for stored download records (finding 89):
 // a field with an unexpected type degrades to a default instead
@@ -2043,6 +2044,7 @@ class DownloadService {
       // baqi routes try hon, user ke samne fail na ho.
       if (videoSource != null &&
           videoSource.isNotEmpty &&
+          !await _hasResumablePart(item, videoSource) &&
           !await _probeDirectMedia(videoSource)) {
         excludedSources.add(videoSource.split('#referer=').first);
         videoSource = null;
@@ -2513,6 +2515,7 @@ class DownloadService {
       }
 
       var resumeOffset = 0;
+      var resumeSameUrl = false;
       String? resumeEtag;
       String? resumeLastModified;
       var resumeTotal = 0;
@@ -2524,19 +2527,26 @@ class DownloadService {
         // D3: URL alone is not identity — the stored ETag /
         // Last-Modified / total are checked against the resume
         // response below (If-Range + explicit validation).
-        var sameSource = false;
+        var hasMeta = false;
         try {
           if (partMetaFile.existsSync()) {
             final meta = json.decode(await partMetaFile.readAsString());
-            if (meta is Map && meta['url'] == cleanUrl) {
-              sameSource = true;
+            if (meta is Map) {
+              hasMeta = true;
+              resumeSameUrl = meta['url'] == cleanUrl;
               resumeEtag = meta['etag']?.toString();
               resumeLastModified = meta['lastModified']?.toString();
               resumeTotal = (meta['totalBytes'] as num?)?.toInt() ?? 0;
             }
           }
         } catch (_) {}
-        if (!sameSource || (resumeTotal > 0 && resumeOffset > resumeTotal)) {
+        // Abdul 2026-12-31: signed link expire ho kar fresh URL
+        // aye to .part foran delete nahi hoga. Range request par
+        // identity (ETag / exact total) verify ho to wahi bytes
+        // aage badhenge; verify na ho to tab fresh start hoga.
+        // Meta hi na ho to identity ka koi saboot nahi: purana
+        // safe behaviour (delete + fresh) barqarar hai.
+        if (!hasMeta || (resumeTotal > 0 && resumeOffset > resumeTotal)) {
           await _safeDeleteFile(partFile);
           await _safeDeleteFile(partMetaFile);
           resumeOffset = 0;
@@ -2597,16 +2607,14 @@ class DownloadService {
       }
 
       // Finding 211: complete .part + 416 = finalize, not fail.
+      // Abdul 2026-12-31: 416 ke Content-Range total se bhi
+      // verify karo (meta total khali ho tab bhi complete file
+      // Try Again par nahi jayegi).
       if (response.statusCode == 416 && resumeOffset > 0) {
-        var metaTotal = 0;
-        try {
-          if (partMetaFile.existsSync()) {
-            final meta = json.decode(await partMetaFile.readAsString());
-            if (meta is Map) {
-              metaTotal = (meta['totalBytes'] as num?)?.toInt() ?? 0;
-            }
-          }
-        } catch (_) {}
+        var metaTotal = resumeTotal;
+        final rangeTotal416 =
+            dlRangeNotSatisfiableTotal(response.headers['content-range']);
+        if (rangeTotal416 > 0) metaTotal = rangeTotal416;
         client.close();
         if (metaTotal > 0 && resumeOffset == metaTotal) {
           await partFile.rename(finalPath);
@@ -2628,6 +2636,45 @@ class DownloadService {
             message: 'Download completed.',
           );
         }
+        // 416 magar part total ke barabar nahi: ye source ab
+        // dusri file hai. Part splice nahi hoga; fresh same-
+        // language/quality source khud try hoga, Try Again nahi.
+        await _safeDeleteFile(partFile);
+        await _safeDeleteFile(partMetaFile);
+        if (item.autoRetryCount < 3 &&
+            !task.cancelRequested &&
+            !task.pauseRequested) {
+          item.autoRetryCount++;
+          if (identical(_activeTasks[itemKey], task)) {
+            _activeTasks.remove(itemKey);
+          }
+          item.sourceUrl = null;
+          item.status = DownloadStatus.paused;
+          item.speed = 'Source badal gaya, khud fresh try...';
+          _notify();
+          await _saveToStorage();
+          return startDownload(item.movie,
+              season: item.seasonNumber,
+              episode: item.episodeNumber,
+              episodeTitle: item.episodeTitle,
+              isHindiAudio: item.isHindiAudio,
+              preferredQuality: preferredQuality ?? item.preferredQuality,
+              excludedSourceUrls: {...?excludedSourceUrls, cleanUrl});
+        }
+        if (identical(_activeTasks[itemKey], task)) {
+          _activeTasks.remove(itemKey);
+        }
+        item.status = DownloadStatus.failed;
+        item.isCompleted = false;
+        item.speed = 'Source changed';
+        item.errorMessage =
+            'Download source changed. Tap retry to start fresh.';
+        _notify();
+        await _saveToStorage();
+        return DownloadResult(
+          outcome: DownloadOutcome.failed,
+          message: item.errorMessage!,
+        );
       }
 
       final contentType = response.headers['content-type'];
@@ -2747,14 +2794,14 @@ class DownloadService {
         final totalMatch = RegExp(r'/(\d+)\s*$').firstMatch(rangeHeader);
         final responseTotal =
             totalMatch == null ? 0 : int.tryParse(totalMatch.group(1)!) ?? 0;
-        final etagMismatch = resumeEtag != null &&
-            resumeEtag!.isNotEmpty &&
-            responseEtag != null &&
-            responseEtag.isNotEmpty &&
-            responseEtag != resumeEtag;
-        final totalMismatch =
-            resumeTotal > 0 && responseTotal > 0 && responseTotal != resumeTotal;
-        if (etagMismatch || totalMismatch) {
+        final identityOk = dlResumeIdentityOk(
+          sameUrl: resumeSameUrl,
+          storedEtag: resumeEtag,
+          responseEtag: responseEtag,
+          storedTotalBytes: resumeTotal,
+          responseTotalBytes: responseTotal,
+        );
+        if (!identityOk) {
           client.close();
           if (identical(_activeTasks[itemKey], task)) {
             _activeTasks.remove(itemKey);
@@ -2862,6 +2909,12 @@ class DownloadService {
       task.sink = sink;
 
       var receivedBytes = resumeOffset;
+      // Abdul 2026-12-31: jo session asal bytes aage badhaye,
+      // us ke baad tootna purani nakamiyon mein nahi gina
+      // jayega — download aage badhta rahe to khud resume hota
+      // rahega, Try Again par nahi rukega.
+      final sessionStartBytes = resumeOffset;
+      var progressBudgetReset = false;
       // Fast download: coalesce small network chunks into 256 KB
       // writes so disk/main thread are not hit per tiny chunk.
       final writeBuffer = BytesBuilder(copy: false);
@@ -2911,6 +2964,11 @@ class DownloadService {
           }
           receivedBytes += chunk.length;
           bytesSinceLastUpdate += chunk.length;
+          if (!progressBudgetReset &&
+              dlSessionMadeProgress(receivedBytes - sessionStartBytes)) {
+            progressBudgetReset = true;
+            if (item.autoRetryCount != 0) item.autoRetryCount = 0;
+          }
           item.receivedBytes = receivedBytes;
 
           final now = DateTime.now();
@@ -2989,27 +3047,82 @@ class DownloadService {
           // the user can resume after freeing storage.
           final actualBytes =
               partFile.existsSync() ? partFile.lengthSync() : 0;
-          final lengthOk = writeError == null &&
-              closeError == null &&
-              actualBytes > 0 &&
-              actualBytes == receivedBytes &&
-              (expectedTotalBytes <= 0 ||
-                  actualBytes == expectedTotalBytes);
-
-          if (!lengthOk || !partFile.existsSync()) {
-            if (writeError == null && closeError == null) {
-              await _safeDeleteFile(partFile);
-              await _safeDeleteFile(partMetaFile);
+          // Abdul 2026-12-31: server near-complete par stream
+          // band kar de to purana code .part DELETE kar ke
+          // failed/Try Again bol deta tha. Ab partial verify
+          // hota hai: short file wahi source, wahi language,
+          // wahi quality se actual bytes se resume hogi.
+          final verdict = dlPartVerdict(
+            actualBytes: actualBytes,
+            expectedTotalBytes: expectedTotalBytes,
+            receivedBytes: receivedBytes,
+            writeFailed: writeError != null || closeError != null,
+          );
+          if (verdict == DlPartVerdict.resumeSameSource &&
+              items.contains(item)) {
+            item.receivedBytes = actualBytes;
+            if (expectedTotalBytes > 0) {
+              item.totalBytes = expectedTotalBytes;
+              item.progress =
+                  (actualBytes / expectedTotalBytes).clamp(0.0, 0.99);
             }
+            item.errorMessage = null;
+            if (item.autoRetryCount < 3) {
+              item.autoRetryCount++;
+              item.status = DownloadStatus.resolving;
+              item.speed =
+                  'Download adhoora ruka, wahi se khud resume (${item.autoRetryCount}/3)...';
+              _notify();
+              await _saveToStorage();
+              unawaited(Future<void>.delayed(const Duration(seconds: 2),
+                  () async {
+                if (!items.contains(item) || item.isCompleted) return;
+                if (_activeTasks.containsKey(item.key)) return;
+                await resumeDownload(item.movie.id,
+                    season: item.seasonNumber,
+                    episode: item.episodeNumber,
+                    isHindiAudio: item.isHindiAudio,
+                    mediaType: item.movie.mediaType);
+              }));
+              if (!completer.isCompleted) {
+                completer.complete(const DownloadResult(
+                  outcome: DownloadOutcome.started,
+                  message: 'Incomplete download, auto-resuming.',
+                ));
+              }
+              return;
+            }
+            // Budget khatam: part phir bhi mehfooz, Retry wahi
+            // se resume karega (progress zero nahi hogi).
             item.status = DownloadStatus.failed;
             item.isCompleted = false;
-            item.progress = 0.0;
+            item.speed = 'Adhoora ruka';
+            item.errorMessage =
+                'Download adhoora ruk gaya. Retry karo, wahi se aage badhega.';
+            _notify();
+            await _saveToStorage();
+            if (!completer.isCompleted) {
+              completer.complete(DownloadResult(
+                outcome: DownloadOutcome.failed,
+                message: item.errorMessage!,
+              ));
+            }
+            return;
+          }
+          final lengthOk = verdict == DlPartVerdict.complete;
+          if (!lengthOk || !partFile.existsSync()) {
+            // Sirf write/storage error ya na-qabil-e-bharosa
+            // splice par yahan atay hain; part tab bhi delete
+            // nahi hota jab tak user khud cancel/remove na kare.
+            item.status = DownloadStatus.failed;
+            item.isCompleted = false;
+            item.receivedBytes = actualBytes;
             item.speed = (writeError != null || closeError != null)
                 ? 'Low Storage'
                 : 'Corrupted / Incomplete';
             item.errorMessage = (writeError != null || closeError != null)
                 ? 'Storage full or write failed. Free space and resume.'
-                : 'File integrity check failed.';
+                : 'File integrity check failed. Retry karo, download wahi se aage badhega.';
             _notify();
             await _saveToStorage();
             if (!completer.isCompleted) {
@@ -3048,7 +3161,24 @@ class DownloadService {
           }
         },
         onError: (e) async {
+          // Buffer mein reh gaye bytes bhi disk par likho taake
+          // resume bilkul wahi se ho jahan download toota tha.
+          if (writeBuffer.length > 0) {
+            try {
+              sink.add(writeBuffer.takeBytes());
+            } catch (_) {}
+          }
           await _closeTaskHandles(itemKey, task);
+          final onDiskBytes =
+              partFile.existsSync() ? partFile.lengthSync() : 0;
+          if (onDiskBytes > 0) {
+            item.receivedBytes = onDiskBytes;
+            if (expectedTotalBytes > 0) {
+              item.totalBytes = expectedTotalBytes;
+              item.progress =
+                  (onDiskBytes / expectedTotalBytes).clamp(0.0, 0.99);
+            }
+          }
           // Network toot jaye to khud resume try, same language/
           // quality, user ko retry dabana na pare (max 3).
           if (!task.cancelRequested &&
@@ -3106,12 +3236,46 @@ class DownloadService {
       final aborted = await _abortIfRequested(item, task);
       if (aborted != null) return aborted;
       debugPrint('[DownloadService] Download error: $e');
-      _activeTasks.remove(itemKey);
+      if (identical(_activeTasks[itemKey], task)) {
+        _activeTasks.remove(itemKey);
+      }
+      // Abdul 2026-12-31: request/timeout par tootna bhi khud
+      // resume hoga (wahi source/language/quality), foran
+      // Try Again nahi — khaas kar jab .part ke bytes maujood
+      // hon. Budget sirf lagatar bina-progress nakami par
+      // khatam hota hai (progress par reset, upar chunk path).
+      if (!task.cancelRequested &&
+          !task.pauseRequested &&
+          item.autoRetryCount < 3 &&
+          items.contains(item) &&
+          !item.isCompleted) {
+        item.autoRetryCount++;
+        item.status = DownloadStatus.resolving;
+        item.speed =
+            'Connection toota, khud dobara try (${item.autoRetryCount}/3)...';
+        item.errorMessage = null;
+        _notify();
+        await _saveToStorage();
+        unawaited(Future<void>.delayed(const Duration(seconds: 3),
+            () async {
+          if (!items.contains(item) || item.isCompleted) return;
+          if (_activeTasks.containsKey(item.key)) return;
+          await resumeDownload(item.movie.id,
+              season: item.seasonNumber,
+              episode: item.episodeNumber,
+              isHindiAudio: item.isHindiAudio,
+              mediaType: item.movie.mediaType);
+        }));
+        return const DownloadResult(
+          outcome: DownloadOutcome.started,
+          message: 'Connection lost, auto-retrying.',
+        );
+      }
       item.status = DownloadStatus.failed;
       item.isCompleted = false;
       item.speed = 'Failed';
       item.errorMessage =
-            'Download nahi ho saka. Internet check kar ke Retry karo.';
+            'Download nahi ho saka. Internet check kar ke Retry karo, download wahi se aage badhega.';
       _notify();
       await _saveToStorage();
       return DownloadResult(
@@ -3178,7 +3342,8 @@ class DownloadService {
     _activeTasks[itemKey] = task;
     final hlsDir = Directory('${saveDir.path}/${item.fileBase}_hls');
 
-    Future<void> fail(String message, {bool autoRetry = true}) async {
+    Future<void> fail(String message,
+        {bool autoRetry = true, bool sameSourceResume = false}) async {
       if (task.cancelRequested) {
         if (identical(_activeTasks[itemKey], task)) _activeTasks.remove(itemKey); // Finding 145
         try {
@@ -3204,6 +3369,31 @@ class DownloadService {
       try {
         client.close();
       } catch (_) {}
+      // Abdul 2026-12-31: segment near-complete par fail ho to
+      // wahi playlist resume hogi, maujooda segments reuse
+      // honge (identity guard), fresh source par segments
+      // wipe nahi honge. Language/quality item par locked.
+      if (autoRetry && sameSourceResume && item.autoRetryCount < 3) {
+        item.autoRetryCount++;
+        item.sourceUrl = m3u8Url;
+        item.status = DownloadStatus.resolving;
+        item.speed =
+            'Segment ruka, wahi se khud resume (${item.autoRetryCount}/3)...';
+        item.errorMessage = null;
+        _notify();
+        await _saveToStorage();
+        unawaited(Future<void>.delayed(const Duration(seconds: 2),
+            () async {
+          if (!items.contains(item) || item.isCompleted) return;
+          if (_activeTasks.containsKey(item.key)) return;
+          await resumeDownload(item.movie.id,
+              season: item.seasonNumber,
+              episode: item.episodeNumber,
+              isHindiAudio: item.isHindiAudio,
+              mediaType: item.movie.mediaType);
+        }));
+        return;
+      }
       // Auto fresh source, same language + quality (max 3).
       if (autoRetry && item.autoRetryCount < 3) {
         item.autoRetryCount++;
@@ -3225,7 +3415,9 @@ class DownloadService {
       }
       item.status = DownloadStatus.failed;
       item.isCompleted = false;
-      item.progress = 0.0;
+      // Segments disk par hain to progress zero nahi dikhegi;
+      // Retry wahi playlist se segments reuse karega.
+      if (item.receivedBytes <= 0) item.progress = 0.0;
       item.speed = 'Unavailable';
       item.errorMessage = message;
       _notify();
@@ -3512,7 +3704,8 @@ class DownloadService {
           // Variant names an audio group that does not exist:
           // video alone would be silent. Same D6 rule.
           await fail(
-              'Is source ki audio nahi mili, dusra ${preferHindi ? 'Hindi' : 'English'} source try ho raha hai.');
+              'Audio segment ruk gaya. Retry karo, wahi se aage badhega.',
+              sameSourceResume: true);
           return;
         }
       }
@@ -3596,6 +3789,7 @@ class DownloadService {
       if (totalSegments <= 0) totalSegments = 1;
       var doneSegments = 0;
       var receivedBytes = 0;
+      var sessionNewBytes = 0;
 
       Future<bool> fetchSegment(String url, File out,
           {bool allowTextMarkup = false}) async {
@@ -3661,6 +3855,7 @@ class DownloadService {
           return false;
         }
         receivedBytes += count;
+        sessionNewBytes += count;
         return true;
       }
 
@@ -3674,6 +3869,13 @@ class DownloadService {
         lastBump = nowBump;
         item.progress = (doneSegments / totalSegments).clamp(0.0, 0.99);
         item.receivedBytes = receivedBytes;
+        // Asal progress par auto-retry budget fresh (direct
+        // download wala hi rule): aage badhta download Try
+        // Again par nahi rukega.
+        if (dlSessionMadeProgress(sessionNewBytes) &&
+            item.autoRetryCount != 0) {
+          item.autoRetryCount = 0;
+        }
         item.speed = 'Segment $doneSegments/$totalSegments';
         item.size = _formatBytes(receivedBytes, 0);
         _notify();
@@ -3827,7 +4029,8 @@ class DownloadService {
       }
       if (!videoOk) {
         await fail(
-            'A video segment failed to download for "${item.displayTitle}". Try another server.');
+            'A video segment failed to download for "${item.displayTitle}". Retry karo, wahi se aage badhega.',
+            sameSourceResume: true);
         return;
       }
 
@@ -3850,7 +4053,8 @@ class DownloadService {
           // D6: never complete without the chosen audio track.
           debugPrint('[DownloadService] HLS audio segment failed.');
           await fail(
-              'Is source ki audio nahi mili, dusra ${preferHindi ? 'Hindi' : 'English'} source try ho raha hai.');
+              'Audio segment ruk gaya. Retry karo, wahi se aage badhega.',
+              sameSourceResume: true);
           return;
         }
       }
@@ -4569,6 +4773,40 @@ class DownloadService {
     return movie;
   }
 
+  /// Abdul 2026-12-31: near-complete download tootne par purana
+  /// source exclude karne se .part meta mismatch par delete ho
+  /// jata tha aur download zero se shuru hota tha. Jab .part
+  /// asal bytes ke sath maujood ho aur meta usi source ka ho,
+  /// retry/resume PEHLE wahi source resume karega (language +
+  /// quality item par locked hain). Source waqai band ho to
+  /// direct-download ka dead-status path khud fresh same-
+  /// language/quality source try kar leta hai.
+  Future<bool> _hasResumablePart(DownloadItem item, String? sourceUrl) async {
+    if (sourceUrl == null || sourceUrl.isEmpty) return false;
+    try {
+      final saveDir = await _getSaveDirectory();
+      final clean = sourceUrl.split('#referer=').first;
+      for (final ext in const ['mp4', 'mkv']) {
+        final part = File('${saveDir.path}/${item.fileBase}.$ext.part');
+        if (!part.existsSync() || part.lengthSync() <= 0) continue;
+        final metaFile = File('${part.path}.meta');
+        if (!metaFile.existsSync()) continue;
+        final meta = json.decode(await metaFile.readAsString());
+        if (meta is Map && meta['url'] == clean) return true;
+      }
+      // HLS: downloaded segments on disk are the partial; the
+      // same playlist reuses them (finding 212 identity guard).
+      final hlsDir = Directory('${saveDir.path}/${item.fileBase}_hls');
+      if (isHlsPlaylistUrl(clean) && hlsDir.existsSync()) {
+        return hlsDir
+            .listSync()
+            .whereType<File>()
+            .any((f) => f.lengthSync() > 0);
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Future<DownloadResult> resumeDownload(int movieId,
       {int? season, int? episode, bool? isHindiAudio, String? mediaType}) async {
     await init(); // A1: never act on a not-yet-restored list
@@ -4585,7 +4823,12 @@ class DownloadService {
       );
     }
     final movie = await _withImdbBackfill(item.movie);
-    final failedSource = item.status == DownloadStatus.failed
+    // Part maujood hai to wahi source resume hoga, failed
+    // status par bhi — exclude sirf tab jab resume karne ko
+    // kuch bacha hi na ho.
+    final resumable = await _hasResumablePart(item, item.sourceUrl);
+    final failedSource = (!resumable &&
+            item.status == DownloadStatus.failed)
         ? item.sourceUrl?.split('#referer=').first
         : null;
     return startDownload(
@@ -4637,9 +4880,14 @@ class DownloadService {
     // resolve karo aur purana source exclude karo. Ye har
     // movie/episode/language par generic hai, Endgame-specific nahi.
     item.autoRetryCount = 0; // Manual retry: auto-try budget fresh.
-    final excluded = src?.split('#referer=').first;
-    const String? freshUrl = null;
-    item.sourceUrl = null;
+    // Abdul 2026-12-31: .part ke bytes maujood hon to Retry
+    // wahi source wahi se resume karega, zero se nahi. Fresh
+    // source sirf tab jab part na ho; band source par direct
+    // path khud fresh same-language/quality try kar lega.
+    final resumable = await _hasResumablePart(item, src);
+    final excluded = resumable ? null : src?.split('#referer=').first;
+    final String? freshUrl = resumable ? src : null;
+    if (!resumable) item.sourceUrl = null;
     // Finding 40: retry must NOT delete the .part — reset the record
     // to paused and resume from the downloaded bytes. Deletion is
     // only for Cancel/Remove.
