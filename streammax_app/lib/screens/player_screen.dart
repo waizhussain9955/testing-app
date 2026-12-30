@@ -198,6 +198,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void initState() {
     super.initState();
+    _setPortraitSystemUi();
     // Keep the screen on while watching (friend's phone kept going
     // dark mid-movie: nothing held the screen awake).
     _audioChannel
@@ -657,6 +658,19 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// Portrait player must NOT draw behind the phone's
+  /// navigation buttons: edge-to-edge put the WebView (and the
+  /// provider player's own progress bar/time at its bottom edge)
+  /// under the system nav bar (Abdul screenshot 2026-12-31).
+  /// Manual overlays reserve the nav area; landscape stays
+  /// immersiveSticky for full-screen video.
+  void _setPortraitSystemUi() {
+    SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.manual,
+      overlays: const [SystemUiOverlay.top, SystemUiOverlay.bottom],
+    );
+  }
+
   /// Finding 66: another screen (e.g. Provider Search) was pushed
   /// over the player. Pause the video and stand down everything
   /// that only makes sense while the player is visible: progress
@@ -680,7 +694,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         .invokeMethod('setInterceptVolumeKeys', {'enabled': false})
         .catchError((_) {});
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _setPortraitSystemUi();
     // Pause, remembering whether anything was actually playing so
     // didPopNext only resumes playback the user had running.
     _webController.runJavaScriptReturningResult(
@@ -732,7 +746,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     } else {
       SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      _setPortraitSystemUi();
     }
     _startProgressPolling();
     if (_resumeOnPopNext) {
@@ -753,7 +767,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// landscape/immersive for its first frames.
   void _prepareForPush() {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _setPortraitSystemUi();
   }
 
   @override
@@ -802,7 +816,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     // to portrait here left other screens unable to rotate until
     // restart.
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _setPortraitSystemUi();
     super.dispose();
   }
 
@@ -848,7 +862,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     } else {
       _hideControlsTimer?.cancel();
       SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      _setPortraitSystemUi();
       _webController.runJavaScript('''
         try {
           if (document.fullscreenElement || document.webkitFullscreenElement) {
@@ -3440,12 +3454,20 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ),
                     ],
                   ),
-            body: SafeArea(
-              top: false,
-              // Constant false: toggling bottom padding on
-              // rotation resized the WebView and shook/zoomed
-              // the picture.
-              bottom: false,
+            // Reserve the system navigation-bar inset in
+            // portrait so the WebView bottom (provider progress
+            // bar/time) never sits under the phone nav buttons.
+            // viewPadding is 0 when manual overlays already
+            // reserve the bar, and on forced edge-to-edge
+            // (Android 15+) it is the real nav height, so there
+            // is no double gap. Landscape is immersiveSticky:
+            // no reserve, video stays full-screen; rotation
+            // itself already resizes the WebView once.
+            body: Padding(
+              padding: EdgeInsets.only(
+                bottom:
+                    isLandscape ? 0 : MediaQuery.viewPaddingOf(context).bottom,
+              ),
               child: Listener(
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: (_) => _noteEndScreenInteraction(),
