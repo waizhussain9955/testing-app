@@ -116,6 +116,9 @@ void main() async {
             .timeout(const Duration(seconds: 10));
       } catch (_) {}
       await MobileAds.instance.initialize();
+      // Finding 226: backend ads switch must land before preload.
+      await ServerConfigService.ensureLoaded()
+          .timeout(const Duration(seconds: 10), onTimeout: () {});
       await AdsService.instance.loadCapState();
       AdsService.instance.preloadAll();
       Future.delayed(const Duration(seconds: 4),
@@ -242,6 +245,67 @@ class StreamMaxApp extends StatelessWidget {
           linearTrackColor: Color(0xFF202634),
         ),
         dividerTheme: const DividerThemeData(color: Color(0xFF202634)),
+        // Professional polish: quieter surfaces, consistent type
+        // scale and touch feedback across dialogs/sheets/inputs.
+        splashColor: const Color(0x14E50914),
+        highlightColor: Colors.transparent,
+        textTheme: const TextTheme(
+          headlineSmall: TextStyle(
+              fontSize: 22, fontWeight: FontWeight.w700, height: 1.2),
+          titleLarge: TextStyle(
+              fontSize: 19, fontWeight: FontWeight.w700, height: 1.25),
+          titleMedium: TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w600, height: 1.3),
+          bodyMedium: TextStyle(fontSize: 14, height: 1.45),
+          bodySmall: TextStyle(
+              fontSize: 12.5, height: 1.4, color: Color(0xFF9EA3AE)),
+          labelLarge:
+              TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: const Color(0xFF131720),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFF202634)),
+          ),
+        ),
+        bottomSheetTheme: const BottomSheetThemeData(
+          backgroundColor: Color(0xFF10141C),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0xFF131720),
+          hintStyle: const TextStyle(color: Color(0xFF7E8695)),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFF202634)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFF202634)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFFE50914)),
+          ),
+        ),
+        chipTheme: ChipThemeData(
+          backgroundColor: const Color(0xFF131720),
+          side: const BorderSide(color: Color(0xFF202634)),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10)),
+        ),
+        snackBarTheme: SnackBarThemeData(
+          backgroundColor: const Color(0xFF161B26),
+          contentTextStyle:
+              const TextStyle(color: Colors.white, fontSize: 13.5),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10)),
+        ),
         useMaterial3: true,
       ),
           home: const MainNavigationShell(),

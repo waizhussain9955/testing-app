@@ -52,9 +52,12 @@ class ServerScoreService {
   static String get deviceClass {
     try {
       final view = PlatformDispatcher.instance.views.first;
-      final widthDp = view.physicalSize.width / view.devicePixelRatio;
-      if (widthDp >= 960) return 'tv';
-      if (widthDp >= 600) return 'tablet';
+      final size = view.physicalSize / view.devicePixelRatio;
+      // Finding 229: shortest side decides the class, so a phone
+      // in landscape (wide but short) stays 'phone', not 'tablet'.
+      final shortest = size.shortestSide;
+      if (size.width >= 960 && shortest >= 540) return 'tv';
+      if (shortest >= 600) return 'tablet';
     } catch (_) {}
     return 'phone';
   }
@@ -180,7 +183,17 @@ class ServerScoreService {
           )
           .timeout(const Duration(seconds: 4));
       if (res.statusCode >= 200 && res.statusCode < 300) {
-        await prefs.remove(_queueKey);
+        // Finding 230: remove only the reports actually sent;
+        // anything queued while the POST was in flight stays.
+        final current = await _readQueue(prefs);
+        final remaining = current.length > queue.length
+            ? current.sublist(queue.length)
+            : <Map<String, Object?>>[];
+        if (remaining.isEmpty) {
+          await prefs.remove(_queueKey);
+        } else {
+          await prefs.setString(_queueKey, jsonEncode(remaining));
+        }
         debugPrint('[ServerScore] sent ${queue.length} reports');
       }
       // Non-2xx / timeout: keep the queue for the next attempt.

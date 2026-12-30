@@ -1111,7 +1111,27 @@ class DownloadService {
   bool _foregroundServiceRunning = false;
   String _lastNotificationKey = '';
 
+  DateTime? _lastNotifyAt;
+  Timer? _notifyTimer;
+
+  // Hang sweep: progress ticks can fire many times a second and
+  // every notify rebuilds the downloads UI + syncs the foreground
+  // service. Coalesce bursts to one update per 250ms with a
+  // trailing update, so the UI stays smooth during fast downloads.
   void _notify() {
+    final now = DateTime.now();
+    final last = _lastNotifyAt;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 250)) {
+      _notifyTimer ??= Timer(const Duration(milliseconds: 250), () {
+        _notifyTimer = null;
+        _lastNotifyAt = DateTime.now();
+        downloadsNotifier.value = List.from(items);
+        _syncForegroundService();
+      });
+      return;
+    }
+    _lastNotifyAt = now;
     downloadsNotifier.value = List.from(items);
     _syncForegroundService();
   }

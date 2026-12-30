@@ -184,11 +184,27 @@ class ServerScoreLogic {
       }
       final ageMs = nowMs - b.lastAtMs;
       if (ageMs > dropAfterDays * 24 * 60 * 60 * 1000) return;
-      final weight = (k == exactKey ? 2.0 : 0.5) * _decay(b.lastAtMs, nowMs);
-      weightedTotal += b.total * weight;
+      final baseWeight = k == exactKey ? 2.0 : 0.5;
+      final weight = baseWeight * _decay(b.lastAtMs, nowMs);
+      // Finding 228: old successes used to count at full weight
+      // forever because lastAtMs refreshed on every fail. Success
+      // evidence now decays from the last success (7-day
+      // half-life) and is capped, so a server that died after a
+      // good run still sinks promptly.
+      final successAgeDays = b.lastSuccessAtMs > 0
+          ? (nowMs - b.lastSuccessAtMs) / (24 * 60 * 60 * 1000)
+          : 999.0;
+      final successDecay = successAgeDays <= 0
+          ? 1.0
+          : math.pow(0.5, successAgeDays / 7).toDouble();
+      final effectiveSuccess =
+          math.min(b.success, 20) * successDecay;
+      weightedTotal +=
+          (b.fail + b.ads + b.slow) * weight +
+              effectiveSuccess * baseWeight;
       weightedBad +=
-          (b.fail * 2.0 + b.ads * 0.7 + b.slow * 1.0 - b.success * 1.2) *
-              weight;
+          (b.fail * 2.0 + b.ads * 0.7 + b.slow * 1.0) * weight -
+              effectiveSuccess * 1.2 * baseWeight;
       if (b.lastFailAtMs > b.lastSuccessAtMs &&
           nowMs - b.lastFailAtMs <
               freshFailHours * 60 * 60 * 1000 &&

@@ -47,6 +47,21 @@ class ServerConfigService {
 
   static ServerConfig get current => _current;
 
+  /// Finding 226: true once a config round has settled (fresh,
+  /// cached, or all sources failed and defaults stand). Ads must
+  /// wait for this before first load, otherwise built-in defaults
+  /// (ads ON) win the race against a backend ads-OFF switch.
+  static final ValueNotifier<bool> settled = ValueNotifier<bool>(false);
+  static String? _currentBodyHash;
+
+  static String _hash(String body) {
+    var h = 0x811c9dc5;
+    for (final c in body.codeUnits) {
+      h = ((h ^ c) * 0x01000193) & 0xffffffff;
+    }
+    return h.toRadixString(16);
+  }
+
   static bool isVisible(String id) => _current.isVisible(id);
 
   /// Ordered config sources for this round. Workers first only
@@ -103,7 +118,21 @@ class ServerConfigService {
                 nowMs: DateTime.now().millisecondsSinceEpoch,
               );
           if (parsed != null && usable) {
-            _current = parsed;
+            // Finding 227: a lagging mirror (any non-canonical source)
+      // must not overwrite a same-version config we already hold
+      // with different content; only the canonical first source
+      // may replace same-version content (ads switch edits).
+      if (sourceIndex > 0 &&
+          parsed.version == _current.version &&
+          _currentBodyHash != null &&
+          _hash(res.body) != _currentBodyHash) {
+        debugPrint('[ServerConfig] $url same-version mirror '
+            'differs, keeping current');
+        return _FetchOutcome.settledOlder;
+      }
+      _current = parsed;
+      _currentBodyHash = _hash(res.body);
+            _currentBodyHash = _hash(cached);
           } else {
             debugPrint(
               '[ServerConfig] cached config stale/old, using defaults',
@@ -120,8 +149,9 @@ class ServerConfigService {
       }
 
       // 2. Fresh config from the source chain, short timeout each.
-      for (final url in sourceUrls()) {
-        final outcome = await _fetchFrom(url);
+      final urls = sourceUrls();
+      for (var i = 0; i < urls.length; i++) {
+        final outcome = await _fetchFrom(urls[i], sourceIndex: i);
         if (outcome == _FetchOutcome.accepted ||
             outcome == _FetchOutcome.notModified) {
           fetchSucceeded = true;
@@ -146,10 +176,12 @@ class ServerConfigService {
         _lastFailedAttemptAt = DateTime.now();
       }
       _loading = null;
+      settled.value = true;
     }
   }
 
-  static Future<_FetchOutcome> _fetchFrom(String url) async {
+  static Future<_FetchOutcome> _fetchFrom(String url,
+      {required int sourceIndex}) async {
     try {
       final headers = <String, String>{};
       // Conditional request: only reuse an ETag for the exact URL

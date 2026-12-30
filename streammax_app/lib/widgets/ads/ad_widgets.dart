@@ -29,7 +29,17 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadWhenConfigSettled();
+  }
+
+  // Finding 226: defaults have ads ON; loading before the backend
+  // config lands could show an ad after Abdul switched ads OFF.
+  Future<void> _loadWhenConfigSettled() async {
+    if (!ServerConfigService.settled.value) {
+      await ServerConfigService.ensureLoaded()
+          .timeout(const Duration(seconds: 10), onTimeout: () {});
+    }
+    if (mounted) _load();
   }
 
   void _load() {
@@ -91,7 +101,11 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded || _ad == null) return const SizedBox.shrink();
+    if (!_loaded ||
+        _ad == null ||
+        !ServerConfigService.current.ads.nativeOn) {
+      return const SizedBox.shrink();
+    }
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
       height: 320,
@@ -125,7 +139,15 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadWhenConfigSettled();
+  }
+
+  Future<void> _loadWhenConfigSettled() async {
+    if (!ServerConfigService.settled.value) {
+      await ServerConfigService.ensureLoaded()
+          .timeout(const Duration(seconds: 10), onTimeout: () {});
+    }
+    if (mounted) _load();
   }
 
   void _load() {
@@ -164,7 +186,11 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded || _ad == null) return const SizedBox.shrink();
+    if (!_loaded ||
+        _ad == null ||
+        !ServerConfigService.current.ads.bannerOn) {
+      return const SizedBox.shrink();
+    }
     return Container(
       alignment: Alignment.center,
       margin: const EdgeInsets.only(bottom: 10),
