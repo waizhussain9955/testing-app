@@ -20,7 +20,8 @@ const MOVIEBOX_PROXY = "";
    5 HD" first and "HD Hindi Server 1" .. 5 last. */
 const SERVER_CONFIG_URLS = [
   "../servers.json",
-  "https://raw.githubusercontent.com/waizhussain9955/testing-app/main/servers.json"
+  "https://raw.githubusercontent.com/waizhussain9955/testing-app/main/servers.json",
+  "https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json"
 ];
 const SERVER_CONFIG_DEFAULTS = {
   version: 3,
@@ -82,6 +83,9 @@ function parseServerConfig(data) {
       status: ["alive", "slow", "dead"].includes(statusRaw) ? statusRaw : "alive",
       orderEnglish: order("orderEnglish"),
       orderHindi: order("orderHindi"),
+      consecutiveFailures: typeof item.consecutiveFailures === "number" ? item.consecutiveFailures : 0,
+      consecutiveSlow: typeof item.consecutiveSlow === "number" ? item.consecutiveSlow : 0,
+      lastLatencyMs: typeof item.lastLatencyMs === "number" ? item.lastLatencyMs : 0,
       movieUrlTemplate,
       tvUrlTemplate
     });
@@ -96,7 +100,10 @@ function parseServerConfig(data) {
   SERVER_CONFIG_DEFAULTS.servers.forEach(s => {
     if (!present.has(s.id)) entries.push(Object.assign({}, s));
   });
-  return { version, servers: entries, ads: parseWebAds(data.ads) };
+  const backend = data.backend && typeof data.backend === "object" ? data.backend : {};
+  return { version, servers: entries, ads: parseWebAds(data.ads),
+    workersUrl: typeof backend.workersUrl === "string" && /^https:\/\//.test(backend.workersUrl.trim()) ? backend.workersUrl.trim().replace(/\/$/, "") : "",
+    mirrorConfigUrl: typeof backend.mirrorConfigUrl === "string" && /^https:\/\//.test(backend.mirrorConfigUrl.trim()) ? backend.mirrorConfigUrl.trim() : "" };
 }
 
 /* Backend ads control for the website (2026-12-30): servers.json
@@ -189,12 +196,46 @@ function buildServerUrl(entry, item) {
 /* Best five buildable servers for one language, in config order.
    Backups fill a slot when a higher server has no template for
    this title type, so five working buttons still show. */
+/* Local web failure memory: a server whose player never loads on
+   this browser is demoted (+25, order gap is 10) for 6 hours, so a
+   dead server cannot stay Server 1 here either. A successful load
+   clears it. Kept separate from mobile/TV scores. */
+function webServerFailures() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("sm_web_server_failures_v1") || "{}");
+    const now = Date.now(); let changed = false;
+    for (const id of Object.keys(raw)) {
+      if (!raw[id] || now - raw[id] > 6 * 60 * 60 * 1000) { delete raw[id]; changed = true; }
+    }
+    if (changed) localStorage.setItem("sm_web_server_failures_v1", JSON.stringify(raw));
+    return raw;
+  } catch (e) { return {}; }
+}
+function markWebServer(id, ok) {
+  if (!id) return;
+  try {
+    const raw = webServerFailures();
+    if (ok) delete raw[id]; else raw[id] = Date.now();
+    localStorage.setItem("sm_web_server_failures_v1", JSON.stringify(raw));
+  } catch (e) {}
+}
+function serverRank(entry, hindi, failures) {
+  /* Health demote like mobile: slow/failing servers drop behind
+     the next server instead of staying Server 1. */
+  return (hindi ? entry.orderHindi : entry.orderEnglish)
+    + (entry.status === "slow" ? 15 : 0)
+    + Math.min(30, (entry.consecutiveFailures || 0) * 15)
+    + Math.min(10, (entry.consecutiveSlow || 0) * 5)
+    + (entry.lastLatencyMs > 3000 ? 5 : 0)
+    + (failures[entry.id] ? 25 : 0);
+}
 function topServers(hindi, item) {
+  const failures = webServerFailures();
   const visible = serverConfig.servers
     .filter(e => e.enabled && e.status !== "dead")
     .sort((a, b) => {
-      const ka = (hindi ? a.orderHindi : a.orderEnglish) + (a.status === "slow" ? 6 : 0);
-      const kb = (hindi ? b.orderHindi : b.orderEnglish) + (b.status === "slow" ? 6 : 0);
+      const ka = serverRank(a, hindi, failures);
+      const kb = serverRank(b, hindi, failures);
       return ka !== kb ? ka - kb : a.id.localeCompare(b.id);
     });
   const out = [];
@@ -203,7 +244,7 @@ function topServers(hindi, item) {
     const url = buildServerUrl(entry, item);
     if (!url) continue;
     const n = out.length + 1;
-    out.push([hindi ? "HD Hindi Server " + n : "Server " + n + " HD", url]);
+    out.push([hindi ? "HD Hindi Server " + n : "Server " + n + " HD", url, entry.id, hindi]);
   }
   return out;
 }
@@ -218,7 +259,11 @@ async function loadServerConfig() {
       if (parsed) serverConfig = parsed;
     }
   } catch (e) { /* defaults stay */ }
-  for (const url of SERVER_CONFIG_URLS) {
+  const urls = [];
+  if (serverConfig.workersUrl) urls.push(serverConfig.workersUrl + "/servers.json");
+  urls.push(...SERVER_CONFIG_URLS);
+  if (serverConfig.mirrorConfigUrl) urls.push(serverConfig.mirrorConfigUrl);
+  for (const url of [...new Set(urls)]) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 4000);
@@ -654,11 +699,25 @@ function playServer(index) {
   const iframe = frame.querySelector("iframe");
   if (iframe) {
     let loaded = false, retried = false;
-    iframe.addEventListener("load", () => { loaded = true; });
+    const serverId = servers[state.server][2];
+    const serverHindi = servers[state.server][3];
+    iframe.addEventListener("load", () => { loaded = true; markWebServer(serverId, true); });
     setTimeout(() => {
       if (!loaded && !retried && frame.contains(iframe)) {
         retried = true;
         iframe.src = src; // sust server ko ek aur mauqa
+        setTimeout(() => {
+          if (!loaded && frame.contains(iframe)) {
+            /* Player never loaded: demote this server on this
+               browser and move to the next server in the same
+               language group, so the user is not stuck. */
+            markWebServer(serverId, false);
+            const fresh = serverList(item);
+            const next = fresh.findIndex(sv => sv[3] === serverHindi && sv[2] !== serverId);
+            renderServerButtons();
+            if (next >= 0) { toast("Server did not load, switching to the next server."); playServer(next); }
+          }
+        }, 12000);
       }
     }, 12000);
   }
