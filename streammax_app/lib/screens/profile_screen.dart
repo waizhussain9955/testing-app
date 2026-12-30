@@ -635,7 +635,7 @@ class ProfileTab extends StatelessWidget {
             'Check for Updates',
             'Current version: v${UpdateService.currentVersion} (Tap to check)',
             onTap: () => UpdateService().checkUpdate(context, silent: false),
-            iconColor: const Color(0xFF8FA998),
+            iconColor: const Color(0xFF34C759),
           ),
           // Finding 244: hidden until unlocked (see version
           // long-press above); never shown to normal users.
@@ -719,7 +719,7 @@ class ProfileTab extends StatelessWidget {
               parentalOn ? Icons.lock_rounded : Icons.lock_outline_rounded,
               'Parental Control (PIN Lock)',
               parentalOn ? 'Enabled (PIN protected)' : 'Disabled — Tap to set PIN',
-              iconColor: parentalOn ? const Color(0xFF8FA998) : const Color(0xFFE50914),
+              iconColor: parentalOn ? const Color(0xFF34C759) : const Color(0xFFE50914),
               onTap: () => _showParentalSheet(context),
             ),
           ),

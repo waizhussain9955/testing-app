@@ -3760,7 +3760,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               child: Row(
                                 children: [
                                   Icon(Icons.file_download_outlined,
-                                      color: Color(0xFF8FA998), size: 18),
+                                      color: Color(0xFF34C759), size: 18),
                                   SizedBox(width: 10),
                                   Text('Download from this server',
                                       style: TextStyle(
@@ -3774,7 +3774,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               child: Row(
                                 children: [
                                   Icon(Icons.file_download_outlined,
-                                      color: Color(0xFF8FA998), size: 18),
+                                      color: Color(0xFF34C759), size: 18),
                                   SizedBox(width: 10),
                                   Text('Dual Audio Downloads',
                                       style: TextStyle(

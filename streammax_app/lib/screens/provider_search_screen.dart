@@ -346,7 +346,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
               ? Icons.play_circle_fill
               : Icons.file_download_outlined,
           color:
-              isWatch ? const Color(0xFFE50914) : const Color(0xFF8FA998),
+              isWatch ? const Color(0xFFE50914) : const Color(0xFF34C759),
           size: 24,
         ),
         title: Text(
@@ -368,14 +368,14 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
         trailing: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
-            color: (isWatch ? const Color(0xFFE50914) : const Color(0xFF5F7A6A))
+            color: (isWatch ? const Color(0xFFE50914) : const Color(0xFF1F9D55))
                 .withValues(alpha: 0.18),
             borderRadius: BorderRadius.circular(4),
           ),
           child: Text(
             isWatch ? 'WATCH' : 'DOWNLOAD',
             style: TextStyle(
-              color: isWatch ? Colors.white : const Color(0xFF8FA998),
+              color: isWatch ? Colors.white : const Color(0xFF34C759),
               fontSize: 10,
               fontWeight: FontWeight.bold,
             ),
@@ -865,14 +865,14 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
                 if (listing.isDualAudio)
                   _badge(
                     'Dual Audio',
-                    const Color(0xFF5F7A6A),
-                    textColor: const Color(0xFF8FA998),
+                    const Color(0xFF1F9D55),
+                    textColor: const Color(0xFF34C759),
                   )
                 else if (listing.audioLabel.isNotEmpty)
                   _badge(
                     listing.audioLabel,
-                    const Color(0xFF5F7A6A),
-                    textColor: const Color(0xFF8FA998),
+                    const Color(0xFF1F9D55),
+                    textColor: const Color(0xFF34C759),
                   ),
               ],
             ),

@@ -915,7 +915,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: BorderSide(
-            color: (ok ? const Color(0xFF8FA998) : const Color(0xFFE50914))
+            color: (ok ? const Color(0xFF34C759) : const Color(0xFFE50914))
                 .withValues(alpha: 0.5),
             width: 1.0,
           ),
@@ -1454,7 +1454,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.language_rounded, color: Color(0xFF8FA998), size: 18),
+                            const Icon(Icons.language_rounded, color: Color(0xFF34C759), size: 18),
                             const SizedBox(width: 8),
                             const Text(
                               'Language: ',
@@ -1463,13 +1463,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF8FA998).withValues(alpha: 0.15),
+                                color: const Color(0xFF34C759).withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFF8FA998)),
+                                border: Border.all(color: const Color(0xFF34C759)),
                               ),
                               child: const Text(
                                 'Urdu (Original Audio)',
-                                style: TextStyle(color: Color(0xFF8FA998), fontWeight: FontWeight.bold, fontSize: 12),
+                                style: TextStyle(color: Color(0xFF34C759), fontWeight: FontWeight.bold, fontSize: 12),
                               ),
                             ),
                           ],
@@ -1720,7 +1720,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               return OutlinedButton.icon(
                                 icon: Icon(
                                   isDownloaded ? Icons.check_circle_rounded : Icons.file_download_outlined,
-                                  color: isDownloaded ? const Color(0xFF8FA998) : Colors.white,
+                                  color: isDownloaded ? const Color(0xFF34C759) : Colors.white,
                                   size: 20,
                                 ),
                                 label: Text(
@@ -1730,14 +1730,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                           ? 'Saved'
                                           : 'Download',
                                   style: TextStyle(
-                                    color: isDownloaded ? const Color(0xFF8FA998) : Colors.white,
+                                    color: isDownloaded ? const Color(0xFF34C759) : Colors.white,
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,
                                   ),
                                 ),
                                 style: OutlinedButton.styleFrom(
                                   side: BorderSide(
-                                    color: isDownloaded ? const Color(0xFF5F7A6A) : const Color(0xFF2B3244),
+                                    color: isDownloaded ? const Color(0xFF1F9D55) : const Color(0xFF2B3244),
                                     width: 1.2,
                                   ),
                                   backgroundColor: const Color(0xFF131720),
@@ -1776,14 +1776,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         behavior: SnackBarBehavior.floating,
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(10),
-                                          side: BorderSide(color: const Color(0xFF8FA998).withValues(alpha: 0.4), width: 1.0),
+                                          side: BorderSide(color: const Color(0xFF34C759).withValues(alpha: 0.4), width: 1.0),
                                         ),
                                         margin: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
                                         backgroundColor: const Color(0xF0131720),
                                         content: const Row(
                                           mainAxisAlignment: MainAxisAlignment.center,
                                           children: [
-                                            Icon(Icons.check_circle_outline_rounded, color: Color(0xFF8FA998), size: 18),
+                                            Icon(Icons.check_circle_outline_rounded, color: Color(0xFF34C759), size: 18),
                                             SizedBox(width: 8),
                                             Text('Saved offline in "My Downloads" tab.', style: TextStyle(color: Colors.white, fontSize: 13)),
                                           ],
@@ -1852,7 +1852,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(10),
                                           side: BorderSide(
-                                            color: (result.isOk ? const Color(0xFF8FA998) : const Color(0xFFE50914)).withValues(alpha: 0.5),
+                                            color: (result.isOk ? const Color(0xFF34C759) : const Color(0xFFE50914)).withValues(alpha: 0.5),
                                             width: 1.0,
                                           ),
                                         ),
@@ -1862,7 +1862,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                           children: [
                                             Icon(
                                               result.isOk ? Icons.file_download_done_rounded : Icons.error_outline_rounded,
-                                              color: result.isOk ? const Color(0xFF8FA998) : const Color(0xFFE50914),
+                                              color: result.isOk ? const Color(0xFF34C759) : const Color(0xFFE50914),
                                               size: 18,
                                             ),
                                             const SizedBox(width: 8),
@@ -1878,7 +1878,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         action: result.outcome == DownloadOutcome.noSourceAvailable
                                             ? SnackBarAction(
                                                 label: 'Providers',
-                                                textColor: const Color(0xFF8FA998),
+                                                textColor: const Color(0xFF34C759),
                                                 onPressed: () {
                                                   navigator.push(
                                                     MaterialPageRoute(
@@ -1955,7 +1955,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                       child: OutlinedButton.icon(
                         icon: const Icon(
                           Icons.storage_rounded,
-                          color: Color(0xFF8FA998),
+                          color: Color(0xFF34C759),
                           size: 20,
                         ),
                         label: Text(
@@ -1974,7 +1974,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         ),
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(
-                            color: Color(0xFF5F7A6A),
+                            color: Color(0xFF1F9D55),
                             width: 1.2,
                           ),
                           backgroundColor: const Color(0xFF131720),
@@ -2057,13 +2057,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                 : _downloadSeason,
                             icon: const Icon(
                               Icons.download_for_offline_outlined,
-                              color: Color(0xFF8FA998),
+                              color: Color(0xFF34C759),
                               size: 16,
                             ),
                             label: const Text(
                               'Download season',
                               style: TextStyle(
-                                color: Color(0xFF8FA998),
+                                color: Color(0xFF34C759),
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -2330,7 +2330,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                       epDownload.isCompleted) {
                                     return const Icon(
                                       Icons.check_circle_rounded,
-                                      color: Color(0xFF8FA998),
+                                      color: Color(0xFF34C759),
                                       size: 24,
                                     );
                                   }

@@ -276,7 +276,7 @@ class _ServerTestScreenState extends State<ServerTestScreen> {
   Color _chipColor(String status) {
     switch (status) {
       case 'PASS':
-        return const Color(0xFF8FA998);
+        return const Color(0xFF34C759);
       case 'SHELL':
         return const Color(0xFFFFC107);
       default:
@@ -295,7 +295,7 @@ class _ServerTestScreenState extends State<ServerTestScreen> {
   Color _resultColor(String? result) {
     if (result == null) return const Color(0xFF9EA3AE);
     if (result == 'Sahi chala' || result == 'Hindi awaz ayi') {
-      return const Color(0xFF8FA998);
+      return const Color(0xFF34C759);
     }
     return const Color(0xFFFF5252);
   }
@@ -464,6 +464,11 @@ class _ServerTestPlayerPageState extends State<_ServerTestPlayerPage> {
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
+      // Same provider-dialog block as the real player: no native
+      // JS alert/confirm/prompt popup from any frame.
+      ..setOnJavaScriptAlertDialog((request) async {})
+      ..setOnJavaScriptConfirmDialog((request) async => false)
+      ..setOnJavaScriptTextInputDialog((request) async => '')
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageStarted: (_) {

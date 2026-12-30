@@ -23,6 +23,11 @@ class WebViewFetcher {
   WebViewFetcher() {
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      // Hidden fetcher: a provider page must never pop a native
+      // JS alert/confirm/prompt over the visible app.
+      ..setOnJavaScriptAlertDialog((request) async {})
+      ..setOnJavaScriptConfirmDialog((request) async => false)
+      ..setOnJavaScriptTextInputDialog((request) async => '')
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {

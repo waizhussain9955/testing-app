@@ -771,7 +771,7 @@ class RealDownloadsTab extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: item.isCompleted
-                                  ? const Color(0xFF8FA998)
+                                  ? const Color(0xFF34C759)
                                   : item.isFailed
                                       ? const Color(0xFFE50914)
                                       : Colors.grey[400],
@@ -854,7 +854,7 @@ class RealDownloadsTab extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            icon: const Icon(Icons.play_arrow_rounded, color: Color(0xFF8FA998), size: 26),
+                            icon: const Icon(Icons.play_arrow_rounded, color: Color(0xFF34C759), size: 26),
                             tooltip: 'Resume Download',
                             onPressed: () => _retryOrResume(context, () => DownloadService().resumeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: movie.mediaType)),
                           ),

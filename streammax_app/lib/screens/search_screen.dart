@@ -729,14 +729,14 @@ class _SearchScreenState extends State<SearchScreen> {
                                               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                                               margin: const EdgeInsets.only(bottom: 2),
                                               decoration: BoxDecoration(
-                                                color: const Color(0xFF5F7A6A).withValues(alpha: 0.25),
+                                                color: const Color(0xFF1F9D55).withValues(alpha: 0.25),
                                                 borderRadius: BorderRadius.circular(3),
-                                                border: Border.all(color: const Color(0xFF5F7A6A), width: 0.5),
+                                                border: Border.all(color: const Color(0xFF1F9D55), width: 0.5),
                                               ),
                                               child: const Text(
                                                 'HINDI',
                                                 style: TextStyle(
-                                                  color: Color(0xFF8FA998),
+                                                  color: Color(0xFF34C759),
                                                   fontSize: 7.5,
                                                   fontWeight: FontWeight.w900,
                                                 ),
@@ -880,7 +880,7 @@ class _SearchScreenState extends State<SearchScreen> {
           border: Border.all(
             color: isSelected
                 ? const Color(0xFFE50914)
-                : (isHindiTag ? const Color(0xFF5F7A6A).withValues(alpha: 0.5) : const Color(0xFF202634)),
+                : (isHindiTag ? const Color(0xFF1F9D55).withValues(alpha: 0.5) : const Color(0xFF202634)),
             width: 1,
           ),
         ),
@@ -892,7 +892,7 @@ class _SearchScreenState extends State<SearchScreen> {
               size: 13,
               color: isSelected
                   ? Colors.white
-                  : (isHindiTag ? const Color(0xFF8FA998) : const Color(0xFF9EA3AE)),
+                  : (isHindiTag ? const Color(0xFF34C759) : const Color(0xFF9EA3AE)),
             ),
             const SizedBox(width: 5),
             Text(

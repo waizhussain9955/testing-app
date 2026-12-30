@@ -694,6 +694,28 @@ class AdBlockerService {
           'click allow to prove',
           'e-captcha',
           'ecaptcha',
+          // Loan / eligibility ad cards (Abdul screenshot
+          // 2026-12-31, Urdu "Loan Desk: 1 new reply, see if you
+          // are eligible? Takes 2 minutes" with CLOSE/CONTINUE
+          // over the player). The native-dialog host handlers in
+          // WebViewPlayerService stop the JS confirm() form; these
+          // phrases catch the same card when a provider renders it
+          // as in-page HTML instead. Containers holding the video
+          // or a player iframe are protected below, so a movie
+          // whose title mentions a loan is never removed.
+          'loan desk',
+          'you are eligible',
+          'are you eligible',
+          'check your eligibility',
+          'new reply',
+          'instant loan',
+          'loan approved',
+          'apply for loan',
+          'get a loan',
+          'لون ڈیسک',
+          'نیا جواب',
+          'اہل ہیں',
+          'قرض',
           'advertisement',
           'sponsored'
         ];
@@ -1029,6 +1051,105 @@ class AdBlockerService {
               'advertisement', 'sponsored', 'get the app',
               'install the app', 'download now', 'watch in hd'
             ];
+            // In-page dialog-card form of the provider popup
+            // (Abdul screenshot 2026-12-31): a centered white card
+            // with only CLOSE / CONTINUE-style buttons over the
+            // player, carrying loan/eligibility copy or Urdu
+            // script. The JS confirm() form is stopped natively
+            // by the host handlers; this catches the HTML form.
+            // A card holding the video, a player iframe or real
+            // form controls is never touched, a plain English
+            // resume prompt with no ad copy stays, and the server
+            // picker stays.
+            try {
+              var dlgBtnOk = {
+                'close': 1, 'continue': 1, 'cancel': 1, 'ok': 1,
+                'allow': 1, 'yes': 1, 'no': 1, 'dismiss': 1,
+                'got it': 1, 'بند کریں': 1, 'جاری رکھیں': 1
+              };
+              var dlgCards = document.querySelectorAll(
+                  'dialog, [role="dialog"], [role="alertdialog"], ' +
+                  'div, section, aside');
+              for (var dc = 0; dc < dlgCards.length && dc < 900; dc++) {
+                var del = dlgCards[dc];
+                if (!del.parentElement || del === document.body) continue;
+                if (del.querySelector &&
+                    del.querySelector(
+                        'video, iframe, select, input, textarea')) {
+                  continue;
+                }
+                var dtxt = (del.textContent || '').trim();
+                if (!dtxt || dtxt.length > 320) continue;
+                var dlow = dtxt.toLowerCase();
+                if (isServerPickerText(dlow)) continue;
+                if (/\\d+:\\d+/.test(dtxt)) continue;
+                var dBtns = del.querySelectorAll('button, a');
+                if (dBtns.length === 0 || dBtns.length > 3) continue;
+                var dBtnAllOk = true;
+                var dBtnHasGo = false;
+                for (var db = 0; db < dBtns.length; db++) {
+                  var dbt = (dBtns[db].textContent || '')
+                      .trim().toLowerCase();
+                  if (!dlgBtnOk[dbt]) { dBtnAllOk = false; break; }
+                  if (dbt === 'continue' || dbt === 'allow' ||
+                      dbt === 'ok' || dbt === 'جاری رکھیں') {
+                    dBtnHasGo = true;
+                  }
+                }
+                if (!dBtnAllOk || !dBtnHasGo) continue;
+                var dAdCopy = /[\\u0600-\\u06FF]/.test(dtxt);
+                if (!dAdCopy) {
+                  for (var dp = 0; dp < adPhrases.length; dp++) {
+                    if (dlow.indexOf(adPhrases[dp]) !== -1) {
+                      dAdCopy = true;
+                      break;
+                    }
+                  }
+                }
+                if (!dAdCopy) continue;
+                var dIsDialog = del.tagName === 'DIALOG' ||
+                    del.getAttribute('role') === 'dialog' ||
+                    del.getAttribute('role') === 'alertdialog';
+                if (!dIsDialog) {
+                  var dRect = del.getBoundingClientRect();
+                  var dVw = window.innerWidth || 0;
+                  var dVh = window.innerHeight || 0;
+                  if (!dVw || !dVh) continue;
+                  if (dRect.width < dVw * 0.4 ||
+                      dRect.width > dVw * 0.98 ||
+                      dRect.height < 60 ||
+                      dRect.height > dVh * 0.7) continue;
+                  var dPz = computedPosZ(del);
+                  if (dPz.pos !== 'fixed' && dPz.pos !== 'absolute') {
+                    continue;
+                  }
+                  if (dPz.z < 100 &&
+                      del.parentElement !== document.body) continue;
+                  if (isTransparentBg(dPz.bg)) continue;
+                }
+                var dParent = del.parentElement;
+                dParent.removeChild(del);
+                // Dim backdrop that came with the card.
+                var dSibs = dParent.children;
+                for (var ds = 0; ds < dSibs.length; ds++) {
+                  var dSib = dSibs[ds];
+                  if (!dSib.querySelector) continue;
+                  if (dSib.querySelector(
+                      'video, iframe, button, select, input, textarea')) {
+                    continue;
+                  }
+                  if ((dSib.textContent || '').trim().length > 30) {
+                    continue;
+                  }
+                  var dSr = dSib.getBoundingClientRect();
+                  if (dSr.width >= (window.innerWidth || 0) * 0.85 &&
+                      dSr.height >= (window.innerHeight || 0) * 0.85) {
+                    dSib.style.pointerEvents = 'none';
+                    dSib.style.display = 'none';
+                  }
+                }
+              }
+            } catch(e) {}
             var nodes = document.querySelectorAll('div, section, aside, dialog, [role="dialog"], [role="alertdialog"]');
             for (var i = 0; i < nodes.length && i < 900; i++) {
               var el = nodes[i];

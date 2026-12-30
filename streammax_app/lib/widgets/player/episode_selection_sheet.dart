@@ -224,7 +224,7 @@ void showEpisodeSelectionSheet({
                                           epDownload.isCompleted) {
                                         return const Icon(
                                           Icons.check_circle_rounded,
-                                          color: Color(0xFF8FA998),
+                                          color: Color(0xFF34C759),
                                           size: 20,
                                         );
                                       }

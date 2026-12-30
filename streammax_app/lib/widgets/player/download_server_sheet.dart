@@ -121,7 +121,7 @@ Future<void> showDownloadServerSheet({
                           title: extraRowTitle,
                           subtitle: extraRowSubtitle ?? '',
                           icon: Icons.translate_rounded,
-                          iconColor: const Color(0xFF8FA998),
+                          iconColor: const Color(0xFF34C759),
                           isPlaying: false,
                           onTap: () {
                             Navigator.pop(ctx);

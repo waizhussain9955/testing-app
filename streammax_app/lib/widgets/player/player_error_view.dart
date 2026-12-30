@@ -204,11 +204,11 @@ class PlayerUnavailableView extends StatelessWidget {
                     ),
                   OutlinedButton.icon(
                     onPressed: onOpenProviders,
-                    icon: const Icon(Icons.storage_rounded, color: Color(0xFF8FA998), size: 18),
+                    icon: const Icon(Icons.storage_rounded, color: Color(0xFF34C759), size: 18),
                     label: const Text('Try Providers'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF8FA998),
-                      side: const BorderSide(color: Color(0xFF5F7A6A)),
+                      foregroundColor: const Color(0xFF34C759),
+                      side: const BorderSide(color: Color(0xFF1F9D55)),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),

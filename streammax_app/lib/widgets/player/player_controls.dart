@@ -158,7 +158,7 @@ class PlayerLandscapeBar extends StatelessWidget {
                     _ChipButton(
                       onTap: onDownloadTap!,
                       icon: Icons.file_download_outlined,
-                      iconColor: const Color(0xFF8FA998),
+                      iconColor: const Color(0xFF34C759),
                       label: lab('Download'),
                     ),
                     const SizedBox(width: 8),

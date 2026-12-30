@@ -30,6 +30,28 @@ class WebViewPlayerService {
         'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
       )
       ..setBackgroundColor(const Color(0xFF000000))
+      // Provider JS dialogs (Abdul screenshot 2026-12-31): an Urdu
+      // loan-ad confirm() from inside a cross-origin embed iframe
+      // showed as a native white CLOSE/CONTINUE popup over the
+      // player. The injected script can only lock alert/confirm/
+      // prompt in the main frame; a cross-origin iframe keeps its
+      // own. These host handlers cover every frame: the dialog is
+      // swallowed, confirm answers false and prompt answers empty,
+      // so no provider popup can ever appear. Only Abdul's own
+      // AdMob ads may show in the app; Flutter UI dialogs (PIN,
+      // update, server sheet) are not WebView JS dialogs and are
+      // unaffected.
+      ..setOnJavaScriptAlertDialog((request) async {
+        debugPrint('[AdBlocker] Blocked JS alert dialog');
+      })
+      ..setOnJavaScriptConfirmDialog((request) async {
+        debugPrint('[AdBlocker] Blocked JS confirm dialog');
+        return false;
+      })
+      ..setOnJavaScriptTextInputDialog((request) async {
+        debugPrint('[AdBlocker] Blocked JS prompt dialog');
+        return '';
+      })
       ..addJavaScriptChannel(
         'StreamMaxBridge',
         onMessageReceived: (JavaScriptMessage msg) =>

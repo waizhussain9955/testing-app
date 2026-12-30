@@ -244,7 +244,7 @@ class UpdateService {
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.check_circle_rounded, color: Color(0xFF8FA998), size: 20),
+              const Icon(Icons.check_circle_rounded, color: Color(0xFF34C759), size: 20),
               const SizedBox(width: 10),
               Text(
                 'StreamMax is up to date (v$currentVersion)',
@@ -729,7 +729,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                           const Padding(
                             padding: EdgeInsets.only(top: 2),
                             child: Icon(Icons.check_circle_rounded,
-                                color: Color(0xFF8FA998), size: 14),
+                                color: Color(0xFF34C759), size: 14),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -776,7 +776,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                       Text(
                         _downloadSpeed,
                         style: const TextStyle(
-                          color: Color(0xFF8FA998),
+                          color: Color(0xFF34C759),
                           fontWeight: FontWeight.bold,
                           fontSize: 11,
                         ),

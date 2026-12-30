@@ -533,7 +533,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: const Color(0xFF131720),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: const Color(0xFF5F7A6A).withValues(alpha: 0.5),
+                          color: const Color(0xFF1F9D55).withValues(alpha: 0.5),
                         ),
                       ),
                       child: Row(
@@ -541,13 +541,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF5F7A6A)
+                              color: const Color(0xFF1F9D55)
                                   .withValues(alpha: 0.18),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: const Icon(
                               Icons.download_rounded,
-                              color: Color(0xFF8FA998),
+                              color: Color(0xFF34C759),
                               size: 22,
                             ),
                           ),
@@ -577,7 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const Icon(
                             Icons.arrow_forward_ios_rounded,
-                            color: Color(0xFF8FA998),
+                            color: Color(0xFF34C759),
                             size: 16,
                           ),
                         ],
@@ -1040,13 +1040,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                         margin: const EdgeInsets.only(bottom: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF5F7A6A).withValues(alpha: 0.25),
+                          color: const Color(0xFF1F9D55).withValues(alpha: 0.25),
                           borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: const Color(0xFF5F7A6A), width: 0.5),
+                          border: Border.all(color: const Color(0xFF1F9D55), width: 0.5),
                         ),
                         child: const Text(
                           'HINDI',
-                          style: TextStyle(color: Color(0xFF8FA998), fontSize: 7.5, fontWeight: FontWeight.w900),
+                          style: TextStyle(color: Color(0xFF34C759), fontSize: 7.5, fontWeight: FontWeight.w900),
                         ),
                       ),
                     ],
@@ -1255,13 +1255,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                                     margin: const EdgeInsets.only(bottom: 2),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF5F7A6A).withValues(alpha: 0.25),
+                                      color: const Color(0xFF1F9D55).withValues(alpha: 0.25),
                                       borderRadius: BorderRadius.circular(3),
-                                      border: Border.all(color: const Color(0xFF5F7A6A), width: 0.5),
+                                      border: Border.all(color: const Color(0xFF1F9D55), width: 0.5),
                                     ),
                                     child: const Text(
                                       'HINDI',
-                                      style: TextStyle(color: Color(0xFF8FA998), fontSize: 7.5, fontWeight: FontWeight.w900),
+                                      style: TextStyle(color: Color(0xFF34C759), fontSize: 7.5, fontWeight: FontWeight.w900),
                                     ),
                                   ),
                                 ],

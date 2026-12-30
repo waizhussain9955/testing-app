@@ -450,14 +450,14 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF5F7A6A).withValues(alpha: 0.22),
+                          color: const Color(0xFF1F9D55).withValues(alpha: 0.22),
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: const Color(0xFF5F7A6A), width: 0.7),
+                          border: Border.all(color: const Color(0xFF1F9D55), width: 0.7),
                         ),
                         child: const Text(
                           'Multi-Audio',
                           style: TextStyle(
-                            color: Color(0xFF8FA998),
+                            color: Color(0xFF34C759),
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                           ),
