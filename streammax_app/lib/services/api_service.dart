@@ -816,6 +816,7 @@ class ApiService {
   /// Same endpoints as [getHomeFeed]; page defaults to 1.
   static Future<({List<Movie> results, int page, int totalPages})>
       getCategoryPage(String category, {int page = 1}) async {
+    final today = DateTime.now().toIso8601String().split('T').first;
     final spec = switch (category) {
       'latest' => ('movie/now_playing', 'movie', false),
       'trending' => ('trending/movie/week', 'movie', false),

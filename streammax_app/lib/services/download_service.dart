@@ -2008,7 +2008,7 @@ class DownloadService {
           _notify();
           await _saveToStorage();
           return const DownloadResult(
-            outcome: DownloadOutcome.completed,
+            outcome: DownloadOutcome.alreadyCompleted,
             message: 'Download completed.',
           );
         }
@@ -2581,8 +2581,9 @@ class DownloadService {
           final estimated =
               (chosen.bandwidth / 8 * totalDuration * 1.1).round();
           final free = await SettingsService()
-              .getAvailableStorageBytes()
-              .catchError((_) => -1);
+                  .getAvailableStorageBytes()
+                  .catchError((_) => -1) ??
+              -1;
           if (free > 0 && estimated > free) {
             await fail(
                 'Not enough storage for "${item.displayTitle}" '

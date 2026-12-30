@@ -151,7 +151,9 @@ class AdsService {
 
 
 extension AdsServiceFormats on AdsService {
-  Timer? _refreshTimer;
+  // Extensions cannot hold instance fields; static is fine here
+  // because AdsService is a singleton.
+  static Timer? _refreshTimer;
 
   void preloadAll() {
     preloadRewarded();
