@@ -236,6 +236,13 @@ class AdBlockerService {
     // Server Test screen too, where only explicit blocks apply.
     'pyppo',
     'inkvm',
+    // Provider in-player video-ad networks (Abdul screenshots
+    // 2026-12-30: Hindi Server 3 "Ads-End 9:24", Server 5
+    // "Skip Ad" preroll). Sirf Abdul ke apne AdMob ads chalein,
+    // provider ke ads nahi. Add-only, purane rules waisay hi.
+    'googleads', 'pagead2', 'adservice', 'adserver', 'adsrv',
+    'ad-delivery', 'adtraffic', 'gampad', 'pubads', 'ima3',
+    'video-ad', 'sealx-ads',
   ];
 
   /// Exact redirector / link-shortener hosts that only ever appear in
@@ -354,8 +361,9 @@ class AdBlockerService {
       '/inpagepush',
       '/social-bar',
       '/socialbar',
-      '/e-captcha',
-      '/ecaptcha',
+      '/e-captcha', '/ecaptcha', '/pagead/', '/gampad/',
+      '/pubads', '/ima3', '/adserver', '/video-ad', '/preroll',
+      '/pre-roll', '/skip-ad', '/adsense', '/adsbygoogle',
     ]) {
       if (path.contains(marker)) return true;
     }
@@ -663,7 +671,9 @@ class AdBlockerService {
           'bet now',
           'hot singles',
           'meet singles',
-          'skip ad',
+          'skip ad', 'skip ads', 'ads-end', 'ad ends in',
+          'ads end in', 'ad will end', 'you can skip this ad',
+          'skip this ad',
           'ad will end in',
           'your ad will end',
           'close ad',
@@ -711,7 +721,9 @@ class AdBlockerService {
           '1xbet', 'melbet', 'parimatch', 'bet365', 'mostbet',
           'linebet', '1win', 'casino', 'betway', 'dafabet',
           'fun88', 'roobet',
-          'chaturbate', 'livejasmin', 'bongacams', 'camsoda'
+          'chaturbate', 'livejasmin', 'bongacams', 'camsoda',
+          'googleads', 'pagead2', 'adservice', 'adserver',
+          'gampad', 'pubads', 'ima3', 'video-ad'
         ];
         var adMarkerRe =
           /(^|[-_ ])(ad|ads|advert|advertisement|banner|popunder|popup|push-notification|interstitial|preroll|pre-roll|midroll|vast|vpaid|social-bar|socialbar|inpage|promo|sponsored)([-_ ]|\$)/i;
@@ -869,6 +881,76 @@ class AdBlockerService {
             // desktop/zoomed viewport made the picture shake and
             // zoom on rotation.
             normalizeViewport();
+            // ANR guard (Abdul 2026-12-30, English Server 1
+            // "StreamMax isn't responding"): cleanup removes/
+            // hides nodes, which fired the MutationObserver,
+            // which re-ran this full-page scan every 120ms —
+            // a self-triggering loop saturating the WebView
+            // main thread. Throttle to one scan per 900ms and
+            // never overlap scans; the 2s interval still runs.
+            var smNow = Date.now();
+            if (window.__smCleanupRunning ||
+                (window.__smCleanupLast &&
+                 smNow - window.__smCleanupLast < 900)) return;
+            window.__smCleanupRunning = true;
+            window.__smCleanupLast = smNow;
+            // Provider in-player preroll (Abdul 2026-12-30):
+            // "Ads-End 9:24" chip / "Skip Ad in 6" inside the
+            // player container survived the phrase scan (player
+            // protection skips video/iframe containers). Handle
+            // only the small chip/skip button: hide countdown,
+            // click Skip when enabled, mute+seek short ad video,
+            // tell Dart once so it auto-switches if ad persists.
+            try {
+              var smAdEls = document.querySelectorAll(
+                  'button, a, div, span');
+              var smAdSeen = false;
+              for (var ae = 0; ae < smAdEls.length && ae < 1200; ae++) {
+                var ael = smAdEls[ae];
+                if (!ael.getBoundingClientRect) continue;
+                var atxt = (ael.textContent || '').trim().toLowerCase();
+                if (!atxt || atxt.length > 40) continue;
+                var isSkip = atxt === 'skip ad' || atxt === 'skip ads' ||
+                    atxt.indexOf('skip ad in') === 0 ||
+                    atxt.indexOf('skip ads in') === 0;
+                var isCountdown = atxt.indexOf('ads-end') === 0 ||
+                    atxt.indexOf('ad ends in') === 0 ||
+                    atxt.indexOf('ads end in') === 0 ||
+                    atxt.indexOf('ad will end') === 0;
+                if (!isSkip && !isCountdown) continue;
+                var ar = ael.getBoundingClientRect();
+                if (ar.width <= 0 || ar.height <= 0 ||
+                    ar.width > 420 || ar.height > 120) continue;
+                smAdSeen = true;
+                if (isCountdown) {
+                  ael.style.display = 'none';
+                  ael.style.pointerEvents = 'none';
+                } else if ((atxt === 'skip ad' || atxt === 'skip ads') &&
+                    !ael.disabled &&
+                    ael.getAttribute('aria-disabled') !== 'true') {
+                  try { ael.click(); } catch(e) {}
+                }
+              }
+              if (smAdSeen) {
+                var smVids = document.querySelectorAll('video');
+                for (var sv = 0; sv < smVids.length; sv++) {
+                  var svid = smVids[sv];
+                  if (isFinite(svid.duration) && svid.duration > 3 &&
+                      svid.duration <= 120) {
+                    svid.muted = true;
+                    try {
+                      if (svid.currentTime < svid.duration - 0.3) {
+                        svid.currentTime = svid.duration - 0.2;
+                      }
+                    } catch(e) {}
+                  }
+                }
+                if (!window.__smProviderAdSent && window.StreamMaxBridge) {
+                  window.__smProviderAdSent = true;
+                  window.StreamMaxBridge.postMessage('PROVIDER_AD');
+                }
+              }
+            } catch(e) {}
             // One-time cosmetic sheet for known ad-network slots
             // and click-through anchors. Specific network names
             // only; no broad [class*=ad] rule that could hide a
@@ -893,7 +975,9 @@ class AdBlockerService {
                 'a[href*="profitableratecpm"],' +
                 'a[href*="revenuecpmgate"], a[href*="smartlink"],' +
                 'a[href*="linkvertise"], a[href*="lootlinks"],' +
-                'a[href*="pyppo"], a[href*="inkvm"]' +
+                'a[href*="pyppo"], a[href*="inkvm"],' +
+                '.ima-ad-container, [class*="ima-ad"],' +
+                '[id*="ima-ad"], .videoAdUi, .ytp-ad-module' +
                 '{display:none !important;}';
               document.head.appendChild(smStyle);
             }
@@ -946,7 +1030,7 @@ class AdBlockerService {
               'install the app', 'download now', 'watch in hd'
             ];
             var nodes = document.querySelectorAll('div, section, aside, dialog, [role="dialog"], [role="alertdialog"]');
-            for (var i = 0; i < nodes.length; i++) {
+            for (var i = 0; i < nodes.length && i < 900; i++) {
               var el = nodes[i];
               if (!el.parentElement) continue;
               // Player protection (Finding 42): a container holding
@@ -1236,7 +1320,7 @@ class AdBlockerService {
             var vh = window.innerHeight || 0;
             if (vw > 0 && vh > 0) {
               var cands = document.querySelectorAll('div, a, span, section');
-              for (var c = 0; c < cands.length; c++) {
+              for (var c = 0; c < cands.length && c < 900; c++) {
                 var cand = cands[c];
                 if (!cand.parentElement || cand === document.body) continue;
                 if (cand.getAttribute &&
@@ -1344,6 +1428,7 @@ class AdBlockerService {
               }
             }
           } catch(e) {}
+          window.__smCleanupRunning = false;
         };
         cleanupAds();
         // This script is injected on page-started AND page-finished, so
@@ -1362,7 +1447,7 @@ class AdBlockerService {
               setTimeout(function() {
                 adScheduled = false;
                 cleanupAds();
-              }, 120);
+              }, 800);
             });
             var startObserving = function() {
               if (document.body) {

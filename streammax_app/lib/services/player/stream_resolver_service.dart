@@ -284,7 +284,14 @@ class StreamResolverService {
             // One-title Urdu exception: never probe-demote the
             // only source for that title below the visible cap.
             entry.id != 'vidsrc-buzz';
-      }).toList();
+      })
+          // ANR/load guard (2026-12-30): probing every backup
+          // embed at once (20+ parallel page fetches on the
+          // phone) starved the player start. Visible 5 + next
+          // 5 backups are enough; deeper backups fail open and
+          // the watchdog/fallback handles them if ever reached.
+          .take(10)
+          .toList();
       if (embedServers.isNotEmpty) {
         final nowMs = DateTime.now().millisecondsSinceEpoch;
         _probeCache.removeWhere((_, v) => v.expiryMs <= nowMs);

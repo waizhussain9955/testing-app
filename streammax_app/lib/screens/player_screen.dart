@@ -139,6 +139,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   DateTime? _serverLoadStartedAt;
   int _adsBlockedThisLoad = 0;
   int _adsScoreRecordedToken = -1;
+  // Provider in-player ad reported by ad-block script. Abdul:
+  // sirf apne AdMob ads chalein, provider ke nahi.
+  bool _providerAdThisLoad = false;
+  Timer? _providerAdTimer;
   String? _activeStreamCleanUrl;
 
   String? _netMirrorStreamUrl;
@@ -665,6 +669,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _audioChannel.setMethodCallHandler(null);
     } catch (_) {}
     _hideControlsTimer?.cancel();
+    _providerAdTimer?.cancel();
     _loadWatchdogTimer?.cancel();
     _volumeHudTimer?.cancel();
     _brightnessHudTimer?.cancel();
@@ -779,6 +784,13 @@ class _PlayerScreenState extends State<PlayerScreen>
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
       if (!mounted || _playbackStartHandledKey != loadKey) return;
+      if (_providerAdThisLoad && duration != null && duration <= 300) {
+        // Short stream + provider preroll on screen = the ad,
+        // not dummy/wrong movie. Provider-ad timer decides.
+        _playbackStartHandledKey = null;
+        _playbackStartInProgress = false;
+        return;
+      }
       if (duration != null &&
           MovieBoxService.isDummyDuration(
             durationSeconds: duration,
@@ -847,6 +859,37 @@ class _PlayerScreenState extends State<PlayerScreen>
       _allMirrorsExhausted = false;
       _lastErrorReason = null;
       _isLoading = false;
+    });
+  }
+
+  /// Provider preroll detected. JS already hid chip/clicked
+  /// Skip/muted+seeked. Give ~8s: real movie playing = carry on,
+  /// else leave this server (even if pinned) for the next one.
+  void _onProviderAdDetected() {
+    if (_isOfflineMode || _playbackStarted) return;
+    _providerAdThisLoad = true;
+    _adsBlockedThisLoad++;
+    if (_providerAdTimer != null) return;
+    final token = _activeLoadToken;
+    _providerAdTimer = Timer(const Duration(seconds: 8), () async {
+      _providerAdTimer = null;
+      if (!mounted || token != _activeLoadToken) return;
+      if (_playbackStarted || _isOfflineMode) return;
+      final pos = await _readVideoPosition();
+      if (!mounted || token != _activeLoadToken) return;
+      if (_playbackStarted) return;
+      if (pos != null && pos.duration > 300) {
+        _playbackStartHandledKey = null;
+        _onPlaybackStarted();
+        return;
+      }
+      _recordServerScore(ServerScoreEvent.ads);
+      _userPinnedServer = false;
+      _handleAutoFallback(
+        'Is server par provider ka ad aa raha hai, agla server try kar raha hoon.',
+        allowWhenLoaded: true,
+        rememberDays: 1,
+      );
     });
   }
 
@@ -1137,6 +1180,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           'CONTENT_NOT_FOUND',
           'ENTER_FULLSCREEN',
           'EXIT_FULLSCREEN',
+          'PROVIDER_AD',
         };
         final isStreamError = msg.startsWith('STREAM_ERROR:');
         final isPageTitle = msg.startsWith('PAGE_TITLE:');
@@ -1156,7 +1200,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (isPageTitle && msg.length > 600) {
           msg = msg.substring(0, 600);
         }
-        if (msg == 'PLAYBACK_STARTED') {
+        if (msg == 'PROVIDER_AD') {
+          _onProviderAdDetected();
+        } else if (msg == 'PLAYBACK_STARTED') {
           _onPlaybackStarted();
         } else if (msg == 'EMBED_CONTAINER_READY') {
           // Container ready is not playback: the 9s
@@ -1987,6 +2033,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _streamingSetupDone = true;
     _serverLoadStartedAt = DateTime.now();
     _adsBlockedThisLoad = 0;
+    _providerAdThisLoad = false;
     _contentNotFound = false;
     _allMirrorsExhausted = false;
     _playbackStarted = false;
@@ -2223,7 +2270,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               return;
             }
           }
-          var b = document.body ? (document.body.innerText || '') : '';
+          var b = document.body ? (document.body.textContent || '') : '';
           var t = document.title || '';
           var low = (b + ' ' + t).toLowerCase().replace(/’/g, "'");
           try {
@@ -2480,6 +2527,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     _activeLoadToken++;
     _serverLoadStartedAt = DateTime.now();
     _adsBlockedThisLoad = 0;
+    _providerAdThisLoad = false;
+    _providerAdTimer?.cancel();
+    _providerAdTimer = null;
     _loadWatchdogTimer?.cancel();
     setState(() {
       _selectedServerIndex = index;
