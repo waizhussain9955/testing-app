@@ -480,7 +480,7 @@ class RealDownloadsTab extends StatelessWidget {
     );
     if (ok != true || !context.mounted) return;
     await DownloadService().removeDownload(item.movie.id,
-        season: item.seasonNumber, episode: item.episodeNumber);
+        season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -702,7 +702,7 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.refresh_rounded, color: Colors.amber, size: 24),
                             tooltip: 'Retry Download',
-                            onPressed: () => _retryOrResume(context, () => DownloadService().retryDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber)),
+                            onPressed: () => _retryOrResume(context, () => DownloadService().retryDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio)),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
@@ -719,12 +719,12 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.play_arrow_rounded, color: Color(0xFF00E676), size: 26),
                             tooltip: 'Resume Download',
-                            onPressed: () => _retryOrResume(context, () => DownloadService().resumeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber)),
+                            onPressed: () => _retryOrResume(context, () => DownloadService().resumeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio)),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
                             tooltip: 'Cancel Download',
-                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber),
+                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio),
                           ),
                         ],
                       )
@@ -735,12 +735,12 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.pause_rounded, color: Colors.white70, size: 22),
                             tooltip: 'Pause Download',
-                            onPressed: () => DownloadService().pauseDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber),
+                            onPressed: () => DownloadService().pauseDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
                             tooltip: 'Cancel Download',
-                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber),
+                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio),
                           ),
                         ],
                       ),

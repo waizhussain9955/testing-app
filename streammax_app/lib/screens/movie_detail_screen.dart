@@ -1635,12 +1635,18 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             builder: (context, downloads, _) {
                               // Whole-title items only: a saved episode must
                               // not flip the main Download button to 'Saved'.
-                              final isDownloaded = downloads.any((d) =>
-                                  d.movie.id == _currentMovie.id &&
-                                  d.movie.mediaType ==
-                                      _currentMovie.mediaType &&
-                                  d.isCompleted &&
-                                  !d.isEpisode);
+                              final savedLanguages = downloads
+                                  .where((d) =>
+                                      d.movie.id == _currentMovie.id &&
+                                      d.movie.mediaType ==
+                                          _currentMovie.mediaType &&
+                                      d.isCompleted &&
+                                      !d.isEpisode)
+                                  .map((d) => d.isHindiAudio)
+                                  .toSet();
+                              final isDownloaded =
+                                  savedLanguages.contains(true) &&
+                                      savedLanguages.contains(false);
                               return OutlinedButton.icon(
                                 icon: Icon(
                                   isDownloaded ? Icons.check_circle_rounded : Icons.file_download_outlined,

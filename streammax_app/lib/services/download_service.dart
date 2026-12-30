@@ -204,38 +204,47 @@ class DownloadItem {
   // legacy form (existing files/items migrate untouched); TV
   // keys are prefixed so same numeric TMDB ids cannot collide.
   static String keyFor(int movieId,
-          {int? season, int? episode, String mediaType = 'movie'}) =>
-      (season != null && episode != null)
-          ? '${mediaType == 'tv' ? 'tv_' : ''}${movieId}_s${season}e$episode'
-          : '${mediaType == 'tv' ? 'tv_' : ''}$movieId';
+          {int? season,
+          int? episode,
+          String mediaType = 'movie',
+          bool? isHindiAudio}) =>
+      '${mediaType == 'tv' ? 'tv_' : ''}$movieId'
+      '${season != null && episode != null ? '_s${season}e$episode' : ''}'
+      '${isHindiAudio == null ? '' : isHindiAudio ? '_hi' : '_en'}';
 
   String get key =>
       keyFor(movie.id,
           season: seasonNumber,
           episode: episodeNumber,
-          mediaType: movie.mediaType);
+          mediaType: movie.mediaType,
+          isHindiAudio: isHindiAudio);
 
   /// Base file name (without extension) for this item.
   static String fileBaseFor(int movieId,
-          {int? season, int? episode, String mediaType = 'movie'}) =>
-      'movie_${keyFor(movieId, season: season, episode: episode, mediaType: mediaType)}';
+          {int? season,
+          int? episode,
+          String mediaType = 'movie',
+          bool? isHindiAudio}) =>
+      'movie_${keyFor(movieId, season: season, episode: episode, mediaType: mediaType, isHindiAudio: isHindiAudio)}';
 
   String get fileBase =>
       fileBaseFor(movie.id,
           season: seasonNumber,
           episode: episodeNumber,
-          mediaType: movie.mediaType);
+          mediaType: movie.mediaType,
+          isHindiAudio: isHindiAudio);
 
   /// Title shown in My Downloads. Episodes show the show title plus their
   /// season/episode label so they are distinguishable at a glance. The
   /// stored [movie] keeps the original show title, so MovieBox search on
   /// resume/retry still matches the right title.
   String get displayTitle {
-    if (!isEpisode) return movie.title;
+    final language = isHindiAudio ? 'Hindi' : 'English';
+    if (!isEpisode) return '${movie.title} • $language';
     final label = episodeTitle != null && episodeTitle!.isNotEmpty
         ? episodeTitle!
         : 'Season $seasonNumber Episode $episodeNumber';
-    return '${movie.title} — $label';
+    return '${movie.title} — $label • ${isHindiAudio ? 'Hindi' : 'English'}';
   }
 
   bool get isFailed => status == DownloadStatus.failed;
@@ -558,7 +567,9 @@ class DownloadService {
         .toList();
     for (final item in queued) {
       await cancelDownload(item.movie.id,
-          season: item.seasonNumber, episode: item.episodeNumber);
+          season: item.seasonNumber,
+          episode: item.episodeNumber,
+          isHindiAudio: item.isHindiAudio);
     }
     _notify();
   }
@@ -570,7 +581,9 @@ class DownloadService {
     final targets = items.where((i) => i.isActive).toList();
     for (final item in targets) {
       await cancelDownload(item.movie.id,
-          season: item.seasonNumber, episode: item.episodeNumber);
+          season: item.seasonNumber,
+          episode: item.episodeNumber,
+          isHindiAudio: item.isHindiAudio);
     }
     _notify();
   }
@@ -979,6 +992,7 @@ class DownloadService {
           item.movie.id,
           season: item.seasonNumber,
           episode: item.episodeNumber,
+          isHindiAudio: item.isHindiAudio,
         );
       } catch (e) {
         debugPrint('[DownloadService] Auto-resume failed: $e');
@@ -1425,10 +1439,13 @@ class DownloadService {
     int? season,
     int? episode,
     String? episodeTitle,
+    bool isHindiAudio = false,
   }) async {
-    final itemKey =
-        DownloadItem.keyFor(movie.id,
-            season: season, episode: episode, mediaType: movie.mediaType);
+    final itemKey = DownloadItem.keyFor(movie.id,
+        season: season,
+        episode: episode,
+        mediaType: movie.mediaType,
+        isHindiAudio: isHindiAudio);
     // Finding 38: synchronous reservation BEFORE any await. A second
     // call for the same title/episode is blocked immediately, even
     // while the first is still on the Wi-Fi check.
@@ -1453,6 +1470,7 @@ class DownloadService {
         season: season,
         episode: episode,
         episodeTitle: episodeTitle,
+        isHindiAudio: isHindiAudio,
       );
     } finally {
       _preparingKeys.remove(itemKey);
@@ -1469,11 +1487,14 @@ class DownloadService {
     int? season,
     int? episode,
     String? episodeTitle,
+    bool isHindiAudio = false,
   }) async {
     final isEpisode = season != null && episode != null;
-    final itemKey =
-        DownloadItem.keyFor(movie.id,
-            season: season, episode: episode, mediaType: movie.mediaType);
+    final itemKey = DownloadItem.keyFor(movie.id,
+        season: season,
+        episode: episode,
+        mediaType: movie.mediaType,
+        isHindiAudio: isHindiAudio);
 
     // 1. Check duplicates / already completed (keyed by full episode identity)
     final existing =
@@ -1525,7 +1546,8 @@ class DownloadService {
             existing.status == DownloadStatus.cancelled ||
             (existing.isCompleted &&
                 _verifyCompletedItem(existing) != _CompletedCheck.ok))) {
-      await removeDownload(movie.id, season: season, episode: episode);
+      await removeDownload(movie.id,
+          season: season, episode: episode, isHindiAudio: isHindiAudio);
     }
 
     // Episodes keep the original show title on the stored Movie (MovieBox
@@ -1556,6 +1578,7 @@ class DownloadService {
             speed: 'Resolving source...',
             size: customSize ?? 'Checking...',
             sourceUrl: downloadUrl,
+            isHindiAudio: isHindiAudio,
           );
 
     // Finding 40: a fresh URL supplied on retry/resume replaces the
@@ -1649,10 +1672,10 @@ class DownloadService {
       season: season,
       episode: episode,
       episodeTitle: episodeTitle,
+      isHindiAudio: isHindiAudio,
     );
     if (prepared.blocked != null) return prepared.blocked!;
     final item = prepared.item!;
-    item.isHindiAudio = isHindiAudio;
     final task = _activeTasks[item.key] ?? _ActiveDownloadTask();
     _activeTasks[item.key] = task;
 
@@ -1662,6 +1685,11 @@ class DownloadService {
       if (abortedAfterDir != null) return abortedAfterDir;
 
       String? videoSource = item.sourceUrl ?? downloadUrl;
+      if (videoSource != null &&
+          videoSource.split('#referer=').first == excludedSourceUrl) {
+        videoSource = null;
+        item.sourceUrl = null;
+      }
       if (videoSource != null && isIframeEmbedUrl(videoSource)) {
         videoSource = null;
       }
@@ -1693,6 +1721,7 @@ class DownloadService {
         for (final s in movie.servers) {
           final clean = s.url.split('#referer=').first;
           if (isValidHttpUrl(clean) &&
+              clean != excludedSourceUrl &&
               !isIframeEmbedUrl(clean) &&
               _looksLikeDirectMediaUrl(clean)) {
             videoSource = s.url;
@@ -2248,7 +2277,9 @@ class DownloadService {
                   !task.cancelRequested &&
                   !task.pauseRequested) {
                 pauseDownload(item.movie.id,
-                    season: item.seasonNumber, episode: item.episodeNumber);
+                    season: item.seasonNumber,
+          episode: item.episodeNumber,
+          isHindiAudio: item.isHindiAudio);
               }
             }).catchError((_) {
               wifiCheckInFlight = false;
@@ -3203,10 +3234,10 @@ class DownloadService {
       episode: episode,
       episodeTitle: episodeTitle,
       ignoreWifiCheck: ignoreWifiCheck,
+      isHindiAudio: isHindiAudio,
     );
     if (prepared.blocked != null) return prepared.blocked!;
     final item = prepared.item!;
-    item.isHindiAudio = isHindiAudio;
     final task = _activeTasks[item.key] ?? _ActiveDownloadTask();
     _activeTasks[item.key] = task;
     final serverName = server.name;
@@ -3574,19 +3605,24 @@ class DownloadService {
 
   // Finding 185: id-only lookups resolve mediaType from the
   // stored item so TV keys match; unknown ids keep legacy key.
-  String _lookupKey(int movieId, {int? season, int? episode}) {
+  String _lookupKey(int movieId,
+      {int? season, int? episode, bool? isHindiAudio}) {
     for (final item in items) {
       if (item.movie.id == movieId &&
           item.seasonNumber == season &&
-          item.episodeNumber == episode) {
+          item.episodeNumber == episode &&
+          (isHindiAudio == null || item.isHindiAudio == isHindiAudio)) {
         return item.key;
       }
     }
-    return DownloadItem.keyFor(movieId, season: season, episode: episode);
+    return DownloadItem.keyFor(movieId,
+        season: season, episode: episode, isHindiAudio: isHindiAudio);
   }
 
-  Future<void> pauseDownload(int movieId, {int? season, int? episode}) async {
-    final key = _lookupKey(movieId, season: season, episode: episode);
+  Future<void> pauseDownload(int movieId,
+      {int? season, int? episode, bool? isHindiAudio}) async {
+    final key = _lookupKey(movieId,
+        season: season, episode: episode, isHindiAudio: isHindiAudio);
     final task = _activeTasks[key];
     final item = items.where((i) => i.key == key).firstOrNull;
     if (task != null) {
@@ -3636,8 +3672,9 @@ class DownloadService {
   }
 
   Future<DownloadResult> resumeDownload(int movieId,
-      {int? season, int? episode}) async {
-    final key = _lookupKey(movieId, season: season, episode: episode);
+      {int? season, int? episode, bool? isHindiAudio}) async {
+    final key = _lookupKey(movieId,
+        season: season, episode: episode, isHindiAudio: isHindiAudio);
     final item = items.where((i) => i.key == key).firstOrNull;
     if (item == null) {
       return const DownloadResult(
@@ -3646,9 +3683,13 @@ class DownloadService {
       );
     }
     final movie = await _withImdbBackfill(item.movie);
+    final failedSource = (item.errorMessage ?? '').contains('HTTP')
+        ? item.sourceUrl?.split('#referer=').first
+        : null;
     return startDownload(
       movie,
-      downloadUrl: item.sourceUrl,
+      downloadUrl: failedSource == null ? item.sourceUrl : null,
+      excludedSourceUrl: failedSource,
       season: item.seasonNumber,
       episode: item.episodeNumber,
       episodeTitle: item.episodeTitle,
@@ -3657,8 +3698,9 @@ class DownloadService {
   }
 
   Future<DownloadResult> retryDownload(int movieId,
-      {int? season, int? episode}) async {
-    final key = _lookupKey(movieId, season: season, episode: episode);
+      {int? season, int? episode, bool? isHindiAudio}) async {
+    final key = _lookupKey(movieId,
+        season: season, episode: episode, isHindiAudio: isHindiAudio);
     final item = items.where((i) => i.key == key).firstOrNull;
     if (item == null) {
       return const DownloadResult(
@@ -3683,8 +3725,13 @@ class DownloadService {
     final epSeason = item.seasonNumber;
     final epNumber = item.episodeNumber;
     final epTitle = item.episodeTitle;
-    final freshUrl =
-        (src != null && src.contains('hakunaymatata.com')) ? null : src;
+    // Abdul 2026-12-30: purani failed entry retry par wahi
+    // 403 wala source dobara na uthaye; hamesha fresh source
+    // resolve karo aur purana source exclude karo. Ye har
+    // movie/episode/language par generic hai, Endgame-specific nahi.
+    final excluded = src?.split('#referer=').first;
+    const String? freshUrl = null;
+    item.sourceUrl = null;
     // Finding 40: retry must NOT delete the .part — reset the record
     // to paused and resume from the downloaded bytes. Deletion is
     // only for Cancel/Remove.
@@ -3702,11 +3749,14 @@ class DownloadService {
       episode: epNumber,
       episodeTitle: epTitle,
       isHindiAudio: item.isHindiAudio,
+      excludedSourceUrl: excluded,
     );
   }
 
-  Future<void> cancelDownload(int movieId, {int? season, int? episode}) async {
-    final key = _lookupKey(movieId, season: season, episode: episode);
+  Future<void> cancelDownload(int movieId,
+      {int? season, int? episode, bool? isHindiAudio}) async {
+    final key = _lookupKey(movieId,
+        season: season, episode: episode, isHindiAudio: isHindiAudio);
     final task = _activeTasks[key];
     if (task != null) {
       task.cancelRequested = true;
@@ -3714,12 +3764,15 @@ class DownloadService {
       await task.subscription?.cancel();
       await _closeTaskHandles(key, task);
     }
-    await removeDownload(movieId, season: season, episode: episode);
+    await removeDownload(movieId,
+        season: season, episode: episode, isHindiAudio: isHindiAudio);
   }
 
   /// Remove downloaded item and safely clean up final or `.part` files on storage.
-  Future<void> removeDownload(int movieId, {int? season, int? episode}) async {
-    final key = _lookupKey(movieId, season: season, episode: episode);
+  Future<void> removeDownload(int movieId,
+      {int? season, int? episode, bool? isHindiAudio}) async {
+    final key = _lookupKey(movieId,
+        season: season, episode: episode, isHindiAudio: isHindiAudio);
     final task = _activeTasks[key];
     if (task != null) {
       task.cancelRequested = true;
@@ -3747,7 +3800,8 @@ class DownloadService {
     try {
       final saveDir = await _getSaveDirectory();
       final base = itemToRemove?.fileBase ??
-          DownloadItem.fileBaseFor(movieId, season: season, episode: episode);
+          DownloadItem.fileBaseFor(movieId,
+              season: season, episode: episode, isHindiAudio: isHindiAudio);
       await _safeDeleteFile(File('${saveDir.path}/$base.mp4.part'));
       await _safeDeleteFile(File('${saveDir.path}/$base.mkv.part'));
       // Finding 213: final files too, not only .part.
