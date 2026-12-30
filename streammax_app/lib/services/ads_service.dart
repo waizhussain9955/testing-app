@@ -161,17 +161,17 @@ extension AdsServiceFormats on AdsService {
     preloadAppOpen();
     // Finding 224: refresh before the 50-min stale point.
     _refreshTimer ??= Timer.periodic(const Duration(minutes: 45), (_) {
-      if (_isStale(_rewardedLoadedAt)) {
+      if (AdsService._isStale(_rewardedLoadedAt)) {
         _rewarded?.dispose();
         _rewarded = null;
         preloadRewarded();
       }
-      if (_isStale(_rewardedInterstitialLoadedAt)) {
+      if (AdsService._isStale(_rewardedInterstitialLoadedAt)) {
         _rewardedInterstitial?.dispose();
         _rewardedInterstitial = null;
         preloadRewardedInterstitial();
       }
-      if (_isStale(_appOpenLoadedAt)) {
+      if (AdsService._isStale(_appOpenLoadedAt)) {
         _appOpen?.dispose();
         _appOpen = null;
         preloadAppOpen();
