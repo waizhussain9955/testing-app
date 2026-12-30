@@ -3156,6 +3156,30 @@ class _PlayerScreenState extends State<PlayerScreen>
     return OrientationBuilder(
       builder: (context, orientation) {
         final isLandscape = orientation == Orientation.landscape;
+        final isCompact = !isLandscape && MediaQuery.sizeOf(context).width < 480;
+        void openAudioSelection() => showAudioSelectionSheet(
+              context: context,
+              isHindiAudio: _isHindiAudio,
+              isNativeHindiMovie: widget.movie.isHindi,
+              onChangeLanguage: _changeAudioLanguage,
+              onSelectSpanish: _selectSpanishAudio,
+            );
+        void openEpisodes() => showEpisodeSelectionSheet(
+              context: context,
+              movie: widget.movie,
+              movieId: widget.movie.id,
+              seasonNumber: widget.seasonNumber ?? 1,
+              initialEpisodes: _episodes,
+              currentEpisodeNumber: _currentEpisodeNumber,
+              onEpisodesLoaded: (eps) {
+                if (mounted) setState(() => _episodes = eps);
+              },
+              onSelectEpisode: _switchEpisode,
+              servers: _visibleServers,
+              currentServerIndex: _visibleSelectedIndex,
+              isHindiAudio: _isHindiAudio,
+              onHindiDownloadEpisode: _downloadHindiEpisodeFromList,
+            );
         // Finding 91: physical rotation changes the built
         // orientation without touching _isLandscape. Sync the flag
         // after this frame (no setState during build) and start
@@ -3205,9 +3229,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                       children: [
                         Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: Colors.white,
-                            fontSize: 15,
+                            fontSize: isCompact ? 14 : 15,
                             fontWeight: FontWeight.bold,
                           ),
                           maxLines: 1,
@@ -3227,28 +3251,19 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ],
                     ),
                     actions: [
-                      if (showTvControls)
+                      if (isCompact && showAudioBtn)
+                        IconButton(
+                          icon: const Icon(Icons.multitrack_audio_rounded,
+                              color: Color(0xFFE50914), size: 22),
+                          tooltip: 'Audio Tracks',
+                          onPressed: openAudioSelection,
+                        ),
+                      if (showTvControls && !isCompact)
                         IconButton(
                           icon: const Icon(Icons.video_library_rounded,
                               color: Colors.white, size: 22),
                           tooltip: 'Episodes',
-                          onPressed: () => showEpisodeSelectionSheet(
-                            context: context,
-                            movie: widget.movie,
-                            movieId: widget.movie.id,
-                            seasonNumber: widget.seasonNumber ?? 1,
-                            initialEpisodes: _episodes,
-                            currentEpisodeNumber: _currentEpisodeNumber,
-                            onEpisodesLoaded: (eps) {
-                              if (mounted) setState(() => _episodes = eps);
-                            },
-                            onSelectEpisode: _switchEpisode,
-                            servers: _visibleServers,
-                            currentServerIndex: _visibleSelectedIndex,
-                            isHindiAudio: _isHindiAudio,
-                            onHindiDownloadEpisode:
-                                _downloadHindiEpisodeFromList,
-                          ),
+                          onPressed: openEpisodes,
                         ),
                       IconButton(
                         icon: const Icon(Icons.crop_rotate_rounded,
@@ -3256,14 +3271,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                         tooltip: 'Cinema Mode',
                         onPressed: _toggleOrientation,
                       ),
-                      if (!_isOfflineMode)
+                      if (!_isOfflineMode && !isCompact)
                         IconButton(
                           icon: const Icon(Icons.cast_rounded,
                               color: Colors.white, size: 22),
                           tooltip: 'Cast to TV',
                           onPressed: _castToTv,
                         ),
-                      if (!_isOfflineMode)
+                      if (!_isOfflineMode && !isCompact)
                         IconButton(
                           icon: const Icon(Icons.file_download_outlined,
                               color: Colors.white, size: 22),
@@ -3280,13 +3295,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ),
                         onSelected: (val) {
                           if (val == 'audio') {
-                            showAudioSelectionSheet(
-                              context: context,
-                              isHindiAudio: _isHindiAudio,
-                              isNativeHindiMovie: widget.movie.isHindi,
-                              onChangeLanguage: _changeAudioLanguage,
-                              onSelectSpanish: _selectSpanishAudio,
-                            );
+                            openAudioSelection();
                           } else if (val == 'volume') {
                             showVolumeBrightnessSheet(
                               context: context,
@@ -3300,6 +3309,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                             _openServerSheet();
                           } else if (val == 'download') {
                             _openProvidersSearch();
+                          } else if (val == 'episodes') {
+                            openEpisodes();
+                          } else if (val == 'cast') {
+                            _castToTv();
+                          } else if (val == 'downloadCurrentServer') {
+                            _downloadCurrentServer();
                           } else if (val == 'reload') {
                             _retryCurrentServer();
                           }
@@ -3347,6 +3362,48 @@ class _PlayerScreenState extends State<PlayerScreen>
                                       color: Color(0xFFE50914), size: 18),
                                   SizedBox(width: 10),
                                   Text('Change Server',
+                                      style: TextStyle(
+                                          color: Colors.white, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          if (isCompact && showTvControls)
+                            const PopupMenuItem(
+                              value: 'episodes',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.video_library_rounded,
+                                      color: Colors.white, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Episodes',
+                                      style: TextStyle(
+                                          color: Colors.white, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          if (isCompact && !_isOfflineMode)
+                            const PopupMenuItem(
+                              value: 'cast',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.cast_rounded,
+                                      color: Colors.white, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Cast to TV',
+                                      style: TextStyle(
+                                          color: Colors.white, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          if (isCompact && !_isOfflineMode)
+                            const PopupMenuItem(
+                              value: 'downloadCurrentServer',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.file_download_outlined,
+                                      color: Color(0xFF8FA998), size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Download from this server',
                                       style: TextStyle(
                                           color: Colors.white, fontSize: 13)),
                                 ],
