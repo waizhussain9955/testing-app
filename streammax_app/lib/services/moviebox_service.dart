@@ -365,9 +365,15 @@ class MovieBoxService {
         score += 50;
       }
 
-      if (preferHindi &&
-          (candLower.contains('hindi') || candLower.contains('[hi]'))) {
+      final hindiTagged =
+          candLower.contains('hindi') || candLower.contains('[hi]');
+      if (preferHindi && hindiTagged) {
         score += 45;
+      }
+      // Language lock: English manga ho to Hindi-tagged dub
+      // candidate khud nahi uthaya jayega.
+      if (!preferHindi && hindiTagged && !queryClean.contains('hindi')) {
+        continue;
       }
 
       final releaseStr = (item['releaseDate'] ?? '').toString();
@@ -578,7 +584,8 @@ class MovieBoxService {
       final authHeaders = await _getAuthHeaders();
 
       // Fast path for pre-mapped popular multi-audio dubs
-      if (tmdbId != null &&
+      if (preferHindi &&
+          tmdbId != null &&
           _knownHindiDubs[tmdbId]?['type'] == (isTv ? 'tv' : 'movie')) {
         final info = _knownHindiDubs[tmdbId]!;
         final knownMatch = await _fetchPlayForSubject(
@@ -597,7 +604,11 @@ class MovieBoxService {
 
       // Fast path for pre-mapped titles indexed under a different name
       if (tmdbId != null &&
-          _knownTitles[tmdbId]?['type'] == (isTv ? 'tv' : 'movie')) {
+          _knownTitles[tmdbId]?['type'] == (isTv ? 'tv' : 'movie') &&
+          (preferHindi ||
+              !(_knownTitles[tmdbId]!['detailPath'] ?? '')
+                  .toLowerCase()
+                  .contains('hindi'))) {
         final info = _knownTitles[tmdbId]!;
         final knownMatch = await _fetchPlayForSubject(
           subjectId: info['subjectId']!,

@@ -176,6 +176,8 @@ class DownloadItem {
   int receivedBytes;
   int totalBytes;
   bool isHindiAudio; // Finding 144: persisted preference.
+  String? preferredQuality; // Abdul: retry/resume quality bhi wahi rahe.
+  int autoRetryCount;
 
   DownloadItem({
     required this.movie,
@@ -194,6 +196,8 @@ class DownloadItem {
     this.receivedBytes = 0,
     this.totalBytes = 0,
     this.isHindiAudio = false,
+    this.preferredQuality,
+    this.autoRetryCount = 0,
   }) : status = status ??
             (isCompleted ? DownloadStatus.completed : DownloadStatus.resolving);
 
@@ -272,6 +276,8 @@ class DownloadItem {
         'receivedBytes': receivedBytes,
         'totalBytes': totalBytes,
         'isHindiAudio': isHindiAudio,
+        'preferredQuality': preferredQuality,
+        'autoRetryCount': autoRetryCount,
       };
 
   factory DownloadItem.fromJson(Map<String, dynamic> json) {
@@ -316,6 +322,8 @@ class DownloadItem {
       receivedBytes: _dlSafeIntOrNull(json['receivedBytes']) ?? 0,
       totalBytes: _dlSafeIntOrNull(json['totalBytes']) ?? 0,
       isHindiAudio: _dlSafeBool(json['isHindiAudio']),
+      preferredQuality: _dlSafeString(json['preferredQuality']),
+      autoRetryCount: _dlSafeIntOrNull(json['autoRetryCount']) ?? 0,
     );
   }
 }
@@ -1440,6 +1448,7 @@ class DownloadService {
     int? episode,
     String? episodeTitle,
     bool isHindiAudio = false,
+    String? preferredQuality,
   }) async {
     final itemKey = DownloadItem.keyFor(movie.id,
         season: season,
@@ -1471,6 +1480,7 @@ class DownloadService {
         episode: episode,
         episodeTitle: episodeTitle,
         isHindiAudio: isHindiAudio,
+        preferredQuality: preferredQuality,
       );
     } finally {
       _preparingKeys.remove(itemKey);
@@ -1488,6 +1498,7 @@ class DownloadService {
     int? episode,
     String? episodeTitle,
     bool isHindiAudio = false,
+    String? preferredQuality,
   }) async {
     final isEpisode = season != null && episode != null;
     final itemKey = DownloadItem.keyFor(movie.id,
@@ -1579,6 +1590,7 @@ class DownloadService {
             size: customSize ?? 'Checking...',
             sourceUrl: downloadUrl,
             isHindiAudio: isHindiAudio,
+            preferredQuality: preferredQuality,
           );
 
     // Finding 40: a fresh URL supplied on retry/resume replaces the
@@ -1586,6 +1598,10 @@ class DownloadService {
     if (downloadUrl != null && downloadUrl.isNotEmpty) {
       item.sourceUrl = downloadUrl;
     }
+    // Language/quality lock: jo user ne choose kiya wahi har
+    // retry/resume/auto-try mein rahega, khud nahi badlega.
+    if (preferredQuality != null) item.preferredQuality = preferredQuality;
+    item.isHindiAudio = isHindiAudio;
     if (!items.contains(item)) {
       downloadsNotifier.value = [...items, item];
     } else {
@@ -1661,8 +1677,13 @@ class DownloadService {
     bool isHindiAudio = false,
     String? preferredQuality,
     String? excludedSourceUrl,
+    Set<String>? excludedSourceUrls,
     bool freshRetryUsed = false,
   }) async {
+    final excludedSources = <String>{
+      if (excludedSourceUrl != null) excludedSourceUrl,
+      ...?excludedSourceUrls,
+    };
     final prepared = await _prepareDownload(
       movie,
       downloadUrl: downloadUrl,
@@ -1673,6 +1694,7 @@ class DownloadService {
       episode: episode,
       episodeTitle: episodeTitle,
       isHindiAudio: isHindiAudio,
+      preferredQuality: preferredQuality,
     );
     if (prepared.blocked != null) return prepared.blocked!;
     final item = prepared.item!;
@@ -1686,7 +1708,7 @@ class DownloadService {
 
       String? videoSource = item.sourceUrl ?? downloadUrl;
       if (videoSource != null &&
-          videoSource.split('#referer=').first == excludedSourceUrl) {
+          excludedSources.contains(videoSource.split('#referer=').first)) {
         videoSource = null;
         item.sourceUrl = null;
       }
@@ -1719,9 +1741,18 @@ class DownloadService {
       // Check direct video servers on Movie object if not provided
       if (videoSource == null || videoSource.isEmpty) {
         for (final s in movie.servers) {
+          // Language lock: Hindi server English download mein aur
+          // English server Hindi download mein khud nahi lagega.
+          final serverTag = '${s.name} ${s.configId ?? ''} ${s.url}'
+              .toLowerCase();
+          final looksHindi = serverTag.contains('hindi') ||
+              serverTag.contains('play4u') ||
+              serverTag.contains('hdhub');
+          if (!isHindiAudio && looksHindi) continue;
+          if (isHindiAudio && serverTag.contains('english')) continue;
           final clean = s.url.split('#referer=').first;
           if (isValidHttpUrl(clean) &&
-              clean != excludedSourceUrl &&
+              !excludedSources.contains(clean) &&
               !isIframeEmbedUrl(clean) &&
               _looksLikeDirectMediaUrl(clean)) {
             videoSource = s.url;
@@ -1743,15 +1774,16 @@ class DownloadService {
             season: season ?? 1,
             episode: episode ?? 1,
             preferHindi: isHindiAudio,
-            preferredQuality: preferredQuality ?? SettingsService().defaultQuality,
+            requireConfirmedHindi: isHindiAudio,
+            preferredQuality: preferredQuality ?? item.preferredQuality ?? SettingsService().defaultQuality,
             expectedRuntimeMinutes:
                 movie.runtime ?? (movie.mediaType == 'tv' ? 20 : 40),
           ).timeout(const Duration(seconds: 12), onTimeout: () => null);
           final abortedAfterMovieBox = await _abortIfRequested(item, task);
           if (abortedAfterMovieBox != null) return abortedAfterMovieBox;
           if (mbMatch != null &&
-              mbMatch.streamUrl.split('#referer=').first !=
-                  excludedSourceUrl &&
+              !excludedSources.contains(
+                  mbMatch.streamUrl.split('#referer=').first) &&
               isValidHttpUrl(mbMatch.streamUrl.split('#referer=').first)) {
             videoSource = mbMatch.streamUrl;
             if (mbMatch.sizeLabel != null && mbMatch.sizeLabel!.isNotEmpty) {
@@ -1763,8 +1795,10 @@ class DownloadService {
         }
       }
 
-      // Try HDHub4u provider lookup if still empty (rank best title+year match)
-      if (videoSource == null || videoSource.isEmpty) {
+      // HDHub4u Hindi dual-audio catalogue hai: sirf Hindi
+      // download mein use hoga. English mein khud Hindi file
+      // uthana language lock ke khilaf hai.
+      if (isHindiAudio && (videoSource == null || videoSource.isEmpty)) {
         item.speed = 'Checking dual-audio providers...';
         _notify();
         try {
@@ -1791,7 +1825,7 @@ class DownloadService {
                 final abortedInLinks = await _abortIfRequested(item, task);
                 if (abortedInLinks != null) return abortedInLinks;
                 if (resolved != null &&
-                    resolved.split('#referer=').first != excludedSourceUrl &&
+                    !excludedSources.contains(resolved.split('#referer=').first) &&
                     isValidHttpUrl(resolved.split('#referer=').first)) {
                   videoSource = resolved;
                   item.size = link.label;
@@ -1842,7 +1876,7 @@ class DownloadService {
           cleanVideoSource,
           refererHeader,
           preferHindi: isHindiAudio,
-          preferredQuality: preferredQuality,
+          preferredQuality: preferredQuality ?? item.preferredQuality,
         ));
         return const DownloadResult(
           outcome: DownloadOutcome.started,
@@ -1854,7 +1888,8 @@ class DownloadService {
           item, task, saveDir, cleanVideoSource, refererHeader,
           allowFreshRetry: !freshRetryUsed,
           isHindiAudio: isHindiAudio,
-          preferredQuality: preferredQuality);
+          preferredQuality: preferredQuality ?? item.preferredQuality,
+          excludedSourceUrls: excludedSources);
     } catch (e) {
       final aborted = await _abortIfRequested(item, task);
       if (aborted != null) return aborted;
@@ -1892,6 +1927,7 @@ class DownloadService {
     bool allowFreshRetry = true,
     bool isHindiAudio = false,
     String? preferredQuality,
+    Set<String>? excludedSourceUrls,
   }) async {
     if (_tryAcquireByteSlot(task)) {
       try {
@@ -1899,7 +1935,8 @@ class DownloadService {
             item, task, saveDir, cleanUrl, refererHeader,
             allowFreshRetry: allowFreshRetry,
             isHindiAudio: isHindiAudio,
-            preferredQuality: preferredQuality);
+            preferredQuality: preferredQuality,
+            excludedSourceUrls: excludedSourceUrls);
         // No live stream (early return / fresh-retry recursion):
         // the slot ends here. A running stream releases it in
         // _closeTaskHandles on done/error/pause/cancel.
@@ -1919,7 +1956,8 @@ class DownloadService {
         refererHeader,
         allowFreshRetry: allowFreshRetry,
         isHindiAudio: isHindiAudio,
-        preferredQuality: preferredQuality));
+        preferredQuality: preferredQuality,
+        excludedSourceUrls: excludedSourceUrls));
     return const DownloadResult(
       outcome: DownloadOutcome.started,
       message: 'Queued — download will start automatically.',
@@ -1935,6 +1973,7 @@ class DownloadService {
     bool allowFreshRetry = true,
     bool isHindiAudio = false,
     String? preferredQuality,
+    Set<String>? excludedSourceUrls,
   }) async {
     final granted = await _waitForByteSlot(item, task);
     if (!granted) {
@@ -1953,7 +1992,8 @@ class DownloadService {
           item, task, saveDir, cleanUrl, refererHeader,
           allowFreshRetry: allowFreshRetry,
           isHindiAudio: isHindiAudio,
-          preferredQuality: preferredQuality);
+          preferredQuality: preferredQuality,
+          excludedSourceUrls: excludedSourceUrls);
       if (task.subscription == null) _releaseByteSlot(task);
     } catch (e) {
       if (task.subscription == null) _releaseByteSlot(task);
@@ -1976,6 +2016,7 @@ class DownloadService {
     bool allowFreshRetry = true,
     bool isHindiAudio = false,
     String? preferredQuality,
+    Set<String>? excludedSourceUrls,
   }) async {
     final itemKey = item.key;
     try {
@@ -2088,18 +2129,24 @@ class DownloadService {
         // Finding 40: saved signed link expired (403/404/410) —
         // discard it and resolve a fresh source once instead of
         // failing on the same dead link forever.
-        if (allowFreshRetry &&
+        // Auto-try: user ko retry dabana na pare. Same language
+        // + same quality mein fresh source, zyada se zyada 3 bar.
+        if (item.autoRetryCount < 3 &&
             (response.statusCode == 403 ||
                 response.statusCode == 404 ||
-                response.statusCode == 410) &&
+                response.statusCode == 410 ||
+                response.statusCode == 429 ||
+                response.statusCode >= 500) &&
             !task.cancelRequested &&
             !task.pauseRequested) {
+          item.autoRetryCount++;
           if (identical(_activeTasks[itemKey], task)) {
             _activeTasks.remove(itemKey);
           }
           item.sourceUrl = null;
           item.status = DownloadStatus.paused;
-          item.speed = 'Link expired, finding fresh source...';
+          item.speed =
+              'Source fail, khud dusra ${isHindiAudio ? 'Hindi' : 'English'} source try kar raha hai (${item.autoRetryCount}/3)...';
           _notify();
           await _saveToStorage();
           return startDownload(
@@ -2107,10 +2154,9 @@ class DownloadService {
             season: item.seasonNumber,
             episode: item.episodeNumber,
             episodeTitle: item.episodeTitle,
-            isHindiAudio: isHindiAudio,
-            preferredQuality: preferredQuality,
-            excludedSourceUrl: cleanUrl,
-            freshRetryUsed: true,
+            isHindiAudio: item.isHindiAudio,
+            preferredQuality: preferredQuality ?? item.preferredQuality,
+            excludedSourceUrls: {...?excludedSourceUrls, cleanUrl},
           );
         }
         _activeTasks.remove(itemKey);
@@ -2154,6 +2200,26 @@ class DownloadService {
           _activeTasks.remove(itemKey);
           await _safeDeleteFile(partFile);
           await _safeDeleteFile(partMetaFile);
+          if (item.autoRetryCount < 3 &&
+              !task.cancelRequested &&
+              !task.pauseRequested) {
+            item.autoRetryCount++;
+            if (identical(_activeTasks[itemKey], task)) {
+              _activeTasks.remove(itemKey);
+            }
+            item.sourceUrl = null;
+            item.status = DownloadStatus.paused;
+            item.speed = 'Source badal gaya, khud fresh try...';
+            _notify();
+            await _saveToStorage();
+            return startDownload(item.movie,
+                season: item.seasonNumber,
+                episode: item.episodeNumber,
+                episodeTitle: item.episodeTitle,
+                isHindiAudio: item.isHindiAudio,
+                preferredQuality: preferredQuality ?? item.preferredQuality,
+                excludedSourceUrls: {...?excludedSourceUrls, cleanUrl});
+          }
           item.status = DownloadStatus.failed;
           item.isCompleted = false;
           item.speed = 'Source changed';
@@ -2381,6 +2447,7 @@ class DownloadService {
           item.localPath = finalPath;
           item.errorMessage = null;
           item.note = null;
+          item.autoRetryCount = 0;
 
           _notify();
           await _saveToStorage();
@@ -2393,6 +2460,36 @@ class DownloadService {
         },
         onError: (e) async {
           await _closeTaskHandles(itemKey, task);
+          // Network toot jaye to khud resume try, same language/
+          // quality, user ko retry dabana na pare (max 3).
+          if (!task.cancelRequested &&
+              !task.pauseRequested &&
+              item.autoRetryCount < 3 &&
+              items.contains(item)) {
+            item.autoRetryCount++;
+            item.status = DownloadStatus.resolving;
+            item.speed =
+                'Connection toota, khud dobara try (${item.autoRetryCount}/3)...';
+            item.errorMessage = null;
+            _notify();
+            await _saveToStorage();
+            unawaited(Future<void>.delayed(const Duration(seconds: 3),
+                () async {
+              if (!items.contains(item) || item.isCompleted) return;
+              if (_activeTasks.containsKey(item.key)) return;
+              await resumeDownload(item.movie.id,
+                  season: item.seasonNumber,
+                  episode: item.episodeNumber,
+                  isHindiAudio: item.isHindiAudio);
+            }));
+            if (!completer.isCompleted) {
+              completer.complete(const DownloadResult(
+                outcome: DownloadOutcome.started,
+                message: 'Connection lost, auto-retrying.',
+              ));
+            }
+            return;
+          }
           item.status = DownloadStatus.failed;
           item.isCompleted = false;
           item.speed = 'Connection Lost';
@@ -2489,7 +2586,7 @@ class DownloadService {
     _activeTasks[itemKey] = task;
     final hlsDir = Directory('${saveDir.path}/${item.fileBase}_hls');
 
-    Future<void> fail(String message) async {
+    Future<void> fail(String message, {bool autoRetry = true}) async {
       if (task.cancelRequested) {
         if (identical(_activeTasks[itemKey], task)) _activeTasks.remove(itemKey); // Finding 145
         try {
@@ -2515,6 +2612,25 @@ class DownloadService {
       try {
         client.close();
       } catch (_) {}
+      // Auto fresh source, same language + quality (max 3).
+      if (autoRetry && item.autoRetryCount < 3) {
+        item.autoRetryCount++;
+        item.sourceUrl = null;
+        item.status = DownloadStatus.paused;
+        item.speed =
+            'Source fail, khud dusra ${preferHindi ? 'Hindi' : 'English'} source try (${item.autoRetryCount}/3)...';
+        item.errorMessage = null;
+        _notify();
+        await _saveToStorage();
+        unawaited(startDownload(item.movie,
+            season: item.seasonNumber,
+            episode: item.episodeNumber,
+            episodeTitle: item.episodeTitle,
+            isHindiAudio: item.isHindiAudio,
+            preferredQuality: preferredQuality ?? item.preferredQuality,
+            excludedSourceUrls: {m3u8Url}));
+        return;
+      }
       item.status = DownloadStatus.failed;
       item.isCompleted = false;
       item.progress = 0.0;
@@ -2569,7 +2685,7 @@ class DownloadService {
       }
       if (_hlsLooksEncrypted(masterText)) {
         await fail(
-            'This stream is encrypted and cannot be saved offline. Try another server.');
+            'This stream is encrypted and cannot be saved offline. Try another server.', autoRetry: false);
         return;
       }
 
@@ -2631,7 +2747,7 @@ class DownloadService {
       }
       if (_hlsLooksEncrypted(videoText)) {
         await fail(
-            'This stream is encrypted and cannot be saved offline. Try another server.');
+            'This stream is encrypted and cannot be saved offline. Try another server.', autoRetry: false);
         return;
       }
       // Finding 210: byte-range HLS would download the whole file
@@ -2639,7 +2755,7 @@ class DownloadService {
       if (videoText.contains('#EXT-X-BYTERANGE')) {
         await fail(
             'This server uses byte-range streaming which cannot be '
-            'saved offline yet. Try another server.');
+            'saved offline yet. Try another server.', autoRetry: false);
         return;
       }
       final video = _parseHlsMedia(videoText, videoPlaylistUrl);
@@ -2663,7 +2779,8 @@ class DownloadService {
             await fail(
                 'Not enough storage for "${item.displayTitle}" '
                 '(needs about ${(estimated / 1048576).round()} MB). '
-                'Free space or lower Download Quality.');
+                'Free space or lower Download Quality.',
+                autoRetry: false);
             return;
           }
         }
@@ -2678,17 +2795,37 @@ class DownloadService {
         final group =
             parsed.audio.where((a) => a.groupId == chosenAudioGroup).toList();
         if (group.isNotEmpty) {
+          bool isHindiTrack(_HlsAudioRendition a) =>
+              (a.language ?? '').toLowerCase().contains('hin') ||
+              (a.name ?? '').toLowerCase().contains('hindi');
+          bool isEnglishTrack(_HlsAudioRendition a) {
+            final lang = (a.language ?? '').toLowerCase();
+            final name = (a.name ?? '').toLowerCase();
+            return lang == 'en' ||
+                lang.startsWith('en-') ||
+                lang.contains('eng') ||
+                name.contains('english');
+          }
+
           if (preferHindi) {
-            audioChoice = group
-                    .where((a) =>
-                        (a.language ?? '').toLowerCase().contains('hin') ||
-                        (a.name ?? '').toLowerCase().contains('hindi'))
-                    .firstOrNull ??
-                group.where((a) => a.isDefault).firstOrNull ??
-                group.first;
+            audioChoice = group.where(isHindiTrack).firstOrNull;
+            if (audioChoice == null) {
+              // Hindi manga tha, English khud nahi lagegi.
+              await fail(
+                  'Is source par Hindi audio nahi hai, dusra Hindi source try ho raha hai.');
+              return;
+            }
           } else {
-            audioChoice =
-                group.where((a) => a.isDefault).firstOrNull ?? group.first;
+            audioChoice = group.where(isEnglishTrack).firstOrNull ??
+                group
+                    .where((a) => a.isDefault && !isHindiTrack(a))
+                    .firstOrNull ??
+                group.where((a) => !isHindiTrack(a)).firstOrNull;
+            if (audioChoice == null) {
+              await fail(
+                  'Is source par English audio nahi hai, dusra English source try ho raha hai.');
+              return;
+            }
           }
           final audioText = await fetchText(audioChoice.uri);
           if (audioText != null &&
@@ -3215,6 +3352,7 @@ class DownloadService {
     String? episodeTitle,
     bool isHindiAudio = false,
     bool ignoreWifiCheck = false,
+    String? preferredQuality,
   }) async {
     if (server == null) {
       return startDownload(
@@ -3224,6 +3362,7 @@ class DownloadService {
         episodeTitle: episodeTitle,
         ignoreWifiCheck: ignoreWifiCheck,
         isHindiAudio: isHindiAudio,
+        preferredQuality: preferredQuality,
       );
     }
 
@@ -3235,6 +3374,7 @@ class DownloadService {
       episodeTitle: episodeTitle,
       ignoreWifiCheck: ignoreWifiCheck,
       isHindiAudio: isHindiAudio,
+      preferredQuality: preferredQuality,
     );
     if (prepared.blocked != null) return prepared.blocked!;
     final item = prepared.item!;
@@ -3273,7 +3413,9 @@ class DownloadService {
           !isIframeEmbedUrl(cleanServerUrl)) {
         item.sourceUrl = server.url;
         return await _downloadDirectFile(
-            item, task, saveDir, cleanServerUrl, refererHeader);
+            item, task, saveDir, cleanServerUrl, refererHeader,
+            isHindiAudio: item.isHindiAudio,
+            preferredQuality: preferredQuality ?? item.preferredQuality);
       }
 
       // 2. The server IS an HLS playlist (e.g. NetMirror / VidLink HLS).
@@ -3287,7 +3429,8 @@ class DownloadService {
           saveDir,
           cleanServerUrl,
           refererHeader,
-          preferHindi: isHindiAudio || movie.prefersHindiDubByDefault,
+          preferHindi: item.isHindiAudio,
+          preferredQuality: preferredQuality ?? item.preferredQuality,
         ));
         return DownloadResult(
           outcome: DownloadOutcome.started,
@@ -3326,7 +3469,8 @@ class DownloadService {
             saveDir,
             cleanExtracted,
             extractedReferer,
-            preferHindi: isHindiAudio || movie.prefersHindiDubByDefault,
+            preferHindi: item.isHindiAudio,
+          preferredQuality: preferredQuality ?? item.preferredQuality,
           ));
           return DownloadResult(
             outcome: DownloadOutcome.started,
@@ -3337,7 +3481,9 @@ class DownloadService {
             !isIframeEmbedUrl(cleanExtracted)) {
           item.sourceUrl = extracted;
           return await _downloadDirectFile(
-              item, task, saveDir, cleanExtracted, extractedReferer);
+              item, task, saveDir, cleanExtracted, extractedReferer,
+              isHindiAudio: item.isHindiAudio,
+              preferredQuality: preferredQuality ?? item.preferredQuality);
         }
       }
 
@@ -3694,6 +3840,7 @@ class DownloadService {
       episode: item.episodeNumber,
       episodeTitle: item.episodeTitle,
       isHindiAudio: item.isHindiAudio,
+      preferredQuality: item.preferredQuality,
     );
   }
 
@@ -3729,6 +3876,7 @@ class DownloadService {
     // 403 wala source dobara na uthaye; hamesha fresh source
     // resolve karo aur purana source exclude karo. Ye har
     // movie/episode/language par generic hai, Endgame-specific nahi.
+    item.autoRetryCount = 0; // Manual retry: auto-try budget fresh.
     final excluded = src?.split('#referer=').first;
     const String? freshUrl = null;
     item.sourceUrl = null;
@@ -3749,6 +3897,7 @@ class DownloadService {
       episode: epNumber,
       episodeTitle: epTitle,
       isHindiAudio: item.isHindiAudio,
+      preferredQuality: item.preferredQuality,
       excludedSourceUrl: excluded,
     );
   }
