@@ -2304,6 +2304,9 @@ class DownloadService {
       task.sink = sink;
 
       var receivedBytes = resumeOffset;
+      // Fast download: coalesce small network chunks into 256 KB
+      // writes so disk/main thread are not hit per tiny chunk.
+      final writeBuffer = BytesBuilder(copy: false);
       var lastUpdate = DateTime.now();
       var bytesSinceLastUpdate = 0;
       var lastWifiCheck = DateTime.now();
@@ -2323,7 +2326,10 @@ class DownloadService {
           .timeout(const Duration(seconds: 45))
           .listen(
         (chunk) {
-          sink.add(chunk);
+          writeBuffer.add(chunk);
+          if (writeBuffer.length >= 256 * 1024) {
+            sink.add(writeBuffer.takeBytes());
+          }
           receivedBytes += chunk.length;
           bytesSinceLastUpdate += chunk.length;
           item.receivedBytes = receivedBytes;
@@ -2352,7 +2358,7 @@ class DownloadService {
             });
           }
           final diff = now.difference(lastUpdate).inMilliseconds;
-          if (diff >= 350) {
+          if (diff >= 500) {
             if (expectedTotalBytes > 0) {
               item.progress =
                   (receivedBytes / expectedTotalBytes).clamp(0.0, 0.99);
@@ -2368,6 +2374,9 @@ class DownloadService {
           }
         },
         onDone: () async {
+          if (writeBuffer.length > 0) {
+            sink.add(writeBuffer.takeBytes());
+          }
           final closeError = await _closeTaskHandles(itemKey, task);
           if (task.cancelRequested) {
             await _safeDeleteFile(partFile);
@@ -2973,7 +2982,14 @@ class DownloadService {
         return true;
       }
 
+      var lastBump = DateTime.fromMillisecondsSinceEpoch(0);
       void bumpProgress() {
+        final nowBump = DateTime.now();
+        if (doneSegments < totalSegments &&
+            nowBump.difference(lastBump).inMilliseconds < 400) {
+          return;
+        }
+        lastBump = nowBump;
         item.progress = (doneSegments / totalSegments).clamp(0.0, 0.99);
         item.receivedBytes = receivedBytes;
         item.speed = 'Segment $doneSegments/$totalSegments';
@@ -3008,7 +3024,7 @@ class DownloadService {
       item.speed = 'Downloading HLS segments...';
       _notify();
 
-      // Segments download 8-at-a-time: one-by-one over a slow CDN took
+      // Segments download 12-at-a-time: one-by-one over a slow CDN took
       // far too long for a full episode (1702 segments). Order on disk
       // is by index, so parallelism does not affect playback.
       var lastHlsWifiCheck = DateTime.fromMillisecondsSinceEpoch(0);
@@ -3067,7 +3083,7 @@ class DownloadService {
           }
         }
 
-        await Future.wait(List.generate(8, (_) => worker()));
+        await Future.wait(List.generate(12, (_) => worker()));
         return !failed;
       }
 
