@@ -340,13 +340,11 @@ class StreamResolverService {
               season: season,
               episode: episode,
               configId: configId,
-              // A title-heading mismatch can be a false positive
-              // (original/localized/episode heading the guard did
-              // not know), and a hidden server can never clear
-              // itself by playing — so it bans for 1 day, not 7
-              // (Finding 41). Definite not-found/browser-block
-              // rejects keep the 7-day default.
-              days: results[i] == _ProbeVerdict.rejectTitle ? 1 : 7,
+              // Wrong-title bans 7 days for this title (was 1):
+              // a 1-day ban let the same wrong movie return as
+              // Server 1 next day (Abdul, 2026-12-31). Other
+              // titles/servers unaffected; expiry revives it.
+              days: 7,
               scope: failureScope,
             );
           } else if (results[i] == _ProbeVerdict.ok) {
@@ -404,9 +402,14 @@ class StreamResolverService {
       }
       final bodyText = String.fromCharCodes(bytes.take(65536));
       final candidates = TitleIdentityLogic.extractCandidates(bodyText);
-      final identity = TitleIdentityLogic.verdictForCandidates(
+      // Stream's own name (JSON-LD/video attrs) outvotes page
+      // heading: heading "Inherit" + stream "Diary of Victoria"
+      // is a wrong movie, not a match (2026-12-31).
+      final identity = TitleIdentityLogic.verdictForPage(
         movie.title,
-        candidates,
+        candidates: candidates,
+        strongCandidates:
+            TitleIdentityLogic.extractStrongCandidates(bodyText),
         alsoExpectedTitles: [movie.originalTitle],
       );
       if (identity == TitleVerdict.mismatch) {

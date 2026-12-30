@@ -153,6 +153,55 @@ void main() {
     false,
   );
 
+  // Inherit screenshot 2026-12-31: heading right, stream wrong.
+  check(
+    'stream name outvotes heading match',
+    TitleIdentityLogic.verdictForPage('Inherit',
+        candidates: ['Inherit'],
+        strongCandidates: ['Diary of Victoria']),
+    TitleVerdict.mismatch,
+  );
+  check(
+    'stream name match wins',
+    TitleIdentityLogic.verdictForPage('Inherit',
+        candidates: ['Some Player'], strongCandidates: ['Inherit']),
+    TitleVerdict.match,
+  );
+  check(
+    'strong candidates extracted',
+    TitleIdentityLogic.extractStrongCandidates(
+            '<script type="application/ld+json">{"name":"Diary of Victoria"}</script>'
+            '<video data-title="Diary of Victoria"></video>')
+        .length,
+    1,
+  );
+  check(
+    'vertical long stream is wrong content',
+    TitleIdentityLogic.isVerticalWrongContent(
+        videoWidth: 540, videoHeight: 960, durationSeconds: 58 * 60),
+    true,
+  );
+  check(
+    'landscape film not vertical',
+    TitleIdentityLogic.isVerticalWrongContent(
+        videoWidth: 1280, videoHeight: 720, durationSeconds: 58 * 60),
+    false,
+  );
+  check(
+    '58m wrong film under 95m title rejected',
+    TitleIdentityLogic.isExtremeDurationMismatch(
+        expectedRuntimeMinutes: 95, durationSeconds: 58 * 60),
+    true,
+  );
+  check(
+    'episode runtime variance kept',
+    TitleIdentityLogic.isExtremeDurationMismatch(
+        expectedRuntimeMinutes: 95,
+        durationSeconds: 58 * 60,
+        isTv: true),
+    false,
+  );
+
   if (_failures > 0) {
     throw StateError('$_failures title identity checks failed');
   }

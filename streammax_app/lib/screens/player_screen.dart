@@ -384,6 +384,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         TitleIdentityLogic.isExtremeDurationMismatch(
           expectedRuntimeMinutes: widget.movie.runtime,
           durationSeconds: pos.duration,
+          isTv: widget.movie.mediaType == 'tv',
         )) {
       _rejectWrongMovie();
       return;
@@ -940,6 +941,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           TitleIdentityLogic.isExtremeDurationMismatch(
             expectedRuntimeMinutes: widget.movie.runtime,
             durationSeconds: duration,
+            isTv: widget.movie.mediaType == 'tv',
           )) {
         _rejectWrongMovie();
         return;
@@ -948,7 +950,11 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     if (!mounted) return;
     _loadWatchdogTimer?.cancel();
-    _clearCurrentServerFailure();
+    // Wrong-movie fix (2026-12-31): playback starting is NOT
+    // proof of the right movie (heading can match while the
+    // stream is another film), so it must not erase a per-title
+    // failure ban. Bans expire on their own; score success
+    // below still rewards a working server.
     // Phase 4: proven success on this phone. A start slower than
     // 8s also records slow, so a laggy-but-working server sinks
     // below a fast one without being treated as failed.
@@ -1065,9 +1071,19 @@ class _PlayerScreenState extends State<PlayerScreen>
     _playbackStarted = false;
     _playbackStartInProgress = false;
     _hasLoadedSuccessfully = false;
+    // Wrong movie overrides a user pin: the user pinned a
+    // server number, not a different film. Heavy score fail
+    // (x3 + the fallback's own fail) sinks it in ranking, and
+    // the 14-day per-title ban hides it for this title so it
+    // cannot return as Server 1 on the next open.
+    _userPinnedServer = false;
+    _recordServerScore(ServerScoreEvent.fail);
+    _recordServerScore(ServerScoreEvent.fail);
+    _recordServerScore(ServerScoreEvent.fail);
     _handleAutoFallback(
       'Is server par ghalat movie chal rahi hai, agla server try kar raha hoon.',
       allowWhenLoaded: true,
+      rememberDays: 14,
     );
   }
 
@@ -1299,20 +1315,6 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
-  void _clearCurrentServerFailure() {
-    if (_selectedServerIndex < 0 ||
-        _selectedServerIndex >= _currentServers.length) {
-      return;
-    }
-    ServerFailureMemory.clearFailure(
-      mediaType: widget.movie.mediaType == 'tv' ? 'tv' : 'movie',
-      tmdbId: widget.movie.id,
-      season: _progressSeason ?? widget.seasonNumber ?? 1,
-      episode: _progressEpisode ?? widget.episodeNumber ?? 1,
-      configId: _currentServers[_selectedServerIndex].configId,
-      scope: _failureScope,
-    );
-  }
 
   void _initPlayer() {
     _webController = WebViewPlayerService.createController(
@@ -1329,10 +1331,15 @@ class _PlayerScreenState extends State<PlayerScreen>
           'ENTER_FULLSCREEN',
           'EXIT_FULLSCREEN',
           'PROVIDER_AD',
+          'WRONG_MOVIE',
         };
         final isStreamError = msg.startsWith('STREAM_ERROR:');
         final isPageTitle = msg.startsWith('PAGE_TITLE:');
-        if (!knownExact.contains(msg) && !isStreamError && !isPageTitle) {
+        final isStreamTitle = msg.startsWith('STREAM_TITLE:');
+        if (!knownExact.contains(msg) &&
+            !isStreamError &&
+            !isPageTitle &&
+            !isStreamTitle) {
           return;
         }
         // Finding 202: stale old-page messages after a switch are
@@ -1345,7 +1352,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (isStreamError && msg.length > 300) {
           msg = msg.substring(0, 300);
         }
-        if (isPageTitle && msg.length > 600) {
+        if ((isPageTitle || isStreamTitle) && msg.length > 600) {
           msg = msg.substring(0, 600);
         }
         if (msg == 'PROVIDER_AD') {
@@ -1390,6 +1397,33 @@ class _PlayerScreenState extends State<PlayerScreen>
               _contentNotFound = true;
               _lastErrorReason = reason;
             });
+          }
+        } else if (msg == 'WRONG_MOVIE') {
+          // JS saw a clearly vertical long stream: short-form
+          // content under a movie name, not this title.
+          if (!_isOfflineMode) _rejectWrongMovie();
+        } else if (msg.startsWith('STREAM_TITLE:')) {
+          if (!_isOfflineMode) {
+            String streamTitle;
+            try {
+              streamTitle = Uri.decodeComponent(
+                  msg.substring('STREAM_TITLE:'.length));
+            } catch (_) {
+              return;
+            }
+            // Stream's own name alone decides: a matching page
+            // heading cannot outvote it (Inherit case).
+            final verdict = TitleIdentityLogic.verdictForCandidates(
+              widget.movie.title,
+              streamTitle.split(' | '),
+              alsoExpectedTitles: [
+                widget.movie.originalTitle,
+                _progressEpisodeTitle,
+              ],
+            );
+            if (verdict == TitleVerdict.mismatch) {
+              _rejectWrongMovie();
+            }
           }
         } else if (msg.startsWith('PAGE_TITLE:')) {
           if (!_isOfflineMode) {
@@ -2408,6 +2442,20 @@ class _PlayerScreenState extends State<PlayerScreen>
             } else if (v.videoWidth > 0) {
               v._smAudioOnlySince = 0;
             }
+            // Wrong-movie: clearly vertical long stream =
+            // short-form/reel content under a movie name
+            // (Diary of Victoria under Inherit, 2026-12-31).
+            // Feature films/episodes are landscape; 4:3 old
+            // films are wider than tall and never fire.
+            if (!v.paused && v.currentTime > 2 &&
+                v.videoWidth > 0 && v.videoHeight > v.videoWidth * 1.2 &&
+                (!v.duration || v.duration > 300) &&
+                !v._smWrongMovieSent) {
+              v._smWrongMovieSent = true;
+              if (window.StreamMaxBridge) {
+                window.StreamMaxBridge.postMessage('WRONG_MOVIE');
+              }
+            }
             if (!v.paused && v.currentTime > 0) {
               // Finding 152: unmute once for autoplay only; after
               // that the user's mute/volume choice is respected.
@@ -2426,16 +2474,23 @@ class _PlayerScreenState extends State<PlayerScreen>
         setInterval(monitorPlay, 2000);
 
         var contentTimer = null;
+        window.__smIdentityRounds = 0;
         function checkContent() {
-          // Stop once real playback is running.
-          var vids = document.querySelectorAll('video');
-          for (var vi = 0; vi < vids.length; vi++) {
-            if (!vids[vi].paused && vids[vi].currentTime > 0.5) {
-              if (contentTimer) { clearInterval(contentTimer); contentTimer = null; }
-              return;
-            }
+          // Identity checks continue a few rounds AFTER playback
+          // starts: stream metadata often appears late, and a
+          // wrong movie must still be caught (2026-12-31).
+          // Bounded: 8 rounds, then stop for good.
+          window.__smIdentityRounds = (window.__smIdentityRounds || 0) + 1;
+          if (window.__smIdentityRounds > 8) {
+            if (contentTimer) { clearInterval(contentTimer); contentTimer = null; }
+            return;
           }
-          var b = document.body ? (document.body.textContent || '') : '';
+          var vids = document.querySelectorAll('video');
+          var playing = false;
+          for (var vi = 0; vi < vids.length; vi++) {
+            if (!vids[vi].paused && vids[vi].currentTime > 0.5) playing = true;
+          }
+          var b = (!playing && document.body) ? (document.body.textContent || '') : '';
           var t = document.title || '';
           var low = (b + ' ' + t).toLowerCase().replace(/’/g, "'");
           try {
@@ -2445,7 +2500,41 @@ class _PlayerScreenState extends State<PlayerScreen>
               window.StreamMaxBridge.postMessage(
                   'PAGE_TITLE:' + encodeURIComponent(t + ' | ' + heading));
             }
+            // Stream's own name: video attrs + JSON-LD name +
+            // twitter:title. Sent separately so Dart can let it
+            // outvote a matching page heading.
+            var strong = [];
+            var vtags = document.querySelectorAll('video');
+            for (var vt = 0; vt < vtags.length && vt < 3; vt++) {
+              var dt = vtags[vt].getAttribute('data-title') ||
+                  vtags[vt].getAttribute('aria-label') ||
+                  vtags[vt].getAttribute('title') || '';
+              if (dt) strong.push(dt);
+            }
+            var twm = document.querySelector(
+                'meta[property="twitter:title"], meta[name="twitter:title"]');
+            if (twm && twm.getAttribute('content')) {
+              strong.push(twm.getAttribute('content'));
+            }
+            var ld = document.querySelectorAll(
+                'script[type="application/ld+json"]');
+            for (var li = 0; li < ld.length && li < 2; li++) {
+              try {
+                var parsed = JSON.parse(ld[li].textContent || '{}');
+                var items = Array.isArray(parsed) ? parsed : [parsed];
+                for (var ii = 0; ii < items.length; ii++) {
+                  if (items[ii] && items[ii].name) {
+                    strong.push(String(items[ii].name));
+                  }
+                }
+              } catch(e2) {}
+            }
+            if (window.StreamMaxBridge && strong.length) {
+              window.StreamMaxBridge.postMessage(
+                  'STREAM_TITLE:' + encodeURIComponent(strong.join(' | ')));
+            }
           } catch(e) {}
+          if (playing) return;
           var hasCaptcha = !!document.querySelector('.captcha-button, .g-recaptcha, .h-captcha');
           var browserBlocked =
               low.indexOf('open in chrome') !== -1 ||
@@ -3331,6 +3420,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                             _downloadCurrentServer();
                           } else if (val == 'reload') {
                             _retryCurrentServer();
+                          } else if (val == 'wrongMovie') {
+                            _rejectWrongMovie();
                           }
                         },
                         itemBuilder: (ctx) => [
@@ -3432,6 +3523,20 @@ class _PlayerScreenState extends State<PlayerScreen>
                                       color: Color(0xFF8FA998), size: 18),
                                   SizedBox(width: 10),
                                   Text('Dual Audio Downloads',
+                                      style: TextStyle(
+                                          color: Colors.white, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          if (!_isOfflineMode)
+                            const PopupMenuItem(
+                              value: 'wrongMovie',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.report_gmailerrorred_rounded,
+                                      color: Color(0xFFE50914), size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Ghalat movie hai — server hatao',
                                       style: TextStyle(
                                           color: Colors.white, fontSize: 13)),
                                 ],

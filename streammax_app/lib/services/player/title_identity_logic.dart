@@ -203,6 +203,89 @@ class TitleIdentityLogic {
         : TitleVerdict.inconclusive;
   }
 
+  /// Verdict for a whole embed page. [strongCandidates] name the
+  /// actual stream (video title/aria/data-title, JSON-LD name,
+  /// twitter:title); [candidates] are page chrome (document
+  /// title / og:title / h1). Inherit screenshot (2026-12-31):
+  /// heading said "Inherit" while the stream was "Diary of
+  /// Victoria" — a heading match must never outvote a stream
+  /// naming a different title, or the wrong server stays
+  /// Server 1 forever and even records a success each open.
+  static TitleVerdict verdictForPage(
+    String expectedTitle, {
+    Iterable<String> candidates = const [],
+    Iterable<String> strongCandidates = const [],
+    Iterable<String?> alsoExpectedTitles = const [],
+  }) {
+    final strong = verdictForCandidates(
+      expectedTitle,
+      strongCandidates,
+      alsoExpectedTitles: alsoExpectedTitles,
+    );
+    if (strong != TitleVerdict.inconclusive) return strong;
+    return verdictForCandidates(
+      expectedTitle,
+      candidates,
+      alsoExpectedTitles: alsoExpectedTitles,
+    );
+  }
+
+  /// Strong candidates from embed HTML: names attached to the
+  /// stream itself, not page chrome. JSON-LD "name",
+  /// twitter:title, and <video> title/aria-label/data-title.
+  /// Recommendation rails do not use these.
+  static List<String> extractStrongCandidates(String html) {
+    final out = <String>[];
+    void add(String? v) {
+      if (v == null) return;
+      final t = _stripTags(v).trim();
+      if (t.isNotEmpty && !out.contains(t)) out.add(t);
+    }
+
+    for (final m in RegExp(r'"name"\s*:\s*"([^"]{2,120})"')
+        .allMatches(html)
+        .take(3)) {
+      add(m.group(1));
+    }
+    final tw = RegExp(
+            r'''<meta[^>]+(?:property|name)=["']twitter:title["'][^>]+content=(["'])(.+?)\1''',
+            caseSensitive: false)
+        .firstMatch(html);
+    if (tw != null) add(tw.group(2));
+    final twAlt = RegExp(
+            r'''<meta[^>]+content=(["'])(.+?)\1[^>]+(?:property|name)=["']twitter:title["']''',
+            caseSensitive: false)
+        .firstMatch(html);
+    if (twAlt != null) add(twAlt.group(2));
+    for (final tag in RegExp(r'<video\b[^>]*>', caseSensitive: false)
+        .allMatches(html)
+        .take(3)) {
+      final attrs = tag.group(0)!;
+      for (final attr in const ['data-title', 'aria-label', 'title']) {
+        final m = RegExp('$attr\\s*=\\s*(["\'])(.+?)\\1',
+                caseSensitive: false)
+            .firstMatch(attrs);
+        if (m != null) add(m.group(2));
+      }
+    }
+    return out;
+  }
+
+  /// A feature film / TV episode is landscape. A clearly
+  /// vertical stream playing for minutes is short-form/reel
+  /// content served under the movie's name (Diary of Victoria
+  /// case). Old 4:3 films are wider than tall, never fire.
+  /// Unknown size never fires.
+  static bool isVerticalWrongContent({
+    required int videoWidth,
+    required int videoHeight,
+    required double durationSeconds,
+  }) {
+    if (videoWidth <= 0 || videoHeight <= 0) return false;
+    if (durationSeconds > 0 && durationSeconds <= 300) return false;
+    return videoHeight > videoWidth * 1.2;
+  }
+
   static String _stripTags(String html) => html
       .replaceAll(RegExp(r'<[^>]+>'), ' ')
       .replaceAll('&amp;', '&')
@@ -243,13 +326,13 @@ class TitleIdentityLogic {
 
   /// Duration as a secondary signal only. An extended cut or a
   /// catalogue runtime error must never reject a server alone, so
-  /// this fires only on an extreme difference: more than double or
-  /// under 45% of the expected runtime AND over an hour apart
-  /// (e.g. a ~95 min title serving a 3h14m different film).
+  /// this fires on a clear difference: movies 25+ min
+  /// AND 30% off catalogue runtime; episodes keep extreme gate.
   /// Unknown/short expected runtime never fires.
   static bool isExtremeDurationMismatch({
     required int? expectedRuntimeMinutes,
     required double durationSeconds,
+    bool isTv = false,
   }) {
     if (expectedRuntimeMinutes == null || expectedRuntimeMinutes < 30) {
       return false;
@@ -257,8 +340,19 @@ class TitleIdentityLogic {
     if (durationSeconds <= 0) return false;
     final actualMinutes = durationSeconds / 60;
     final diff = (actualMinutes - expectedRuntimeMinutes).abs();
-    if (diff <= 60) return false;
     final ratio = actualMinutes / expectedRuntimeMinutes;
-    return ratio > 2.0 || ratio < 0.45;
+    // Episodes and short titles: runtimes vary a lot, keep the
+    // old extreme gate (double / under 45% AND an hour apart).
+    if (isTv || expectedRuntimeMinutes < 60) {
+      if (diff <= 60) return false;
+      return ratio > 2.0 || ratio < 0.45;
+    }
+    // Movies: the old gate let a 58-minute wrong film pass
+    // under a ~95-minute title and record a success every
+    // open (Inherit, 2026-12-31). A catalogue runtime is
+    // rarely off by 25+ minutes AND 30%; extended cuts stay
+    // inside that, a different film usually does not.
+    if (diff < 25) return false;
+    return ratio < 0.7 || ratio > 1.4;
   }
 }

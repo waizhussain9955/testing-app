@@ -230,10 +230,25 @@ def _title_tokens(title):
 def title_identity_verdict(body, expected_title):
     """'match' / 'mismatch' / 'inconclusive' for a sample page.
 
-    Candidates are <title>, og:title and <h1> only, mirroring the
-    app. Any clear match wins; a clear mismatch with no match is a
-    wrong-movie page. Brand-only / JS-shell pages are inconclusive.
+    Mirrors the app: stream-own names (JSON-LD "name",
+    twitter:title, <video> title/aria-label/data-title) outvote
+    page chrome (<title>/og:title/<h1>). A heading naming the
+    right movie while the stream names another is a wrong-movie
+    page (Inherit/Diary of Victoria, 2026-12-31), so the health
+    bot fails it and the backend demotes/hides the server.
+    Brand-only / JS-shell pages are inconclusive.
     """
+    strong = re.findall(r'"name"\s*:\s*"([^"]{2,120})"', body)[:3]
+    m = re.search(
+        r'<meta[^>]+(?:property|name)=["\']twitter:title["\'][^>]+content=["\']([^"\']+)["\']',
+        body, re.I)
+    if m:
+        strong.append(m.group(1))
+    for tag in re.findall(r"<video\b[^>]*>", body, re.I)[:3]:
+        for attr in ("data-title", "aria-label", "title"):
+            am = re.search(attr + r'\s*=\s*["\']([^"\']+)["\']', tag, re.I)
+            if am:
+                strong.append(am.group(1))
     candidates = []
     m = re.search(r"<title[^>]*>(.*?)</title>", body, re.I | re.S)
     if m:
@@ -247,6 +262,26 @@ def title_identity_verdict(body, expected_title):
     expected = _title_tokens(expected_title)
     if not expected:
         return "inconclusive"
+
+    def verdict_of(cands):
+        saw = False
+        for cand in cands:
+            cand = re.sub(r"<[^>]+>", " ", cand)
+            toks = _title_tokens(cand)
+            if not toks:
+                continue
+            if toks <= expected:
+                return "match"
+            overlap = len(expected & toks) / len(expected)
+            if overlap >= 0.6:
+                return "match"
+            if overlap <= 0.34:
+                saw = True
+        return "mismatch" if saw else "inconclusive"
+
+    strong_verdict = verdict_of(strong)
+    if strong_verdict != "inconclusive":
+        return strong_verdict
     saw_mismatch = False
     for cand in candidates:
         cand = re.sub(r"<[^>]+>", " ", cand)
