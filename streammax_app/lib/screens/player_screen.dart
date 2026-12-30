@@ -1688,9 +1688,22 @@ class _PlayerScreenState extends State<PlayerScreen>
         i++) {
       indices.add(i);
     }
+    // Abdul 2026-12-30: visible numbering hamesha 1-5 hi rahe.
+    // Backup server (pool index 5+) fallback se select ho to wo
+    // 6th slot ban kar "Server 6" na dikhe; wo aakhri visible
+    // slot (Server 5) ki jagah le leta hai. Details page bhi
+    // 1-5 hi dikhata hai, is liye dono match rehte hain.
     void addExtra(int idx) {
-      if (idx >= 0 && idx < _currentServers.length && !indices.contains(idx)) {
+      if (idx < 0 || idx >= _currentServers.length) return;
+      if (indices.contains(idx)) return;
+      if (indices.length < _visibleServerCap) {
         indices.add(idx);
+      } else {
+        // Selected server ko kabhi bahar na karo: GOT pin ke
+        // liye aakhri ghair-selected slot badlo.
+        var slot = indices.length - 1;
+        if (indices[slot] == _selectedServerIndex && slot > 0) slot--;
+        indices[slot] = idx;
       }
     }
 

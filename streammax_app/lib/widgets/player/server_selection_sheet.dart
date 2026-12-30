@@ -29,12 +29,20 @@ void showServerSelectionSheet({
           for (var i = 0; i < servers.length && i < 5; i++) i,
         ];
   if (!alreadyCapped) {
+    // Abdul 2026-12-30: numbering hamesha 1-5. Backup selected
+    // ya Hindi pin 6th slot na bane; aakhri visible slot le.
     for (var i = 5; i < servers.length; i++) {
       final s = servers[i];
-      // Finding 99: shared Hindi Watch check (configId or any
-      // watch host), same pin set as the download sheet.
       if (i == selectedIndex || isHindiWatchServer(s)) {
-        visibleIndices.add(i);
+        if (visibleIndices.length < 5) {
+          visibleIndices.add(i);
+        } else if (!visibleIndices.contains(i)) {
+          var slot = visibleIndices.length - 1;
+          if (visibleIndices[slot] == selectedIndex && slot > 0) {
+            slot--;
+          }
+          visibleIndices[slot] = i;
+        }
       }
     }
   }
