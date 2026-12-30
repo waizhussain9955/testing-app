@@ -143,6 +143,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   // sirf apne AdMob ads chalein, provider ke nahi.
   bool _providerAdThisLoad = false;
   Timer? _providerAdTimer;
+  // Movie-end / inactivity: end screen + 2-minute no-touch timer
+  // that closes the player back to details (no force-kill).
+  Timer? _inactivityTimer;
+  bool _showEndScreen = false;
   String? _activeStreamCleanUrl;
 
   String? _netMirrorStreamUrl;
@@ -310,7 +314,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
   }
 
-  Future<({double position, double duration})?> _readVideoPosition() async {
+  Future<({double position, double duration, bool paused, bool ended})?> _readVideoPosition() async {
     try {
       final raw = await _webController.runJavaScriptReturningResult(r'''
 (function(){
@@ -318,17 +322,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     var v = (function(){var vs=document.querySelectorAll('video');var best=null,bestScore=-1;for(var i=0;i<vs.length;i++){var cand=vs[i];var r=cand.getBoundingClientRect?cand.getBoundingClientRect():{width:0,height:0};var score=(r.width*r.height)+(isFinite(cand.duration)?cand.duration:0)*1000+(!cand.paused?1e9:0);if(score>bestScore){bestScore=score;best=cand;}}return best;})();
     if (!v) return '';
     var d = isFinite(v.duration) ? v.duration : 0;
-    return v.currentTime + ',' + d;
+    return v.currentTime + ',' + d + ',' + (v.paused ? '1' : '0') + ',' + (v.ended ? '1' : '0');
   } catch(e) { return ''; }
 })()
 ''');
       final text = raw?.toString().replaceAll('"', '').trim() ?? '';
       final parts = text.split(',');
-      if (parts.length != 2) return null;
+      if (parts.length < 2) return null;
       final position = double.tryParse(parts[0]);
       final duration = double.tryParse(parts[1]);
       if (position == null || duration == null) return null;
-      return (position: position, duration: duration);
+      return (
+        position: position,
+        duration: duration,
+        paused: parts.length > 2 && parts[2] == '1',
+        ended: parts.length > 3 && parts[3] == '1',
+      );
     } catch (_) {
       return null;
     }
@@ -365,6 +374,22 @@ class _PlayerScreenState extends State<PlayerScreen>
       _rejectWrongMovie();
       return;
     }
+    // Movie/episode finished: real title (over 5 min, so a short
+    // provider ad never counts) at its end and paused/ended.
+    final atEnd = pos.duration > 300 &&
+        pos.position >= pos.duration - 2 &&
+        (pos.ended || pos.paused);
+    if (atEnd && !_showEndScreen) {
+      _onPlaybackEnded(pos.position, pos.duration);
+      return;
+    }
+    if (!atEnd && _showEndScreen && pos.position < pos.duration - 10) {
+      // User seeked/replayed away from the end: stand down.
+      _inactivityTimer?.cancel();
+      _audioChannel
+          .invokeMethod('keepScreenOn', {'enabled': true}).catchError((_) {});
+      if (mounted) setState(() => _showEndScreen = false);
+    }
     // Don't overwrite a saved resume point with a fresh stream that is
     // still near the start (initial load, server switch, retry) before
     // the resume seek has applied — or after it failed, until playback
@@ -377,6 +402,65 @@ class _PlayerScreenState extends State<PlayerScreen>
     _lastKnownPositionSeconds = pos.position;
     if (pos.duration > 0) _lastKnownDurationSeconds = pos.duration;
     _saveProgressNow();
+  }
+
+  Episode? get _nextEpisode {
+    final eps = _episodes;
+    final cur = _currentEpisodeNumber;
+    if (eps == null || cur == null) return null;
+    for (final ep in eps) {
+      if (ep.episodeNumber == cur + 1 &&
+          ep.seasonNumber == (_progressSeason ?? widget.seasonNumber ?? 1)) {
+        return ep;
+      }
+    }
+    return null;
+  }
+
+  void _onPlaybackEnded(double position, double duration) {
+    _lastKnownPositionSeconds = position;
+    _lastKnownDurationSeconds = duration;
+    _saveProgressNow(force: true);
+    // Nothing is playing any more: release the screen wake lock
+    // so the phone can sleep normally.
+    _audioChannel
+        .invokeMethod('keepScreenOn', {'enabled': false}).catchError((_) {});
+    if (mounted) {
+      setState(() {
+        _showEndScreen = true;
+        _controlsVisible = true;
+      });
+    }
+    _armInactivityTimer();
+  }
+
+  /// Any touch on the end screen restarts the 2-minute countdown.
+  void _noteEndScreenInteraction() {
+    if (_showEndScreen) _armInactivityTimer();
+  }
+
+  void _armInactivityTimer() {
+    _inactivityTimer?.cancel();
+    _inactivityTimer = Timer(const Duration(minutes: 2), () {
+      if (!mounted || !_showEndScreen || _coveredByNextRoute) return;
+      // No movement for 2 minutes after the movie ended: close
+      // the player back to details/home. Normal route pop, no
+      // force-kill; dispose() releases wakelock/orientation.
+      Navigator.of(context).pop();
+    });
+  }
+
+  void _replayFromStart() {
+    _inactivityTimer?.cancel();
+    _audioChannel
+        .invokeMethod('keepScreenOn', {'enabled': true}).catchError((_) {});
+    setState(() => _showEndScreen = false);
+    _resumePositionSeconds = 0;
+    _lastKnownPositionSeconds = 0;
+    _webController.runJavaScript(
+      "document.querySelectorAll('video').forEach(function(v){"
+      "try{v.currentTime=0;var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}});",
+    ).catchError((_) {});
   }
 
   /// Persists progress. During playback this only writes when the
@@ -670,6 +754,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     } catch (_) {}
     _hideControlsTimer?.cancel();
     _providerAdTimer?.cancel();
+    _inactivityTimer?.cancel();
     _loadWatchdogTimer?.cancel();
     _volumeHudTimer?.cancel();
     _brightnessHudTimer?.cancel();
@@ -3245,7 +3330,10 @@ class _PlayerScreenState extends State<PlayerScreen>
               // rotation resized the WebView and shook/zoomed
               // the picture.
               bottom: false,
-              child: Stack(
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (_) => _noteEndScreenInteraction(),
+                child: Stack(
                 children: [
                   Positioned.fill(
                     child: GestureDetector(
@@ -3397,6 +3485,95 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ),
                     ),
 
+                  if (_showEndScreen)
+                    Positioned.fill(
+                      child: Container(
+                        color: Colors.black.withValues(alpha: 0.88),
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.check_circle_rounded,
+                                    color: Color(0xFFE50914), size: 52),
+                                const SizedBox(height: 14),
+                                Text(
+                                  widget.movie.mediaType == 'tv'
+                                      ? 'Episode khatam ho gaya'
+                                      : 'Movie khatam ho gayi',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Kuch na chuna to 2 minute mein player khud band ho jayega.',
+                                  style: TextStyle(
+                                      color: Color(0xFF9EA3AE), fontSize: 13),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 22),
+                                if (_nextEpisode != null) ...[
+                                  SizedBox(
+                                    width: 280,
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xFFE50914),
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 14)),
+                                      onPressed: () {
+                                        final ep = _nextEpisode!;
+                                        _inactivityTimer?.cancel();
+                                        setState(() => _showEndScreen = false);
+                                        _audioChannel.invokeMethod(
+                                            'keepScreenOn',
+                                            {'enabled': true}).catchError((_) {});
+                                        _switchEpisode(ep);
+                                      },
+                                      icon: const Icon(Icons.skip_next_rounded),
+                                      label: Text(
+                                          'Next Episode ${_nextEpisode!.episodeNumber} dekho'),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                SizedBox(
+                                  width: 280,
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        side: const BorderSide(
+                                            color: Color(0xFF3A4152)),
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 14)),
+                                    onPressed: _replayFromStart,
+                                    icon: const Icon(Icons.replay_rounded),
+                                    label: const Text('Dobara dekho'),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: 280,
+                                  child: TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(),
+                                    child: const Text('Wapas jao',
+                                        style: TextStyle(
+                                            color: Color(0xFF9EA3AE))),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
                   if (widget.movie.isUpcoming)
                     Positioned(
                       bottom: 20,
@@ -3426,6 +3603,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ),
                     ),
                 ],
+                ),
               ),
             ),
           ),
