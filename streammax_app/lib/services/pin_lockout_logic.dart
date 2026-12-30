@@ -26,11 +26,18 @@ Duration pinLockoutForAttempts(int failedAttempts) {
 
 /// Time still to wait given a persisted lockout deadline
 /// ([lockoutUntilMs], epoch milliseconds; null/0 = no lockout)
-/// and the current time. A deadline in the past (or a clock moved
-/// backwards past it) means no wait.
+/// and the current time. A deadline in the past means no wait.
+/// Finding 264: the wait is capped at [kPinMaxLockout] — a clock
+/// moved backwards (or a corrupt deadline) must never lock the
+/// owner out beyond the 30-minute design maximum.
 Duration pinLockoutRemainingMs(int? lockoutUntilMs, int nowMs) {
   if (lockoutUntilMs == null || lockoutUntilMs <= nowMs) {
     return Duration.zero;
   }
-  return Duration(milliseconds: lockoutUntilMs - nowMs);
+  final remaining = Duration(milliseconds: lockoutUntilMs - nowMs);
+  return remaining > kPinMaxLockout ? kPinMaxLockout : remaining;
 }
+
+/// Finding 265: failed attempts older than this stop counting
+/// as consecutive.
+const Duration kPinFailureExpiry = Duration(hours: 24);

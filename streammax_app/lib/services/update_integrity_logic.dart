@@ -18,6 +18,10 @@ const Set<String> kTrustedUpdateHosts = {
   'objects.githubusercontent.com',
   'release-assets.githubusercontent.com',
   '9771.help',
+  // Finding 262: www/downloads copy-paste links must not
+  // silently kill the update.
+  'www.9771.help',
+  'downloads.9771.help',
 };
 
 /// True only for a non-empty https URL on a trusted update host.
@@ -34,18 +38,30 @@ bool isValidUpdateApkUrl(String? url) {
 /// and silently killing the whole update check (finding 52).
 int? parseUpdateInt(Object? value) {
   if (value is int) return value;
-  if (value is num) return value.toInt();
+  // Finding 261: Infinity/NaN toInt() throws and killed the
+  // whole update check.
+  if (value is num) return value.isFinite ? value.toInt() : null;
   if (value is String) {
-    return int.tryParse(value.trim()) ??
-        double.tryParse(value.trim())?.toInt();
+    final asInt = int.tryParse(value.trim());
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(value.trim());
+    return (asDouble != null && asDouble.isFinite)
+        ? asDouble.toInt()
+        : null;
   }
   return null;
 }
 
 /// Soft double parse, same reasoning as [parseUpdateInt].
 double? parseUpdateDouble(Object? value) {
-  if (value is num) return value.toDouble();
-  if (value is String) return double.tryParse(value.trim());
+  if (value is num) {
+    final d = value.toDouble();
+    return d.isFinite ? d : null;
+  }
+  if (value is String) {
+    final d = double.tryParse(value.trim());
+    return (d != null && d.isFinite) ? d : null;
+  }
   return null;
 }
 
@@ -113,7 +129,7 @@ bool updateSizeAcceptable({
     return receivedBytes == expectedBytes;
   }
   if (totalBytes > 0) return receivedBytes == totalBytes;
-  if (fileSizeMb != null && fileSizeMb > 0) {
+  if (fileSizeMb != null && fileSizeMb.isFinite && fileSizeMb > 0) {
     final floorBytes = fileSizeMb * 1024 * 1024 * 0.9;
     return receivedBytes >= floorBytes;
   }

@@ -134,6 +134,20 @@ void main() {
   check(isStaleUpdateApkName('StreamMax_v1.0.7.apk.part'), false,
       'partial suffix kept');
 
+  // Findings 261-262.
+  check(parseUpdateInt('Infinity') == null, true, 'infinity int null');
+  check(parseUpdateInt('NaN') == null, true, 'nan int null');
+  check(parseUpdateInt(1e999) == null, true, 'huge int null');
+  check(parseUpdateDouble('Infinity') == null, true, 'infinity double null');
+  check(updateSizeAcceptable(receivedBytes: 100, totalBytes: 0,
+      fileSizeMb: double.infinity), true, 'infinity size no floor');
+  check(isValidUpdateApkUrl('https://www.9771.help/downloads/StreamMax.apk'),
+      true, 'www host trusted');
+  check(isValidUpdateApkUrl('https://downloads.9771.help/StreamMax.apk'),
+      true, 'downloads host trusted');
+  check(isValidUpdateApkUrl('https://evil9771.help/StreamMax.apk'),
+      false, 'lookalike host rejected');
+
   // ignore: avoid_print
   print('update_integrity_test: all checks passed');
 }

@@ -37,8 +37,20 @@ const Set<String> _benignExtraTokens = {
 
 /// Lowercase, punctuation-free, single-spaced title form.
 /// Returns '' for blank/punctuation-only titles.
+const Map<String, String> _accentFold = {
+  'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'æ': 'ae',
+  'ç': 'c', 'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e',
+  'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i',
+  'ñ': 'n', 'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ø': 'o',
+  'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u',
+  'ý': 'y', 'ÿ': 'y', 'ß': 'ss', 'ł': 'l', 'đ': 'd', 'œ': 'oe',
+};
+
 String normalizeNetMirrorTitle(String raw) {
   var s = raw.toLowerCase().replaceAll('&', ' and ');
+  // Finding 259: fold accents (Amélie -> amelie) before stripping
+  // punctuation, else the token breaks into 'am lie'.
+  s = s.split('').map((c) => _accentFold[c] ?? c).join();
   s = s.replaceAll(RegExp(r"['’]"), '');
   s = s.replaceAll(RegExp(r'[^a-z0-9]+'), ' ');
   return s.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -56,7 +68,11 @@ int? _trailingYear(String normalized) {
 
 String _stripTrailingYear(String normalized) {
   if (_trailingYear(normalized) == null) return normalized;
-  final parts = normalized.split(' ')..removeLast();
+  final parts = normalized.split(' ');
+  // Finding 258: a lone year IS the title (1917, 2012) — never
+  // strip it into an empty title that can never match.
+  if (parts.length <= 1) return normalized;
+  parts.removeLast();
   return parts.join(' ');
 }
 
@@ -85,7 +101,9 @@ int netMirrorMatchScore({
   var cand = normalizeNetMirrorTitle(candidateTitle);
   if (full.isEmpty || cand.isEmpty) return -1;
 
-  final candYear = candidateYear ?? _trailingYear(cand);
+  // Finding 258: a lone-year candidate title is not a year stamp.
+  final candYear = candidateYear ??
+      (cand.contains(' ') ? _trailingYear(cand) : null);
   cand = _stripTrailingYear(cand);
   if (cand.isEmpty) return -1;
 

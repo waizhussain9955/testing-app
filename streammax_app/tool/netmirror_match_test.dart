@@ -67,5 +67,11 @@ void main() {
   check(pick('The Dark Knight Rises', ['The Dark Knight']) == -1,
       'missing subtitle rejected');
 
+  // Findings 258-259: lone-year and accent titles match.
+  check(pick('1917', ['1917'], year: 2019) == 0, 'lone year title matches');
+  check(pick('2012', ['2012'], year: 2009) == 0, '2012 title matches');
+  check(pick('Amélie', ['Amelie']) == 0, 'accent folded');
+  check(pick('Léon', ['Leon']) == 0, 'leon accent folded');
+
   stdout.writeln('ALL $_checks CHECKS PASSED');
 }

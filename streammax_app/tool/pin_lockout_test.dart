@@ -40,6 +40,9 @@ void main() {
       true,
       '60s left');
 
+  // Finding 264: remaining capped at 30 minutes.
+  check(pinLockoutRemainingMs(1000 + 86400000 * 365, 1000) ==
+      const Duration(minutes: 30), true, 'remaining capped');
   // ignore: avoid_print
   print('pin_lockout_test: all checks passed');
 }

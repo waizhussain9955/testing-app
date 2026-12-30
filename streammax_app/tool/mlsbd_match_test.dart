@@ -110,5 +110,19 @@ void main() {
   check(tmdbResizedUrl('https://example.com/x.jpg', 'w300') ==
       'https://example.com/x.jpg', 'non-TMDB url untouched');
 
+  // Findings 266-267: sequel number hard gate, tight prefix.
+  check(!mlsbdListingMatchesQuery(query: 'John Wick Chapter 4',
+      title: 'John Wick Chapter 3 (2019) Dual Audio',
+      href: 'https://mlsbd.co/john-wick-chapter-3-2019/'), 'chapter 3 rejected for 4');
+  check(mlsbdListingMatchesQuery(query: 'John Wick Chapter 4',
+      title: 'John Wick Chapter 4 (2023) Dual Audio',
+      href: 'https://mlsbd.co/john-wick-chapter-4-2023/'), 'chapter 4 kept');
+  check(!mlsbdListingMatchesQuery(query: 'Home',
+      title: 'Homeland (2011) Dual Audio',
+      href: 'https://mlsbd.co/homeland-2011-dual-audio/'), 'home not homeland');
+  check(!mlsbdListingMatchesQuery(query: 'Dead',
+      title: 'Deadpool (2016) Dual Audio',
+      href: 'https://mlsbd.co/deadpool-2016-dual-audio/'), 'dead not deadpool');
+
   stdout.writeln('All $_checks checks passed.');
 }

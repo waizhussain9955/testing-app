@@ -35,6 +35,13 @@ CleanedSearchQuery cleanSearchQuery(String rawInput) {
   // "..."). A phrase is stripped only when a non-empty title
   // remains, so searching just "Hindi" searches for "Hindi".
   final trailingPatterns = <RegExp>[
+    // Finding 260: bracket + dubbed version/audio forms.
+    RegExp(r'\s*[\(\[]\s*(?:in\s+)?(?:hindi|urdu)(?:\s+dubbed)?\s*[\)\]][.!?]*$',
+        caseSensitive: false),
+    RegExp(r'\s+(?:in\s+)?hindi\s+dubbed\s+(?:version|audio)[.!?]*$',
+        caseSensitive: false),
+    RegExp(r'\s+(?:in\s+)?urdu\s+dubbed\s+(?:version|audio)[.!?]*$',
+        caseSensitive: false),
     RegExp(r'\s+in\s+hindi\s+dubbed[.!?]*$', caseSensitive: false),
     RegExp(r'\s+hindi\s+dubbed[.!?]*$', caseSensitive: false),
     RegExp(r'\s+in\s+hindi[.!?]*$', caseSensitive: false),
@@ -66,11 +73,14 @@ CleanedSearchQuery cleanSearchQuery(String rawInput) {
   // created it ("Heist in hindi dubbed" -> "Heist in" -> "Heist").
   // A title genuinely ending in in/of/the is left alone.
   if (targetedHindi) {
+    // Finding 260: loop — 'in the Hindi' leaves 'in the' behind.
     final dangling = RegExp(r'\s+(in|of|the)$', caseSensitive: false);
-    final match = dangling.firstMatch(cleanTitle);
-    if (match != null) {
+    while (true) {
+      final match = dangling.firstMatch(cleanTitle);
+      if (match == null) break;
       final prefix = cleanTitle.substring(0, match.start).trim();
-      if (prefix.isNotEmpty) cleanTitle = prefix;
+      if (prefix.isEmpty) break;
+      cleanTitle = prefix;
     }
   }
 

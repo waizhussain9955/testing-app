@@ -26,6 +26,7 @@ class FirebaseService {
   bool get isInitialized => _isInitialized;
   bool _initStarted = false;
   bool _messagingSetupStarted = false;
+  bool _initRetryScheduled = false;
 
   FirebaseMessaging? _messaging;
   String? _fcmToken;
@@ -68,6 +69,18 @@ class FirebaseService {
       unawaited(_setupMessaging());
     } catch (e) {
       debugPrint('[FirebaseService] Initialization notice: $e');
+      // Finding 255: a transient failure must not disable push/
+      // analytics for the whole session. Allow the next init()
+      // call (and one delayed retry) to try again.
+      _initStarted = false;
+      _isInitialized = false;
+      if (!_initRetryScheduled) {
+        _initRetryScheduled = true;
+        Timer(const Duration(seconds: 30), () {
+          _initRetryScheduled = false;
+          init();
+        });
+      }
       // Non-blocking: App proceeds even if Firebase is unavailable offline
     }
   }
@@ -247,7 +260,9 @@ class FirebaseService {
     try {
       // ignore: deprecated_member_use
       _fcmToken = await _messaging?.getToken();
-      debugPrint('[FCM] Registered Device Token: $_fcmToken');
+      // Finding 256: never log the token itself.
+      debugPrint('[FCM] Registered device token: '
+          '${_fcmToken == null ? 'none' : 'received'}');
     } catch (e) { debugPrint('[FCM] Token: $e'); }
   }
 }

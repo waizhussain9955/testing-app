@@ -49,9 +49,14 @@ bool _tokenMatches(String queryToken, Set<String> listingTokens) {
   // Soft prefix match for plural/spelling drift ("avenger"/"avengers"),
   // only for tokens long enough that a prefix is meaningful.
   if (queryToken.length < 4) return false;
-  return listingTokens.any((t) =>
-      t.length >= 4 &&
-      (t.startsWith(queryToken) || queryToken.startsWith(t)));
+  // Finding 267: prefix drift only for a small length gap
+  // (avenger/avengers), never home/homeland or dead/deadpool.
+  return listingTokens.any((t) {
+    if (t.length < 4) return false;
+    final gap = (t.length - queryToken.length).abs();
+    if (gap > 2) return false;
+    return t.startsWith(queryToken) || queryToken.startsWith(t);
+  });
 }
 
 /// Whether a candidate anchor is a real post for [query]: post-like path,
@@ -78,6 +83,13 @@ bool mlsbdListingMatchesQuery({
     ...mlsbdSignificantTokens(title),
     ...mlsbdSignificantTokens(slug.replaceAll('-', ' ')),
   };
+  // Finding 266: a number token (sequel/part/year) is a hard
+  // gate — Chapter 4 must never pass a Chapter 3 listing.
+  final numberTokens =
+      queryTokens.where((t) => int.tryParse(t) != null).toList();
+  if (numberTokens.any((t) => !listingTokens.contains(t))) {
+    return false;
+  }
   final matched =
       queryTokens.where((t) => _tokenMatches(t, listingTokens)).length;
   // 1 token: must match. 2: both. 3-4: all but one. 5+: at least 60%.

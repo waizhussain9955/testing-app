@@ -28,6 +28,9 @@ class SettingsService {
       'sm_parental_pin_failed_attempts';
   static const String _kPinLockoutUntilKey =
       'sm_parental_pin_lockout_until_ms';
+  // Finding 265: last failed attempt time, so old mistypes expire.
+  static const String _kPinLastFailureKey =
+      'sm_parental_pin_last_failure_ms';
   static const String _kProfileNameKey = 'sm_profile_name';
   static const String _kProfileColorKey = 'sm_profile_color';
   // Atomic profile record (finding 247): name + color in ONE
@@ -167,10 +170,15 @@ class SettingsService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final ok = await prefs.setString(_kVideoQualityKey, quality);
-      if (!ok) defaultQualityNotifier.value = previous;
+      // Finding 257: roll back only if no newer change landed.
+      if (!ok && defaultQualityNotifier.value == quality) {
+        defaultQualityNotifier.value = previous;
+      }
       return ok;
     } catch (_) {
-      defaultQualityNotifier.value = previous;
+      if (defaultQualityNotifier.value == quality) {
+        defaultQualityNotifier.value = previous;
+      }
       return false;
     }
   }
@@ -181,10 +189,14 @@ class SettingsService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final ok = await prefs.setBool(_kWifiOnlyKey, enabled);
-      if (!ok) wifiOnlyNotifier.value = previous;
+      if (!ok && wifiOnlyNotifier.value == enabled) {
+        wifiOnlyNotifier.value = previous;
+      }
       return ok;
     } catch (_) {
-      wifiOnlyNotifier.value = previous;
+      if (wifiOnlyNotifier.value == enabled) {
+        wifiOnlyNotifier.value = previous;
+      }
       return false;
     }
   }
@@ -323,10 +335,41 @@ class SettingsService {
   Future<Duration> pinLockoutRemaining() =>
       _runPin(_pinLockoutRemainingInner);
 
+  // Finding 264: in-session monotonic anchor. Wall clock alone
+  // lets a clock change clear (or stretch) the lockout; once a
+  // remaining wait is observed, elapsed real time also counts
+  // down from it and the smaller wait wins.
+  static final Stopwatch _lockoutClock = Stopwatch()..start();
+  int? _lockoutAnchorDeadlineMs;
+  Duration? _lockoutAnchorRemaining;
+  int _lockoutAnchorElapsedMs = 0;
+
+  Duration _anchoredRemaining(int? deadlineMs, int nowMs) {
+    final wall = pinLockoutRemainingMs(deadlineMs, nowMs);
+    if (wall <= Duration.zero) {
+      _lockoutAnchorDeadlineMs = null;
+      _lockoutAnchorRemaining = null;
+      return Duration.zero;
+    }
+    if (_lockoutAnchorDeadlineMs != deadlineMs ||
+        _lockoutAnchorRemaining == null) {
+      _lockoutAnchorDeadlineMs = deadlineMs;
+      _lockoutAnchorRemaining = wall;
+      _lockoutAnchorElapsedMs = _lockoutClock.elapsedMilliseconds;
+      return wall;
+    }
+    final elapsed = _lockoutClock.elapsedMilliseconds -
+        _lockoutAnchorElapsedMs;
+    final mono = _lockoutAnchorRemaining! -
+        Duration(milliseconds: elapsed < 0 ? 0 : elapsed);
+    if (mono <= Duration.zero) return Duration.zero;
+    return mono < wall ? mono : wall;
+  }
+
   Future<Duration> _pinLockoutRemainingInner() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return pinLockoutRemainingMs(
+      return _anchoredRemaining(
         _softInt(prefs, _kPinLockoutUntilKey),
         DateTime.now().millisecondsSinceEpoch,
       );
@@ -339,6 +382,9 @@ class SettingsService {
     try {
       await prefs.remove(_kPinFailedAttemptsKey);
       await prefs.remove(_kPinLockoutUntilKey);
+      await prefs.remove(_kPinLastFailureKey);
+      _lockoutAnchorDeadlineMs = null;
+      _lockoutAnchorRemaining = null;
     } catch (_) {}
   }
 
@@ -372,7 +418,7 @@ class SettingsService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      if (pinLockoutRemainingMs(
+      if (_anchoredRemaining(
               _softInt(prefs, _kPinLockoutUntilKey), nowMs) >
           Duration.zero) {
         return false;
@@ -395,9 +441,15 @@ class SettingsService {
         await _clearPinLockout(prefs);
         return true;
       }
+      // Finding 265: failures older than 24h no longer count
+      // as consecutive.
+      final lastFailure = _softInt(prefs, _kPinLastFailureKey);
+      final stale = lastFailure == null ||
+          nowMs - lastFailure > const Duration(hours: 24).inMilliseconds;
       final attempts =
-          (_softInt(prefs, _kPinFailedAttemptsKey) ?? 0) + 1;
+          (stale ? 0 : (_softInt(prefs, _kPinFailedAttemptsKey) ?? 0)) + 1;
       await prefs.setInt(_kPinFailedAttemptsKey, attempts);
+      await prefs.setInt(_kPinLastFailureKey, nowMs);
       final wait = pinLockoutForAttempts(attempts);
       if (wait > Duration.zero) {
         await prefs.setInt(

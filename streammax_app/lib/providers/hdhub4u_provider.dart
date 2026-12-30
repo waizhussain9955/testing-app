@@ -359,7 +359,15 @@ class HdHub4uProvider implements ContentProvider {
       // <a>Watch ...</a>. The anchor text alone repeats for every episode,
       // so prefix the episode marker that precedes the row (within the
       // same <h4>) to keep links distinguishable in the sheet/download.
-      if (label == 'Drive' || label == 'Instant' || label.startsWith('Watch')) {
+      // Finding 263: real labels include 'WATCH Online' and
+      // 'PLAYER-2'; the marker check must be case-insensitive
+      // and cover player rows, else the episode marker is lost
+      // and the first episode can play/cache under another.
+      final lowerLabel = label.toLowerCase();
+      if (lowerLabel == 'drive' ||
+          lowerLabel == 'instant' ||
+          lowerLabel.startsWith('watch') ||
+          lowerLabel.startsWith('player')) {
         final start = m.start > 400 ? m.start - 400 : 0;
         final before = html.substring(start, m.start);
         final rowStart = before.lastIndexOf('<h4');

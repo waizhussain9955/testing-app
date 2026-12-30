@@ -54,6 +54,16 @@ void main() {
   q = cleanSearchQuery('Winnie the');
   check(q.cleanTitle == 'Winnie the', 'dangling the kept');
 
+  // Finding 260 forms.
+  q = cleanSearchQuery('Money Heist (Hindi)');
+  check(q.cleanTitle == 'Money Heist' && q.targetedHindi, 'bracket hindi');
+  q = cleanSearchQuery('Money Heist hindi dubbed version');
+  check(q.cleanTitle == 'Money Heist' && q.targetedHindi, 'dubbed version');
+  q = cleanSearchQuery('Money Heist hindi dubbed audio');
+  check(q.cleanTitle == 'Money Heist' && q.targetedHindi, 'dubbed audio');
+  q = cleanSearchQuery('Money Heist in the Hindi');
+  check(q.cleanTitle == 'Money Heist', 'double preposition cleaned');
+
   // Bare language word searches for itself.
   q = cleanSearchQuery('Hindi');
   check(q.cleanTitle == 'Hindi', 'bare Hindi kept as title');
