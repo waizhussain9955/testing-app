@@ -465,6 +465,11 @@ class DownloadService {
   /// race can never start the same download twice.
   final Set<String> _preparingKeys = {};
 
+  /// Pause tapped while [_prepareDownload] is still awaiting (Wi-Fi
+  /// check / storage save) and no active task exists yet. Without
+  /// this the tap was lost and the download started anyway.
+  final Set<String> _pauseDuringPrepare = {};
+
   // ── Finding 73: global byte-download concurrency limit ────────
   // At most this many downloads move bytes at once (direct streams
   // and HLS segment workers alike); the rest wait as Queued.
@@ -494,9 +499,13 @@ class DownloadService {
     item.speed = 'Queued';
     item.errorMessage = null;
     _notify();
-    await _saveToStorage();
+    // Register the waiter BEFORE any await: if a slot freed while
+    // _saveToStorage() was in flight, _releaseByteSlot saw an empty
+    // waiter list and this download stayed Queued forever even
+    // though a slot was free. Same for pause/cancel waking it.
     final waiter = _ByteSlotWaiter(item.key, task);
     _byteSlotWaiters.add(waiter);
+    await _saveToStorage();
     await waiter.completer.future;
     if (task.cancelRequested ||
         task.pauseRequested ||
@@ -973,7 +982,24 @@ class DownloadService {
         } catch (_) {}
       }
 
-      downloadsNotifier.value = loadedItems;
+      // Duplicate keys in storage (older build / interrupted save)
+      // would show two rows for one download and make every
+      // pause/resume/remove lookup ambiguous. Keep one per key,
+      // preferring a verified completed record.
+      final deduped = <DownloadItem>[];
+      for (final item in loadedItems) {
+        final at = deduped.indexWhere((e) => e.key == item.key);
+        if (at < 0) {
+          deduped.add(item);
+        } else {
+          restoreChanged = true;
+          if (item.isCompleted && !deduped[at].isCompleted) {
+            deduped[at] = item;
+          }
+        }
+      }
+      interrupted.removeWhere((i) => !deduped.contains(i));
+      downloadsNotifier.value = deduped;
       _isInitialized = true;
       if (restoreChanged) await _saveToStorage();
 
@@ -1008,14 +1034,24 @@ class DownloadService {
     }
   }
 
-  Future<void> _saveToStorage() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final list = items.map((i) => json.encode(i.toJson())).toList();
-      await prefs.setStringList(_storageKey, list);
-    } catch (e) {
-      debugPrint('[DownloadService] Error saving downloads: $e');
-    }
+  // Saves are serialized: progress saves from parallel downloads
+  // race pause/remove saves, and an older snapshot landing last
+  // would resurrect a removed row / roll back a pause on restart.
+  // Each queued save snapshots the latest items when it runs.
+  Future<void> _saveQueue = Future<void>.value();
+
+  Future<void> _saveToStorage() {
+    final run = _saveQueue.then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final list = items.map((i) => json.encode(i.toJson())).toList();
+        await prefs.setStringList(_storageKey, list);
+      } catch (e) {
+        debugPrint('[DownloadService] Error saving downloads: $e');
+      }
+    });
+    _saveQueue = run;
+    return run;
   }
 
   // ── Background downloading (Android foreground service) ────────────
@@ -1484,6 +1520,7 @@ class DownloadService {
       );
     } finally {
       _preparingKeys.remove(itemKey);
+      _pauseDuringPrepare.remove(itemKey);
     }
   }
 
@@ -1551,6 +1588,36 @@ class DownloadService {
       }
     }
 
+    // Pause/Cancel tapped during the Wi-Fi await above: no active
+    // task existed yet, so pause recorded its intent and cancel
+    // removed the row. Honour both instead of starting anyway
+    // (cancel used to resurrect the deleted download + re-download
+    // the .part it had just deleted).
+    if (existing != null && !items.contains(existing)) {
+      return (
+        item: null,
+        blocked: const DownloadResult(
+          outcome: DownloadOutcome.failed,
+          message: 'Download cancelled.',
+        ),
+      );
+    }
+    if (_pauseDuringPrepare.contains(itemKey)) {
+      if (existing != null && !existing.isCompleted) {
+        existing.status = DownloadStatus.paused;
+        existing.speed = 'Paused';
+        _notify();
+        await _saveToStorage();
+      }
+      return (
+        item: null,
+        blocked: const DownloadResult(
+          outcome: DownloadOutcome.started,
+          message: 'Download paused.',
+        ),
+      );
+    }
+
     // 3. Remove stale or failed previous record before restarting
     if (existing != null &&
         (existing.status == DownloadStatus.failed ||
@@ -1616,6 +1683,31 @@ class DownloadService {
       title: item.displayTitle,
       id: displayMovie.id.toString(),
     );
+
+    // Same pause/cancel race during the storage save above: the
+    // row was visible (resolving) but no task existed yet.
+    if (!items.contains(item)) {
+      return (
+        item: null,
+        blocked: const DownloadResult(
+          outcome: DownloadOutcome.failed,
+          message: 'Download cancelled.',
+        ),
+      );
+    }
+    if (_pauseDuringPrepare.contains(itemKey)) {
+      item.status = DownloadStatus.paused;
+      item.speed = 'Paused';
+      _notify();
+      await _saveToStorage();
+      return (
+        item: null,
+        blocked: const DownloadResult(
+          outcome: DownloadOutcome.started,
+          message: 'Download paused.',
+        ),
+      );
+    }
 
     // Register the cancellable task BEFORE resolving starts, so
     // Pause/Cancel during the resolving stage actually stop this
@@ -1849,6 +1941,11 @@ class DownloadService {
               : null;
 
       if (cleanVideoSource == null || !isValidHttpUrl(cleanVideoSource)) {
+        // Release the active task: leaking it blocked every later
+        // retry with 'already in progress' until app restart.
+        if (identical(_activeTasks[item.key], task)) {
+          _activeTasks.remove(item.key);
+        }
         item.status = DownloadStatus.failed;
         item.isCompleted = false;
         item.progress = 0.0;
@@ -2026,6 +2123,29 @@ class DownloadService {
       final partPath = '$finalPath.part';
       final partFile = File(partPath);
       final partMetaFile = File('$partPath.meta');
+
+      // Pre-dual-language English downloads used the unsuffixed
+      // file name (movie_<id>.mp4.part); adopt that .part (+meta,
+      // so the same-source check below still guards it) instead
+      // of restarting a nearly-finished download from zero.
+      if (!item.isHindiAudio && !partFile.existsSync()) {
+        final legacyBase = DownloadItem.fileBaseFor(item.movie.id,
+            season: item.seasonNumber,
+            episode: item.episodeNumber,
+            mediaType: item.movie.mediaType);
+        if (legacyBase != item.fileBase) {
+          final legacyPart = File('${saveDir.path}/$legacyBase.$ext.part');
+          if (legacyPart.existsSync()) {
+            try {
+              await legacyPart.rename(partPath);
+              final legacyMeta = File('${legacyPart.path}.meta');
+              if (legacyMeta.existsSync()) {
+                await legacyMeta.rename('$partPath.meta');
+              }
+            } catch (_) {}
+          }
+        }
+      }
 
       var resumeOffset = 0;
       if (partFile.existsSync()) {
@@ -2726,8 +2846,12 @@ class DownloadService {
           final sorted = List<_HlsVariant>.from(pool)
             ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
           if (targetHeight == 0) return sorted;
-          final atOrBelow =
-              sorted.where((v) => heightOf(v) <= targetHeight).toList();
+          // heightOf 0 = unknown (no RESOLUTION, no bandwidth):
+          // it must not pass as 'at or below' the chosen quality.
+          final atOrBelow = sorted
+              .where((v) =>
+                  heightOf(v) > 0 && heightOf(v) <= targetHeight)
+              .toList();
           return atOrBelow.isNotEmpty ? atOrBelow : [sorted.last];
         }
 
@@ -2784,7 +2908,24 @@ class DownloadService {
                   .getAvailableStorageBytes()
                   .catchError((_) => -1) ??
               -1;
-          if (free > 0 && estimated > free) {
+          // Same accounting as direct downloads: other active /
+          // queued downloads still need their remaining bytes,
+          // plus a small safety margin. Segments already on disk
+          // from an earlier attempt do not need space again.
+          final otherRemaining = items
+              .where((i) =>
+                  i.key != item.key && i.isActive && i.totalBytes > 0)
+              .fold<int>(
+                  0,
+                  (sum, i) =>
+                      sum +
+                      (i.totalBytes - i.receivedBytes)
+                          .clamp(0, i.totalBytes));
+          final stillNeeded = (estimated - item.receivedBytes)
+                  .clamp(0, estimated) +
+              otherRemaining +
+              10 * 1024 * 1024;
+          if (free > 0 && stillNeeded > free) {
             await fail(
                 'Not enough storage for "${item.displayTitle}" '
                 '(needs about ${(estimated / 1048576).round()} MB). '
@@ -3410,6 +3551,9 @@ class DownloadService {
               : null;
 
       if (!isValidHttpUrl(cleanServerUrl)) {
+        if (identical(_activeTasks[item.key], task)) {
+          _activeTasks.remove(item.key);
+        }
         item.status = DownloadStatus.failed;
         item.isCompleted = false;
         item.progress = 0.0;
@@ -3505,6 +3649,9 @@ class DownloadService {
 
       // Nothing downloadable from this server — say so honestly, naming
       // the server, instead of the old generic "no source" line.
+      if (identical(_activeTasks[item.key], task)) {
+        _activeTasks.remove(item.key);
+      }
       item.status = DownloadStatus.failed;
       item.isCompleted = false;
       item.progress = 0.0;
@@ -3787,6 +3934,9 @@ class DownloadService {
         season: season, episode: episode, isHindiAudio: isHindiAudio);
     final task = _activeTasks[key];
     final item = items.where((i) => i.key == key).firstOrNull;
+    if (task == null && _preparingKeys.contains(key)) {
+      _pauseDuringPrepare.add(key);
+    }
     if (task != null) {
       task.pauseRequested = true;
       _cancelByteWaiter(key);
@@ -3977,6 +4127,25 @@ class DownloadService {
       // Failed HLS items have no localPath, but their segments folder
       // still exists: always remove it or storage leaks invisibly.
       await _safeDeleteDir(Directory('${saveDir.path}/${base}_hls'));
+      // Pre-dual-language English files (unsuffixed name) belong
+      // to this same English identity: clean them too or they
+      // leak invisibly after the row is gone.
+      if (itemToRemove != null && !itemToRemove.isHindiAudio) {
+        final legacyBase = DownloadItem.fileBaseFor(movieId,
+            season: season,
+            episode: episode,
+            mediaType: itemToRemove.movie.mediaType);
+        if (legacyBase != base) {
+          await _safeDeleteFile(File('${saveDir.path}/$legacyBase.mp4.part'));
+          await _safeDeleteFile(File('${saveDir.path}/$legacyBase.mkv.part'));
+          await _safeDeleteFile(
+              File('${saveDir.path}/$legacyBase.mp4.part.meta'));
+          await _safeDeleteFile(
+              File('${saveDir.path}/$legacyBase.mkv.part.meta'));
+          await _safeDeleteDir(
+              Directory('${saveDir.path}/${legacyBase}_hls'));
+        }
+      }
     } catch (_) {}
 
     downloadsNotifier.value =
