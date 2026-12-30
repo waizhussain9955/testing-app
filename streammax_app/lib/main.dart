@@ -647,7 +647,7 @@ class RealDownloadsTab extends StatelessWidget {
                                     : item.isPaused
                                         ? 'Paused • ${(item.progress * 100).toInt()}% (${item.size})'
                                         : item.isQueued
-                                            ? 'Queued • will start automatically'
+                                            ? item.speed
                                             : 'Downloading • ${(item.progress * 100).toInt()}% (${item.speed})',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,

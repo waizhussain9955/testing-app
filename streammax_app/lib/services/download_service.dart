@@ -488,15 +488,49 @@ class DownloadService {
     return false;
   }
 
+  /// Hands free slots to queued waiters, oldest first. Called on
+  /// every release and by the waiter watchdog, so a lost wake-up
+  /// can never leave a download Queued while a slot sits free
+  /// (screenshot: 'Queued - will start automatically' atki hui).
+  void _pumpByteSlotWaiters() {
+    while (_byteSlotsInUse < maxParallelByteDownloads &&
+        _byteSlotWaiters.isNotEmpty) {
+      final waiter = _byteSlotWaiters.removeAt(0);
+      if (waiter.task.cancelRequested || waiter.task.pauseRequested) {
+        if (!waiter.completer.isCompleted) waiter.completer.complete();
+        continue;
+      }
+      _byteSlotsInUse++;
+      waiter.task.slotHeld = true;
+      if (!waiter.completer.isCompleted) waiter.completer.complete();
+    }
+    for (var i = 0; i < _byteSlotWaiters.length; i++) {
+      final queuedItem =
+          items.where((e) => e.key == _byteSlotWaiters[i].key).firstOrNull;
+      if (queuedItem != null &&
+          queuedItem.status == DownloadStatus.queued) {
+        queuedItem.speed =
+            'Queued ${i + 1} - pehle wale ke baad start hoga';
+      }
+    }
+  }
+
   /// Waits (as Queued) for a byte slot. Returns false when the
   /// download was paused/cancelled/removed while waiting; the slot
   /// is then already released and nothing must start.
   Future<bool> _waitForByteSlot(
       DownloadItem item, _ActiveDownloadTask task) async {
+    // Pause/Cancel tapped before the waiter even registered must
+    // not acquire a free slot and start anyway / resurrect a
+    // removed download.
+    if (task.cancelRequested ||
+        task.pauseRequested ||
+        !items.contains(item)) {
+      return false;
+    }
     if (_tryAcquireByteSlot(task)) return true;
-    if (task.cancelRequested || task.pauseRequested) return false;
     item.status = DownloadStatus.queued;
-    item.speed = 'Queued';
+    item.speed = 'Queued - pehle wale ke baad start hoga';
     item.errorMessage = null;
     _notify();
     // Register the waiter BEFORE any await: if a slot freed while
@@ -505,8 +539,23 @@ class DownloadService {
     // though a slot was free. Same for pause/cancel waking it.
     final waiter = _ByteSlotWaiter(item.key, task);
     _byteSlotWaiters.add(waiter);
+    _pumpByteSlotWaiters();
+    _notify();
     await _saveToStorage();
-    await waiter.completer.future;
+    // Watchdog: re-pump every few seconds so the queue moves on
+    // its own even if a release/wake-up was ever lost.
+    while (!waiter.completer.isCompleted) {
+      await waiter.completer.future
+          .timeout(const Duration(seconds: 5), onTimeout: () {});
+      if (waiter.completer.isCompleted) break;
+      if (task.cancelRequested ||
+          task.pauseRequested ||
+          !items.contains(item)) {
+        _byteSlotWaiters.remove(waiter);
+        break;
+      }
+      _pumpByteSlotWaiters();
+    }
     if (task.cancelRequested ||
         task.pauseRequested ||
         !items.contains(item)) {
@@ -519,23 +568,15 @@ class DownloadService {
     return true;
   }
 
-  /// Idempotent slot release: hands the slot to the next waiter
-  /// that has not been paused/cancelled, else frees it.
+  /// Idempotent slot release: frees the slot, then pumps the
+  /// queue so the next waiter starts at once.
   void _releaseByteSlot(_ActiveDownloadTask task) {
     if (!task.slotHeld) return;
     task.slotHeld = false;
-    while (_byteSlotWaiters.isNotEmpty) {
-      final waiter = _byteSlotWaiters.removeAt(0);
-      if (waiter.task.cancelRequested || waiter.task.pauseRequested) {
-        if (!waiter.completer.isCompleted) waiter.completer.complete();
-        continue;
-      }
-      waiter.task.slotHeld = true;
-      if (!waiter.completer.isCompleted) waiter.completer.complete();
-      return;
-    }
     _byteSlotsInUse--;
     if (_byteSlotsInUse < 0) _byteSlotsInUse = 0;
+    _pumpByteSlotWaiters();
+    _notify();
   }
 
   /// Wakes a queued waiter so pause/cancel takes effect at once
@@ -1426,8 +1467,10 @@ class DownloadService {
         }
       }
 
-      // Generic direct media anchor fallback inside intermediate page
+      // Generic direct media / HLS fallback inside page (play4u
+      // jaise pages par m3u8 aksar HTML mein hota hai).
       for (final pat in [
+        RegExp(r'["\x27](https?://[^"\x27\s]+\.m3u8(?:\?[^"\x27\s]*)?)["\x27]', caseSensitive: false),
         RegExp(r'href=["\x27](https?://[^"\x27]+\.r2\.cloudflarestorage\.com/[^"\x27]+)["\x27]', caseSensitive: false),
         RegExp(r'href=["\x27](https?://[^"\x27]+\.r2\.dev/[^"\x27]+)["\x27]', caseSensitive: false),
         RegExp(r'href=["\x27](https?://[^"\x27]+\.(?:mp4|mkv)(?:\?[^"\x27]*)?)["\x27]', caseSensitive: false),
@@ -1846,7 +1889,8 @@ class DownloadService {
           if (isValidHttpUrl(clean) &&
               !excludedSources.contains(clean) &&
               !isIframeEmbedUrl(clean) &&
-              _looksLikeDirectMediaUrl(clean)) {
+              (_looksLikeDirectMediaUrl(clean) ||
+                  isHlsPlaylistUrl(clean))) {
             videoSource = s.url;
             break;
           }
@@ -1932,6 +1976,99 @@ class DownloadService {
         }
       }
 
+      // Sab routes try karo: backend ke generated servers (HD
+      // Hindi / VidLink / backups) pehle try hi nahi hote thay,
+      // is liye MovieBox fail = seedha 'no source' aa jata tha
+      // halanke wahi title dusre server par mil sakta tha.
+      // Language lock yahan bhi: generateServers same-language
+      // pool deta hai, tag check extra safety hai.
+      if ((videoSource == null || videoSource.isEmpty) && movie.id > 0) {
+        item.speed = 'Dusre servers try kar raha hai...';
+        _notify();
+        try {
+          await ServerConfigService.ensureLoaded()
+              .timeout(const Duration(seconds: 2), onTimeout: () {})
+              .catchError((_) {});
+          var hdHindiAvailable = false;
+          if (isHindiAudio) {
+            hdHindiAvailable = await ApiService.checkHdHindiAvailable(
+              imdbId: movie.imdbId,
+              tmdbId: movie.id,
+              isTv: movie.mediaType == 'tv',
+              season: season ?? 1,
+              episode: episode ?? 1,
+            );
+          }
+          final abortedBeforeServers =
+              await _abortIfRequested(item, task);
+          if (abortedBeforeServers != null) return abortedBeforeServers;
+          final generated = ApiService.generateServers(
+            movie.id,
+            isTv: movie.mediaType == 'tv',
+            season: season ?? 1,
+            episode: episode ?? 1,
+            isHindiAudio: isHindiAudio,
+            originalLanguage: movie.originalLanguage,
+            imdbId: movie.imdbId,
+            hdHindiAvailable: hdHindiAvailable,
+          );
+          final seenUrls = <String>{};
+          final candidates = <StreamServer>[];
+          for (final srv in [...movie.servers, ...generated]) {
+            final clean = srv.url.split('#referer=').first.trim();
+            if (!isValidHttpUrl(clean) ||
+                excludedSources.contains(clean) ||
+                !seenUrls.add(clean)) {
+              continue;
+            }
+            final tag = '${srv.name} ${srv.configId ?? ''} ${srv.url}'
+                .toLowerCase();
+            final looksHindi = tag.contains('hindi') ||
+                tag.contains('play4u') ||
+                tag.contains('hdhub');
+            if (!isHindiAudio && looksHindi) continue;
+            if (isHindiAudio && tag.contains('english')) continue;
+            candidates.add(srv);
+          }
+          for (final srv in candidates) {
+            final clean = srv.url.split('#referer=').first.trim();
+            if (!isIframeEmbedUrl(clean) &&
+                (_looksLikeDirectMediaUrl(clean) ||
+                    isHlsPlaylistUrl(clean))) {
+              videoSource = srv.url;
+              break;
+            }
+          }
+          if (videoSource == null || videoSource.isEmpty) {
+            var tried = 0;
+            for (final srv in candidates) {
+              if (tried >= 6) break;
+              final clean = srv.url.split('#referer=').first.trim();
+              if (isIframeEmbedUrl(clean)) continue;
+              tried++;
+              item.speed = 'Server try kar raha hai ($tried)...';
+              _notify();
+              final extracted = await resolveDirectMediaUrl(srv.url)
+                  .timeout(const Duration(seconds: 8),
+                      onTimeout: () => null)
+                  .catchError((_) => null);
+              final abortedInServers =
+                  await _abortIfRequested(item, task);
+              if (abortedInServers != null) return abortedInServers;
+              if (extracted != null &&
+                  isValidHttpUrl(extracted.split('#referer=').first) &&
+                  !excludedSources
+                      .contains(extracted.split('#referer=').first)) {
+                videoSource = extracted;
+                break;
+              }
+            }
+          }
+        } catch (e) {
+          debugPrint('[DownloadService] Server routes lookup failed: $e');
+        }
+      }
+
       final hashSplit = videoSource?.split('#referer=') ?? const <String>[];
       final cleanVideoSource =
           hashSplit.isNotEmpty ? hashSplit.first.trim() : null;
@@ -1949,9 +2086,10 @@ class DownloadService {
         item.status = DownloadStatus.failed;
         item.isCompleted = false;
         item.progress = 0.0;
-        item.speed = 'Unavailable';
+        item.speed = 'Source nahi mila';
         item.errorMessage =
-            'No authorized direct download source found for "${item.displayTitle}".';
+            'Is ${isHindiAudio ? 'Hindi' : 'English'} download ka source nahi mila. '
+            'Thodi der baad Retry karo, ya dusra server choose karo.';
         _notify();
         await _saveToStorage();
         return DownloadResult(
@@ -1995,7 +2133,8 @@ class DownloadService {
       item.status = DownloadStatus.failed;
       item.isCompleted = false;
       item.speed = 'Failed';
-      item.errorMessage = 'Download failed: $e';
+      item.errorMessage =
+            'Download nahi ho saka. Internet check kar ke Retry karo.';
       _notify();
       await _saveToStorage();
       return DownloadResult(
@@ -2057,7 +2196,7 @@ class DownloadService {
         excludedSourceUrls: excludedSourceUrls));
     return const DownloadResult(
       outcome: DownloadOutcome.started,
-      message: 'Queued — download will start automatically.',
+      message: 'Queue mein hai - pehle wala complete hote hi khud start ho jayega.',
     );
   }
 
@@ -2097,7 +2236,8 @@ class DownloadService {
       if (items.contains(item) && !item.isCompleted) {
         item.status = DownloadStatus.failed;
         item.speed = 'Failed';
-        item.errorMessage = 'Download failed: $e';
+        item.errorMessage =
+            'Download nahi ho saka. Internet check kar ke Retry karo.';
         _notify();
         await _saveToStorage();
       }
@@ -2622,7 +2762,8 @@ class DownloadService {
           item.status = DownloadStatus.failed;
           item.isCompleted = false;
           item.speed = 'Connection Lost';
-          item.errorMessage = 'Network error during download: $e';
+          item.errorMessage =
+              'Internet connection toot gaya. Retry karo, download wahi se aage badhega.';
           _notify();
           await _saveToStorage();
           if (!completer.isCompleted) {
@@ -2648,7 +2789,8 @@ class DownloadService {
       item.status = DownloadStatus.failed;
       item.isCompleted = false;
       item.speed = 'Failed';
-      item.errorMessage = 'Download failed: $e';
+      item.errorMessage =
+            'Download nahi ho saka. Internet check kar ke Retry karo.';
       _notify();
       await _saveToStorage();
       return DownloadResult(
@@ -3482,7 +3624,7 @@ class DownloadService {
         return;
       }
       debugPrint('[DownloadService] HLS download error: $e');
-      await fail('Download failed: $e');
+      await fail('Download nahi ho saka. Internet check kar ke Retry karo.');
     } finally {
       if (identical(_activeTasks[itemKey], task)) _activeTasks.remove(itemKey); // Finding 145
     }
@@ -3551,20 +3693,24 @@ class DownloadService {
               : null;
 
       if (!isValidHttpUrl(cleanServerUrl)) {
+        // Chosen server bekaar hai to seedha fail nahi: baqi sab
+        // routes auto try karo, same language + quality.
         if (identical(_activeTasks[item.key], task)) {
           _activeTasks.remove(item.key);
         }
-        item.status = DownloadStatus.failed;
-        item.isCompleted = false;
-        item.progress = 0.0;
-        item.speed = 'Unavailable';
-        item.errorMessage =
-            '"$serverName" has no usable stream URL. Try another server.';
+        item.status = DownloadStatus.paused;
+        item.sourceUrl = null;
+        item.speed = 'Dusre servers try kar raha hai...';
         _notify();
         await _saveToStorage();
-        return DownloadResult(
-          outcome: DownloadOutcome.noSourceAvailable,
-          message: item.errorMessage!,
+        return startDownload(
+          movie,
+          season: season,
+          episode: episode,
+          episodeTitle: episodeTitle,
+          isHindiAudio: item.isHindiAudio,
+          preferredQuality: preferredQuality ?? item.preferredQuality,
+          excludedSourceUrl: cleanServerUrl,
         );
       }
 
@@ -3647,22 +3793,25 @@ class DownloadService {
         }
       }
 
-      // Nothing downloadable from this server — say so honestly, naming
-      // the server, instead of the old generic "no source" line.
+      // Chosen server sirf player mein chalta hai, download file
+      // nahi deta: fail karne ke bajaye baqi sab routes auto try
+      // karo, same language + quality, ye server exclude kar ke.
       if (identical(_activeTasks[item.key], task)) {
         _activeTasks.remove(item.key);
       }
-      item.status = DownloadStatus.failed;
-      item.isCompleted = false;
-      item.progress = 0.0;
-      item.speed = 'Unavailable';
-      item.errorMessage =
-          '"$serverName" has no direct download file — it only streams in the player. Try another server.';
+      item.status = DownloadStatus.paused;
+      item.sourceUrl = null;
+      item.speed = 'Dusre servers try kar raha hai...';
       _notify();
       await _saveToStorage();
-      return DownloadResult(
-        outcome: DownloadOutcome.noSourceAvailable,
-        message: item.errorMessage!,
+      return startDownload(
+        movie,
+        season: season,
+        episode: episode,
+        episodeTitle: episodeTitle,
+        isHindiAudio: item.isHindiAudio,
+        preferredQuality: preferredQuality ?? item.preferredQuality,
+        excludedSourceUrl: cleanServerUrl,
       );
     } catch (e) {
       final aborted = await _abortIfRequested(item, task);
@@ -3672,7 +3821,8 @@ class DownloadService {
       item.status = DownloadStatus.failed;
       item.isCompleted = false;
       item.speed = 'Failed';
-      item.errorMessage = 'Download failed: $e';
+      item.errorMessage =
+            'Download nahi ho saka. Internet check kar ke Retry karo.';
       _notify();
       await _saveToStorage();
       return DownloadResult(
