@@ -35,6 +35,19 @@ class WatchEntry {
   /// can fall back to the title default instead of guessing.
   final bool? isHindiAudio;
 
+  /// Abdul 2026-12-31: server (servers.json configId) that was
+  /// actually playing last time, so Resume reopens on that same
+  /// server instead of whatever ranks first today. Null on
+  /// entries saved before this field existed.
+  final String? lastServerConfigId;
+
+  /// Consecutive resume attempts on [lastServerConfigId] that
+  /// never reached playback (timed out, failed, or the user
+  /// backed out). First resume gets 20s, the next one 10s,
+  /// then the player auto-changes server. Reset to 0 whenever
+  /// playback actually starts and progress is saved.
+  final int lastServerResumeFails;
+
   const WatchEntry({
     required this.movieId,
     required this.title,
@@ -52,6 +65,8 @@ class WatchEntry {
     this.isHindiDubbed = false,
     this.originalLanguage = 'en',
     this.isHindiAudio,
+    this.lastServerConfigId,
+    this.lastServerResumeFails = 0,
   });
 
   /// Identity of an entry: one per movie, or one per season+episode.
@@ -87,6 +102,8 @@ class WatchEntry {
     bool? isHindiDubbed,
     String? originalLanguage,
     bool? isHindiAudio,
+    String? lastServerConfigId,
+    int? lastServerResumeFails,
   }) {
     return WatchEntry(
       movieId: movieId,
@@ -105,6 +122,9 @@ class WatchEntry {
       isHindiDubbed: isHindiDubbed ?? this.isHindiDubbed,
       originalLanguage: originalLanguage ?? this.originalLanguage,
       isHindiAudio: isHindiAudio ?? this.isHindiAudio,
+      lastServerConfigId: lastServerConfigId ?? this.lastServerConfigId,
+      lastServerResumeFails:
+          lastServerResumeFails ?? this.lastServerResumeFails,
     );
   }
 
@@ -144,6 +164,8 @@ class WatchEntry {
         'isHindiDubbed': isHindiDubbed,
         'originalLanguage': originalLanguage,
         'isHindiAudio': isHindiAudio,
+        'lastServerConfigId': lastServerConfigId,
+        'lastServerResumeFails': lastServerResumeFails,
       };
 
   static double _softDouble(Object? v) =>
@@ -187,6 +209,12 @@ class WatchEntry {
       originalLanguage: json['originalLanguage']?.toString() ?? 'en',
       isHindiAudio:
           json['isHindiAudio'] is bool ? json['isHindiAudio'] as bool : null,
+      lastServerConfigId: () {
+        final v = json['lastServerConfigId']?.toString().trim();
+        return (v == null || v.isEmpty) ? null : v;
+      }(),
+      lastServerResumeFails:
+          _softInt(json['lastServerResumeFails']).clamp(0, 99),
     );
   }
 }
@@ -417,6 +445,41 @@ class WatchHistoryService {
     } catch (e) {
       debugPrint('[WatchHistory] save failed: $e');
     }
+    });
+  }
+
+  /// Abdul 2026-12-31: a resume attempt on the last-played
+  /// server never reached playback (timeout/failure, or the
+  /// user backed out). Bump its fail streak in place; position
+  /// and updatedAt stay exactly as they were, so Continue
+  /// Watching order does not jump. No-op when the entry is
+  /// gone or its last server has already changed.
+  Future<void> recordLastServerResumeFailure({
+    required int movieId,
+    required String mediaType,
+    int? season,
+    int? episode,
+    required String serverConfigId,
+  }) {
+    return _serialized(() async {
+      try {
+        if (!await _ensureLoaded()) return;
+        final key = entryKey(movieId,
+            mediaType: mediaType, season: season, episode: episode);
+        if (_removedKeys.contains(key)) return;
+        final all = await getAll();
+        final idx = all.indexWhere((e) => e.key == key);
+        if (idx < 0) return;
+        final entry = all[idx];
+        if (entry.lastServerConfigId != serverConfigId) return;
+        all[idx] = entry.copyWith(
+          lastServerResumeFails:
+              (entry.lastServerResumeFails + 1).clamp(0, 99),
+        );
+        await _persist(all);
+      } catch (e) {
+        debugPrint('[WatchHistory] resume-fail save failed: $e');
+      }
     });
   }
 

@@ -11,6 +11,7 @@ import '../services/download_service.dart';
 import '../services/firebase_service.dart';
 import '../services/moviebox_service.dart';
 import '../services/netmirror_service.dart';
+import '../services/resume_server_logic.dart';
 import '../services/server_config_service.dart';
 import '../services/server_failure_memory.dart';
 import '../services/server_score_logic.dart';
@@ -59,6 +60,17 @@ class PlayerScreen extends StatefulWidget {
   /// (detail-screen Hindi download button: one tap, direct download).
   final bool autoDownloadOnPlay;
 
+  /// Abdul 2026-12-31: configId of the server that was playing
+  /// last time for this title/episode (from watch history),
+  /// when this open is a Resume on that same server. Null for
+  /// a fresh play or an explicit server tap.
+  final String? resumeServerConfigId;
+
+  /// 1 = first resume attempt on [resumeServerConfigId]
+  /// (20s to start), 2+ = he already backed out / it failed
+  /// once (10s, then auto-change server).
+  final int resumeAttempt;
+
   const PlayerScreen({
     super.key,
     required this.movie,
@@ -71,6 +83,8 @@ class PlayerScreen extends StatefulWidget {
     this.allEpisodes,
     this.initialServerIndex = 0,
     this.autoDownloadOnPlay = false,
+    this.resumeServerConfigId,
+    this.resumeAttempt = 1,
   });
 
   @override
@@ -191,6 +205,12 @@ class _PlayerScreenState extends State<PlayerScreen>
   double _lastKnownPositionSeconds = 0;
   double _lastKnownDurationSeconds = 0;
   double _lastSavedPositionSeconds = -1;
+  // Abdul 2026-12-31: last-played-server resume attempt.
+  // _resumeFailStreak mirrors the saved streak so progress
+  // saves never erase a failure that was just recorded;
+  // playback actually starting resets it to 0.
+  int _resumeFailStreak = 0;
+  bool _resumeAttemptCounted = false;
   int? _progressSeason;
   int? _progressEpisode;
   String? _progressEpisodeTitle;
@@ -204,6 +224,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _audioChannel
         .invokeMethod('keepScreenOn', {'enabled': true}).catchError((_) {});
     _initSystemVolume();
+    _resumeFailStreak =
+        widget.resumeAttempt > 1 ? widget.resumeAttempt - 1 : 0;
     _currentServers = List.from(widget.servers);
     _selectedServerIndex = _currentServers.isEmpty
         ? 0
@@ -289,6 +311,37 @@ class _PlayerScreenState extends State<PlayerScreen>
   // ── Resume / watch-history helpers ──────────────────────────────────
   // Position is read from the WebView <video> element and stored locally
   // via WatchHistoryService. Server/stream resolution is untouched.
+
+  /// True while the loading server is the saved last-played
+  /// server for this resume open.
+  bool get _isResumeServerLoading {
+    final id = widget.resumeServerConfigId;
+    if (id == null || id.isEmpty || _isOfflineMode) return false;
+    if (_selectedServerIndex < 0 ||
+        _selectedServerIndex >= _currentServers.length) {
+      return false;
+    }
+    return _currentServers[_selectedServerIndex].configId == id;
+  }
+
+  /// This resume attempt never reached playback (timeout,
+  /// failure, or backing out): record it once, so the next
+  /// open is attempt 2 with the shorter 10s watchdog.
+  void _countResumeAttemptFailed({bool force = false}) {
+    if (_resumeAttemptCounted || _playbackStarted) return;
+    if (!force && !_isResumeServerLoading) return;
+    _resumeAttemptCounted = true;
+    _resumeFailStreak++;
+    final id = widget.resumeServerConfigId;
+    if (id == null) return;
+    WatchHistoryService().recordLastServerResumeFailure(
+      movieId: widget.movie.id,
+      mediaType: widget.movie.mediaType,
+      season: _progressSeason,
+      episode: _progressEpisode,
+      serverConfigId: id,
+    );
+  }
 
   Future<void> _loadResumePosition() async {
     try {
@@ -526,6 +579,20 @@ class _PlayerScreenState extends State<PlayerScreen>
         // Finding 101: save the language actually selected, not
         // just the title's static dubbed flag.
         isHindiAudio: _isHindiAudio,
+        // Abdul 2026-12-31: remember which server is actually
+        // playing, so Resume reopens on this same server.
+        // Offline playback has no server; keep the saved one
+        // by passing the resume id back unchanged.
+        // Only a server that actually reached playback becomes
+        // the last-played server. A save during loading /
+        // switching / backing out keeps the previous one.
+        lastServerConfigId: (!_isOfflineMode && _playbackStarted)
+            ? (_selectedServerIndex >= 0 &&
+                    _selectedServerIndex < _currentServers.length
+                ? _currentServers[_selectedServerIndex].configId
+                : widget.resumeServerConfigId)
+            : widget.resumeServerConfigId,
+        lastServerResumeFails: _resumeFailStreak,
       ),
     );
   }
@@ -797,6 +864,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     _subscribedRoute = null;
     _progressTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    // Backing out of a resume that never started counts as a
+    // failed attempt: next open gets 10s, not 20s. Counted
+    // before the progress save so the save carries the streak.
+    _countResumeAttemptFailed();
     _saveProgressNow(force: true);
     try {
       _audioChannel.invokeMethod('setInterceptVolumeKeys', {'enabled': false});
@@ -993,6 +1064,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
       }
     }
+    // Playback really started: the resume-fail streak is over,
+    // and the next progress save records this server as the
+    // last-played one with a clean streak.
+    _resumeFailStreak = 0;
     _maybeApplyResumeSeek();
     _playbackStartInProgress = false;
     setState(() {
@@ -1149,6 +1224,12 @@ class _PlayerScreenState extends State<PlayerScreen>
             final idx = _currentServers.indexWhere(
                 (s) => (s.configId ?? s.url) == selectedKey);
             _selectedServerIndex = idx >= 0 ? idx : 0;
+            // Resume server already known-failed for this title
+            // and filtered out: that attempt is over, count it
+            // so it does not get a fresh 20s next open.
+            if (idx < 0 && selectedKey == widget.resumeServerConfigId) {
+              _countResumeAttemptFailed(force: true);
+            }
           }
         });
         _setupStreamingController();
@@ -1230,6 +1311,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         // screen until the watchdog/manual reload (Abdul:
         // "Server 2 reload baghair nahi aata", 2026-12-29).
         if (tappedRemoved && _streamingSetupDone) {
+          if (selectedKey == widget.resumeServerConfigId) {
+            _countResumeAttemptFailed(force: true);
+          }
           _switchServer(_selectedServerIndex, auto: true, force: true);
         }
       }
@@ -2190,7 +2274,15 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _startWatchdogTimer() {
     _loadWatchdogTimer?.cancel();
     final loadToken = _activeLoadToken;
-    _loadWatchdogTimer = Timer(const Duration(seconds: 9), () {
+    // Abdul 2026-12-31: resume on the last-played server gets
+    // 20s on the first attempt, 10s when he backs out and
+    // comes in again; every other server keeps 9s. After the
+    // time is up the existing auto-fallback changes server.
+    final watchdogSeconds = ResumeServerLogic.watchdogSeconds(
+      isResumeServer: _isResumeServerLoading,
+      resumeAttempt: widget.resumeAttempt,
+    );
+    _loadWatchdogTimer = Timer(Duration(seconds: watchdogSeconds), () {
       if (_activeUsesIframeWrapper && _hasLoadedSuccessfully) {
         // Iframe-wrapper server: playback inside the cross-origin
         // frame is invisible to the monitor, so no
@@ -2696,6 +2788,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     if (_playbackStarted) return;
+    // Leaving the last-played resume server without playback:
+    // count the attempt before fallback moves on.
+    _countResumeAttemptFailed();
     // Leaving this server: the next server's watchdog must not
     // inherit a stale start-in-progress flag (Finding 44).
     _playbackStartInProgress = false;

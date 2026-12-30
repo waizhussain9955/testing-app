@@ -8,6 +8,7 @@ import '../services/server_config_service.dart';
 import '../services/server_failure_memory.dart';
 import '../services/server_score_service.dart';
 import '../services/download_service.dart';
+import '../services/resume_server_logic.dart';
 import 'player_screen.dart';
 import 'provider_search_screen.dart';
 import '../services/firebase_service.dart';
@@ -742,6 +743,40 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
 
     final List<StreamServer> playerServers;
     final int initialServerIndex;
+    // Abdul 2026-12-31: Resume reopens on the server that was
+    // actually playing last time (saved in watch history for
+    // this exact title/episode), not today's ranked first.
+    // Explicit server taps (useGeneratedServers/preferred)
+    // always win over the saved server.
+    String? resumeServerConfigId;
+    var resumeAttempt = 1;
+    if (!useGeneratedServers && preferredConfigId == null) {
+      try {
+        final entry = await WatchHistoryService().getEntry(
+          _currentMovie.id,
+          mediaType: _currentMovie.mediaType,
+          season: isTv ? sNum : null,
+          episode: isTv ? epNum : null,
+        );
+        if (entry != null &&
+            !entry.isFinished &&
+            entry.positionSeconds >= 10 &&
+            entry.lastServerConfigId != null &&
+            entry.lastServerConfigId!.isNotEmpty &&
+            // Saved server belongs to the language it played
+            // in; a language toggle since then means a fresh
+            // ranked pick in the new language.
+            (entry.isHindiAudio == null ||
+                entry.isHindiAudio == languageHindi)) {
+          resumeServerConfigId = entry.lastServerConfigId;
+          resumeAttempt =
+              ResumeServerLogic.attemptFromFails(entry.lastServerResumeFails);
+        }
+      } catch (_) {
+        resumeServerConfigId = null;
+      }
+      if (!mounted) return;
+    }
     if (useGeneratedServers) {
       // A details-page Server button must open that exact server
       // first. The rest of the same-language generated pool stays
@@ -780,10 +815,19 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         hdHindiAvailable: languageHindi && _play4uHindiConfirmed,
       );
       final defaultConfigId = preferredConfigId ??
+          resumeServerConfigId ??
           _detailServers(hindi: languageHindi).firstOrNull?.configId;
       playerServers = generated;
       initialServerIndex =
           _preferredServerIndex(generated, defaultConfigId);
+    }
+
+    // Saved server no longer in today's pool (removed from
+    // backend): fall back to ranked first, no resume timing.
+    if (resumeServerConfigId != null &&
+        !playerServers.any((s) => s.configId == resumeServerConfigId)) {
+      resumeServerConfigId = null;
+      resumeAttempt = 1;
     }
 
     if (mounted) {
@@ -798,6 +842,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             episodeNumber: isTv ? epNum : null,
             initialHindiAudio: languageHindi,
             initialServerIndex: initialServerIndex,
+            resumeServerConfigId: resumeServerConfigId,
+            resumeAttempt: resumeAttempt,
             allEpisodes: isTv ? episodesToPass : null,
           ),
         ),
