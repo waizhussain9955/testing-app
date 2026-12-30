@@ -1301,6 +1301,18 @@ class DownloadService {
   /// in front of the user instead of trying the next link.
   /// Only a clear HTTP refusal rejects; a timeout/network error
   /// accepts, so slow data never blocks a working source.
+  /// Dead-source statuses: 401 (source login/cookie mangta hai,
+  /// Abdul 2026-12-30 dono downloads par aya), 403 quota/block,
+  /// 404/410 gone, 429 rate-limit, 5xx server dead. In par wahi
+  /// link dobara try karna bekar hai; dusra link/route lo.
+  static bool _isDeadSourceStatus(int code) =>
+      code == 401 ||
+      code == 403 ||
+      code == 404 ||
+      code == 410 ||
+      code == 429 ||
+      code >= 500;
+
   static Future<bool> _probeDirectMedia(String url) async {
     if (isHlsPlaylistUrl(url)) return true;
     final client = http.Client();
@@ -1312,11 +1324,7 @@ class DownloadService {
       final res =
           await client.send(req).timeout(const Duration(seconds: 8));
       unawaited(res.stream.listen((_) {}).cancel());
-      return res.statusCode != 403 &&
-          res.statusCode != 404 &&
-          res.statusCode != 410 &&
-          res.statusCode != 429 &&
-          res.statusCode < 500;
+      return !_isDeadSourceStatus(res.statusCode);
     } catch (_) {
       return true;
     } finally {
@@ -2421,7 +2429,8 @@ class DownloadService {
       }
 
       var response = await sendWithHeaders(withReferer: true);
-      if (response.statusCode == 403 && resumeOffset == 0) {
+      if ((response.statusCode == 403 || response.statusCode == 401) &&
+          resumeOffset == 0) {
         unawaited(response.stream.listen((_) {}).cancel());
         response = await sendWithHeaders(withReferer: false);
       }
@@ -2474,11 +2483,7 @@ class DownloadService {
         // Auto-try: user ko retry dabana na pare. Same language
         // + same quality mein fresh source, zyada se zyada 3 bar.
         if (item.autoRetryCount < 3 &&
-            (response.statusCode == 403 ||
-                response.statusCode == 404 ||
-                response.statusCode == 410 ||
-                response.statusCode == 429 ||
-                response.statusCode >= 500) &&
+            _isDeadSourceStatus(response.statusCode) &&
             !task.cancelRequested &&
             !task.pauseRequested) {
           item.autoRetryCount++;
@@ -2504,7 +2509,7 @@ class DownloadService {
         _activeTasks.remove(itemKey);
         item.status = DownloadStatus.failed;
         item.isCompleted = false;
-        item.speed = 'HTTP ${response.statusCode}';
+        item.speed = 'Source band';
         // A streaming playlist slipped through as a media URL: report it
         // honestly as "no direct MP4" instead of a generic failure.
         final isHlsContent =
@@ -2512,8 +2517,8 @@ class DownloadService {
         item.errorMessage = isHlsContent
             ? _noDirectMp4Message(item.isEpisode)
             : response.statusCode >= 400
-                ? 'Server returned HTTP ${response.statusCode}.'
-                : 'Invalid media content-type ($contentType).';
+                ? 'Is ${item.isHindiAudio ? 'Hindi' : 'English'} download ka source band mila. Thodi der baad Retry karo, app dusra source try karegi.'
+                : 'Ye file download ke qabil nahi mili. Retry karo, app dusra source try karegi.';
         _notify();
         await _saveToStorage();
         return DownloadResult(
@@ -4227,7 +4232,7 @@ class DownloadService {
       );
     }
     final movie = await _withImdbBackfill(item.movie);
-    final failedSource = (item.errorMessage ?? '').contains('HTTP')
+    final failedSource = item.status == DownloadStatus.failed
         ? item.sourceUrl?.split('#referer=').first
         : null;
     return startDownload(
