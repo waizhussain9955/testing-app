@@ -326,8 +326,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     return v.currentTime + ',' + d + ',' + (v.paused ? '1' : '0') + ',' + (v.ended ? '1' : '0');
   } catch(e) { return ''; }
 })()
-''').timeout(const Duration(seconds: 3), onTimeout: () => null);
-      final text = raw?.toString().replaceAll('"', '').trim() ?? '';
+''').timeout(const Duration(seconds: 3), onTimeout: () => '');
+      final text = raw.toString().replaceAll('"', '').trim();
       final parts = text.split(',');
       if (parts.length < 2) return null;
       final position = double.tryParse(parts[0]);
