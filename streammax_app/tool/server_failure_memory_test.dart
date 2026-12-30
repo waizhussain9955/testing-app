@@ -154,5 +154,29 @@ void main() {
     configId: 'vidzee',
   );
   check(entries.isEmpty, 'success clears failure');
+  // B9: versioned encode, legacy bare-map decode, record cap.
+  ServerFailureMemoryLogic.record(entries,
+      mediaType: 'movie', tmdbId: 1, season: 0, episode: 0,
+      configId: 'a', nowMs: now);
+  final encoded = ServerFailureMemoryLogic.encode(entries, now);
+  check(encoded.contains('"v":2'), 'encode writes format version');
+  check(
+      ServerFailureMemoryLogic.decode(
+              '{"movie|2|0|0|b":${now + 100000}}', now)
+          .length ==
+          1,
+      'legacy bare map still decodes');
+  check(
+      ServerFailureMemoryLogic.decode('{"v":99,"entries":{}}', now)
+          .isEmpty,
+      'unknown failure format = empty');
+  final many = <String, int>{};
+  for (var i = 0; i < 600; i++) {
+    ServerFailureMemoryLogic.record(many,
+        mediaType: 'movie', tmdbId: i, season: 0, episode: 0,
+        configId: 's$i', nowMs: now + i);
+  }
+  check(many.length == ServerFailureMemoryLogic.maxEntries,
+      'record caps entries');
   stdout.writeln('$_checks checks passed');
 }

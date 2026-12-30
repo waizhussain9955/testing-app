@@ -603,9 +603,29 @@ class ProfileTab extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Center(
-            child: Text(
-              'App Version: v${UpdateService.currentVersion} (Code ${UpdateService.currentVersionCode})',
-              style: TextStyle(color: Colors.grey[500], fontSize: 12),
+            // Finding 244: long-pressing the version is the only
+            // way to unlock the hidden Server Test tile below
+            // (session-only). Normal users never see it.
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: () {
+                if (ServerTestScreen.unlocked.value) return;
+                ServerTestScreen.unlocked.value = true;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Server Test unlocked for this session'),
+                    backgroundColor: Color(0xFF131720),
+                  ),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 12, vertical: 6),
+                child: Text(
+                  'App Version: v${UpdateService.currentVersion} (Code ${UpdateService.currentVersionCode})',
+                  style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 28),
@@ -615,18 +635,25 @@ class ProfileTab extends StatelessWidget {
             'Check for Updates',
             'Current version: v${UpdateService.currentVersion} (Tap to check)',
             onTap: () => UpdateService().checkUpdate(context, silent: false),
-            iconColor: const Color(0xFF00E676),
+            iconColor: const Color(0xFF8FA998),
           ),
-          _buildSettingTile(
-            Icons.speed_rounded,
-            'Server Test (TEST)',
-            'Naye servers phone par test karo',
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const ServerTestScreen(),
-              ),
-            ),
+          // Finding 244: hidden until unlocked (see version
+          // long-press above); never shown to normal users.
+          ValueListenableBuilder<bool>(
+            valueListenable: ServerTestScreen.unlocked,
+            builder: (context, unlocked, _) => unlocked
+                ? _buildSettingTile(
+                    Icons.speed_rounded,
+                    'Server Test (TEST)',
+                    'Naye servers phone par test karo',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ServerTestScreen(),
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
           ),
           _buildSettingTile(
             Icons.cast_rounded,
@@ -692,7 +719,7 @@ class ProfileTab extends StatelessWidget {
               parentalOn ? Icons.lock_rounded : Icons.lock_outline_rounded,
               'Parental Control (PIN Lock)',
               parentalOn ? 'Enabled (PIN protected)' : 'Disabled — Tap to set PIN',
-              iconColor: parentalOn ? const Color(0xFF00E676) : const Color(0xFFE50914),
+              iconColor: parentalOn ? const Color(0xFF8FA998) : const Color(0xFFE50914),
               onTap: () => _showParentalSheet(context),
             ),
           ),

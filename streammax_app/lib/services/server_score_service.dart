@@ -74,7 +74,12 @@ class ServerScoreService {
       }
       _loaded = true;
       // A Workers URL may have appeared in config since last run.
-      unawaited(_flushReports());
+      // Finding 239: flush on the same serial queue as record(),
+      // never beside it. An unqueued flush raced _enqueueReport:
+      // reports added (and cap-dropped) while its POST was in
+      // flight were then deleted as if sent, though they never
+      // left the phone.
+      _queue = _queue.then((_) => _flushReports()).catchError((_) {});
     }();
   }
 
@@ -185,10 +190,20 @@ class ServerScoreService {
       if (res.statusCode >= 200 && res.statusCode < 300) {
         // Finding 230: remove only the reports actually sent;
         // anything queued while the POST was in flight stays.
+        // Finding 239: match by content, never by position. At
+        // the 50-report cap, enqueues during the POST drop the
+        // oldest (already-sent) entries, so the queue shifts:
+        // sublist(sentCount) then deleted unsent reports at the
+        // tail. Removing one occurrence of each sent report
+        // leaves exactly the unsent ones, cap or no cap.
         final current = await _readQueue(prefs);
-        final remaining = current.length > queue.length
-            ? current.sublist(queue.length)
-            : <Map<String, Object?>>[];
+        final remaining = List<Map<String, Object?>>.from(current);
+        for (final sent in queue) {
+          final sentJson = jsonEncode(sent);
+          final at =
+              remaining.indexWhere((r) => jsonEncode(r) == sentJson);
+          if (at >= 0) remaining.removeAt(at);
+        }
         if (remaining.isEmpty) {
           await prefs.remove(_queueKey);
         } else {

@@ -101,6 +101,23 @@ void main() {
   check(parseUpdateBool('false'), false, 'string non-force');
   check(parseUpdateDouble('56.3') == 56.3, true, 'string size');
 
+  // Finding 242: changelog as a string must not kill the check.
+  check(
+      parseUpdateChangelog('Bug fixes').join('|') == 'Bug fixes',
+      true,
+      'string changelog');
+  check(
+      parseUpdateChangelog('- One\n• Two\n\nThree').join('|') ==
+          'One|Two|Three',
+      true,
+      'multiline bullet changelog');
+  check(
+      parseUpdateChangelog(['One', '', null, 2]).join('|') == 'One|2',
+      true,
+      'list changelog cleaned');
+  check(parseUpdateChangelog(null).isEmpty, true, 'null changelog');
+  check(parseUpdateChangelog(42).isEmpty, true, 'junk changelog');
+
   // Finding 84: fixed APK name + stale-APK recognition. The
   // remote version_name must never reach the file path, and only
   // our own update APKs are cleanup candidates.

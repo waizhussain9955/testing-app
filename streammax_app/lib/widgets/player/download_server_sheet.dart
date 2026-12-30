@@ -121,7 +121,7 @@ Future<void> showDownloadServerSheet({
                           title: extraRowTitle,
                           subtitle: extraRowSubtitle ?? '',
                           icon: Icons.translate_rounded,
-                          iconColor: const Color(0xFF00E676),
+                          iconColor: const Color(0xFF8FA998),
                           isPlaying: false,
                           onTap: () {
                             Navigator.pop(ctx);
@@ -137,7 +137,9 @@ Future<void> showDownloadServerSheet({
                         // straight to the download resolver.
                         final isWatchOnly = isHindiWatchServer(s);
                         return _DownloadServerRow(
-                          // Finding 98: visible position, not pool number.
+                          // Finding 98/240: visible position, not
+                          // pool number; extra row "Backup
+                          // Server (...)", kabhi "Server 6" nahi.
                           title: serverDisplayName(
                               s, visibleIndices.indexOf(idx)),
                           subtitle: isWatchOnly
@@ -148,7 +150,7 @@ Future<void> showDownloadServerSheet({
                                       : (onExtraRowTap != null
                                           ? 'Hindi Watch server — tap karne par Hindi seasons ki list khulegi'
                                           : 'Sirf streaming hai — is server se download nahi hoga, Auto ya dusra server chuno')))
-                              : 'Quality: ${s.quality}',
+                              : s.status != 'active' ? s.status : 'Quality: ${s.quality}',
                           icon: Icons.dns_rounded,
                           iconColor: isPlaying
                               ? const Color(0xFFE50914)

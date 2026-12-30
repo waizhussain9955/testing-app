@@ -56,6 +56,41 @@ bool parseUpdateBool(Object? value) {
   return false;
 }
 
+/// Soft changelog parse (finding 242): version.json is
+/// hand-edited, and writing `changelog` as one string instead
+/// of a list used to throw on the cast in AppUpdateInfo.fromJson
+/// and silently kill the whole update check. Accept a list, a
+/// single string, or newline/bullet-separated lines in a string;
+/// anything else degrades to no changelog, never a throw.
+List<String> parseUpdateChangelog(Object? value) {
+  String clean(String line) {
+    var text = line.trim();
+    for (final bullet in const ['- ', '• ', '* ']) {
+      if (text.startsWith(bullet)) {
+        text = text.substring(bullet.length).trim();
+        break;
+      }
+    }
+    return text;
+  }
+
+  if (value is List) {
+    return value
+        .where((e) => e != null)
+        .map((e) => clean(e.toString()))
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+  if (value is String) {
+    return value
+        .split('\n')
+        .map(clean)
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+  return const [];
+}
+
 /// Whether the downloaded byte count can be trusted as complete.
 ///
 /// - [expectedBytes]: exact size from version.json `file_size_bytes`

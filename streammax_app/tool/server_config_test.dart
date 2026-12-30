@@ -27,24 +27,29 @@ void main() {
   check(parsed != null, 'shipped servers.json parses');
   check(
     ids(parsed!.ordered(hindi: false)) ==
-        'bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,hexa,cinemaos,vidmeth,vidly,embedmaster,moviebox,vidcore,videasy,vidsrc-sh,vidup,play4u,vumeto,vidrift,ollyembed,vidsrc-pk,flaxmovies,apiplayer,nxsha,zxcstream,hdhub4u,netmirror,screenscape',
+        'bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,vidmeth,vidly,embedmaster,moviebox,vidcore,videasy,vidsrc-sh,vidup,play4u,vidrift,vidsrc-pk,apiplayer,nxsha,hdhub4u,netmirror,screenscape',
     'english visible5 bingeapi..beamcube, hindi tail last, disabled hidden',
   );
   check(
     ids(parsed.ordered(hindi: true)) ==
-        'play4u,vumeto,vidrift,ollyembed,vidsrc-pk,flaxmovies,apiplayer,nxsha,zxcstream,hdhub4u,embedmaster,moviebox,netmirror,screenscape,vidcore,vidup,bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,hexa,cinemaos,vidmeth,vidly,videasy,vidsrc-sh',
+        'play4u,vidrift,vidsrc-pk,apiplayer,nxsha,hdhub4u,embedmaster,moviebox,netmirror,screenscape,vidcore,vidup,bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,vidmeth,vidly,videasy,vidsrc-sh',
     'hindi visible5 play4u..vidsrc-pk, english tail last',
   );
+  // Built-in defaults are the offline fallback list; the shipped
+  // config may hide dead servers the defaults still carry, so
+  // only the visible-5 head must agree.
   check(
-    ids(ServerConfig.defaults.ordered(hindi: false)) ==
-        ids(parsed.ordered(hindi: false)),
-    'defaults match shipped english order',
+    ids(ServerConfig.defaults.ordered(hindi: false).take(5).toList()) ==
+        'bingeapi,streamflix,vidlink,xpass,beamcube',
+    'defaults english visible5 head',
   );
   check(
-    ids(ServerConfig.defaults.ordered(hindi: true)) ==
-        ids(parsed.ordered(hindi: true)),
-    'defaults match shipped hindi order',
+    parsed.byId('vidrift')!.healthStatusText ==
+        'Availability not confirmed for this server',
+    'B8 inconclusive health visible text',
   );
+  check(parsed.byId('bingeapi')!.quality == 'Auto',
+      'A12 blanket 1080p claim normalized to Auto');
 
   // URL templates fill exactly like the proven hardcoded URLs.
   check(
@@ -147,7 +152,11 @@ void main() {
     final map = s as Map<String, dynamic>;
     if (map['id'] == 'vidfast') map['enabled'] = false;
     if (map['id'] == 'netmirror') map['status'] = 'dead';
-    if (map['id'] == 'vidlink') map['status'] = 'slow';
+    if (map['id'] == 'vidlink') {
+      map['status'] = 'slow';
+      map['consecutiveFailures'] = 2;
+      map['lastLatencyMs'] = 9000;
+    }
   }
   final editedParsed = ServerConfig.tryParse(json.encode(edited));
   check(editedParsed != null, 'edited config parses');

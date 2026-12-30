@@ -52,7 +52,20 @@ class ServerConfigService {
   /// wait for this before first load, otherwise built-in defaults
   /// (ads ON) win the race against a backend ads-OFF switch.
   static final ValueNotifier<bool> settled = ValueNotifier<bool>(false);
+
+  /// Finding 238: bumps whenever [current] is replaced (cache or
+  /// fresh fetch), so ads/UI listening here react to a backend
+  /// switch in the same session instead of only on next launch.
+  static final ValueNotifier<int> configRevision = ValueNotifier<int>(0);
   static String? _currentBodyHash;
+
+  static void _setCurrent(ServerConfig config, String body) {
+    final hash = _hash(body);
+    if (identical(_current, config) && _currentBodyHash == hash) return;
+    _current = config;
+    _currentBodyHash = hash;
+    configRevision.value++;
+  }
 
   static String _hash(String body) {
     var h = 0x811c9dc5;
@@ -96,6 +109,28 @@ class ServerConfigService {
     return _loading ??= _load();
   }
 
+  /// Finding 238: how long ads may wait for the config round to
+  /// settle. The source chain is sequential and each source gets
+  /// an 8s fetch timeout (GitHub raw, then the mirror = up to
+  /// 16s; +Workers = 24s), so a flat 10s ads wait expired
+  /// mid-chain and preloaded with built-in defaults (ads ON)
+  /// before a backend ads-OFF in the mirror could land. Wait
+  /// for the whole chain, plus slack for the cache read.
+  static Duration get settledWaitTimeout =>
+      Duration(seconds: sourceUrls().length * 8 + 2);
+
+  /// Waits until the current config round settles (or the whole
+  /// source chain has had its chance), whichever comes first.
+  /// Never throws: on timeout the caller proceeds with whatever
+  /// config stands, and the configRevision listener still
+  /// applies a late backend switch in-session.
+  static Future<void> waitForSettled() async {
+    if (settled.value) return;
+    try {
+      await ensureLoaded().timeout(settledWaitTimeout);
+    } catch (_) {}
+  }
+
   static Future<void> _load() async {
     var fetchSucceeded = false;
     try {
@@ -118,21 +153,7 @@ class ServerConfigService {
                 nowMs: DateTime.now().millisecondsSinceEpoch,
               );
           if (parsed != null && usable) {
-            // Finding 227: a lagging mirror (any non-canonical source)
-      // must not overwrite a same-version config we already hold
-      // with different content; only the canonical first source
-      // may replace same-version content (ads switch edits).
-      if (sourceIndex > 0 &&
-          parsed.version == _current.version &&
-          _currentBodyHash != null &&
-          _hash(res.body) != _currentBodyHash) {
-        debugPrint('[ServerConfig] $url same-version mirror '
-            'differs, keeping current');
-        return _FetchOutcome.settledOlder;
-      }
-      _current = parsed;
-      _currentBodyHash = _hash(res.body);
-            _currentBodyHash = _hash(cached);
+            _setCurrent(parsed, cached);
           } else {
             debugPrint(
               '[ServerConfig] cached config stale/old, using defaults',
@@ -219,7 +240,19 @@ class ServerConfigService {
         );
         return _FetchOutcome.settledOlder;
       }
-      _current = parsed;
+      // Finding 227: a lagging mirror (any non-canonical source)
+      // must not overwrite a same-version config we already hold
+      // with different content; only the canonical first source
+      // may replace same-version content (ads switch edits).
+      if (sourceIndex > 0 &&
+          parsed.version == _current.version &&
+          _currentBodyHash != null &&
+          _hash(res.body) != _currentBodyHash) {
+        debugPrint('[ServerConfig] $url same-version mirror '
+            'differs, keeping current');
+        return _FetchOutcome.settledOlder;
+      }
+      _setCurrent(parsed, res.body);
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_cacheKey, res.body);

@@ -869,7 +869,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: BorderSide(
-            color: (ok ? const Color(0xFF00E676) : const Color(0xFFE50914))
+            color: (ok ? const Color(0xFF8FA998) : const Color(0xFFE50914))
                 .withValues(alpha: 0.5),
             width: 1.0,
           ),
@@ -914,7 +914,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     final s = season.clamp(1, 8).toString().padLeft(2, '0');
     return StreamServer(
       id: 9002,
-      name: '🇮🇳 Hindi — HDHub4u Watch (Season $season Full)',
+      name: 'Hindi — HDHub4u Watch (Season $season Full)',
       quality: 'Hindi',
       url: 'https://hdplay4u.tv/series/tt0944947/s-$s',
       configId: 'hdhub4u',
@@ -969,8 +969,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     final e = episode.toString().padLeft(2, '0');
     return StreamServer(
       id: 9003,
-      name: '🇮🇳 HD Hindi',
-      quality: '1080p HD',
+      name: 'HD Hindi',
+      quality: 'Auto',
       url: 'https://play4u.org/series/$imdb/s-$s/ep-$e',
       configId: 'play4u',
     );
@@ -1028,12 +1028,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       season: episode.seasonNumber,
       episode: episode.episodeNumber,
     );
+    final hindiAudio = _isHindiAudio; // 239: captured target
     final servers = ApiService.generateServers(
       _currentMovie.id,
       isTv: _currentMovie.mediaType == 'tv',
       season: episode.seasonNumber,
       episode: episode.episodeNumber,
-      isHindiAudio: _isHindiAudio,
+      isHindiAudio: hindiAudio,
       originalLanguage: _currentMovie.originalLanguage,
       imdbId: _currentMovie.imdbId,
       hdHindiAvailable: hdHindiAvailable,
@@ -1044,21 +1045,26 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       servers: servers,
       currentServerIndex: -1,
       extraRowTitle:
-          _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,
+          _isGameOfThrones ? 'Hindi — All Seasons Full Episodes' : null,
       extraRowSubtitle:
           'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
       onExtraRowTap: _isGameOfThrones ? _openHindiProviders : null,
-      onWatchOnlyTap: _isGameOfThrones
-          ? () => _downloadHindiEpisode(
-                episode.seasonNumber,
-                episode.episodeNumber,
-                'S${episode.seasonNumber} E${episode.episodeNumber} Hindi: ${episode.name}',
-              )
-          : () => _downloadHdHindiEpisode(
-                episode.seasonNumber,
-                episode.episodeNumber,
-                'S${episode.seasonNumber} E${episode.episodeNumber} Hindi: ${episode.name}',
-              ),
+      // 239: the Hindi watch-only shortcut only exists when the
+      // download target IS Hindi; an English target must never
+      // silently download the Hindi episode instead.
+      onWatchOnlyTap: !hindiAudio
+          ? null
+          : _isGameOfThrones
+              ? () => _downloadHindiEpisode(
+                    episode.seasonNumber,
+                    episode.episodeNumber,
+                    'S${episode.seasonNumber} E${episode.episodeNumber} Hindi: ${episode.name}',
+                  )
+              : () => _downloadHdHindiEpisode(
+                    episode.seasonNumber,
+                    episode.episodeNumber,
+                    'S${episode.seasonNumber} E${episode.episodeNumber} Hindi: ${episode.name}',
+                  ),
       onSelectServer: (server, index) async {
         if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);
@@ -1099,7 +1105,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                 episode: episode.episodeNumber,
                 episodeTitle:
                     'S${episode.seasonNumber} E${episode.episodeNumber}: ${episode.name}',
-                isHindiAudio: _isHindiAudio,
+                isHindiAudio: hindiAudio,
               )
             : await DownloadService().startDownloadFromServer(
                 _currentMovie,
@@ -1108,7 +1114,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                 episode: episode.episodeNumber,
                 episodeTitle:
                     'S${episode.seasonNumber} E${episode.episodeNumber}: ${episode.name}',
-                isHindiAudio: _isHindiAudio,
+                isHindiAudio: hindiAudio,
               );
         if (!mounted) return;
         messenger.hideCurrentSnackBar();
@@ -1188,21 +1194,23 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       servers: servers,
       currentServerIndex: -1,
       extraRowTitle:
-          _isGameOfThrones ? '🇮🇳 Hindi — All Seasons Full Episodes' : null,
+          _isGameOfThrones ? 'Hindi — All Seasons Full Episodes' : null,
       extraRowSubtitle:
           'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
       onExtraRowTap: _isGameOfThrones ? _openHindiProviders : null,
-      onWatchOnlyTap: _isGameOfThrones
-          ? () => _downloadHindiEpisode(
-                season,
-                1,
-                'S$season E1 Hindi',
-              )
-          : () => _downloadHdHindiEpisode(
-                season,
-                1,
-                'S$season E1 Hindi',
-              ),
+      onWatchOnlyTap: !hindiAudio
+          ? null
+          : _isGameOfThrones
+              ? () => _downloadHindiEpisode(
+                    season,
+                    1,
+                    'S$season E1 Hindi',
+                  )
+              : () => _downloadHdHindiEpisode(
+                    season,
+                    1,
+                    'S$season E1 Hindi',
+                  ),
       onSelectServer: (server, index) async {
         if (!mounted) return;
         if (DownloadService().isSeasonQueueRunning) {
@@ -1344,7 +1352,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               const Icon(Icons.star_rounded, color: Colors.black, size: 13),
                               const SizedBox(width: 2),
                               Text(
-                                _currentMovie.rating.toStringAsFixed(1),
+                                _currentMovie.rating > 0 ? _currentMovie.rating.toStringAsFixed(1) : 'N/A',
                                 style: const TextStyle(
                                   color: Colors.black,
                                   fontWeight: FontWeight.bold,
@@ -1355,7 +1363,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           ),
                         ),
                         Text(
-                          _currentMovie.year.isNotEmpty ? _currentMovie.year : '2024',
+                          _currentMovie.year.isNotEmpty ? _currentMovie.year : '—',
                           style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 13, fontWeight: FontWeight.w500),
                         ),
                         Container(
@@ -1366,7 +1374,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             borderRadius: BorderRadius.circular(5),
                           ),
                           child: Text(
-                            isTv ? 'TV SERIES' : '1080p FULL HD',
+                            isTv ? 'TV SERIES' : 'MOVIE',
                             style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 10.5, fontWeight: FontWeight.bold),
                           ),
                         ),
@@ -1382,20 +1390,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               'Coming Soon',
                               style: TextStyle(color: Colors.orange, fontSize: 10.5, fontWeight: FontWeight.bold),
                             ),
-                          )
-                        else
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF00C853).withValues(alpha: 0.18),
-                              border: Border.all(color: const Color(0xFF00C853), width: 0.8),
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: const Text(
-                              'Stream Ready',
-                              style: TextStyle(color: Color(0xFF00E676), fontSize: 10.5, fontWeight: FontWeight.bold),
-                            ),
                           ),
+                        // A12: no 'Stream Ready' badge — availability
+                        // is only proven when a server actually plays.
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -1411,7 +1408,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.language_rounded, color: Color(0xFF00E676), size: 18),
+                            const Icon(Icons.language_rounded, color: Color(0xFF8FA998), size: 18),
                             const SizedBox(width: 8),
                             const Text(
                               'Language: ',
@@ -1420,13 +1417,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF00E676).withValues(alpha: 0.15),
+                                color: const Color(0xFF8FA998).withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFF00E676)),
+                                border: Border.all(color: const Color(0xFF8FA998)),
                               ),
                               child: const Text(
-                                '🇵🇰 Urdu (Original Audio)',
-                                style: TextStyle(color: Color(0xFF00E676), fontWeight: FontWeight.bold, fontSize: 12),
+                                'Urdu (Original Audio)',
+                                style: TextStyle(color: Color(0xFF8FA998), fontWeight: FontWeight.bold, fontSize: 12),
                               ),
                             ),
                           ],
@@ -1490,7 +1487,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                                   'ml' => 'Original (Malayalam)',
                                                   _ => 'Original Audio',
                                                 }
-                                              : '🇬🇧 English Audio',
+                                              : 'English Audio',
                                           style: TextStyle(
                                             color: !_isHindiAudio ? Colors.white : const Color(0xFF9EA3AE),
                                             fontSize: 12,
@@ -1516,7 +1513,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                       ),
                                       child: Center(
                                         child: Text(
-                                          '🇮🇳 Hindi Dubbed',
+                                          'Hindi Dubbed',
                                           style: TextStyle(
                                             color: _isHindiAudio ? Colors.white : const Color(0xFF9EA3AE),
                                             fontSize: 12,
@@ -1556,7 +1553,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                 border: Border.all(color: const Color(0xFFE50914)),
                               ),
                               child: const Text(
-                                '🇮🇳 Hindi (Original Audio)',
+                                'Hindi (Original Audio)',
                                 style: TextStyle(color: Color(0xFFE50914), fontWeight: FontWeight.bold, fontSize: 12),
                               ),
                             ),
@@ -1587,7 +1584,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                 border: Border.all(color: const Color(0xFFE50914)),
                               ),
                               child: const Text(
-                                '🇮🇳 Hindi (Original Audio)',
+                                'Hindi (Original Audio)',
                                 style: TextStyle(color: Color(0xFFE50914), fontWeight: FontWeight.bold, fontSize: 12),
                               ),
                             ),
@@ -1677,7 +1674,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               return OutlinedButton.icon(
                                 icon: Icon(
                                   isDownloaded ? Icons.check_circle_rounded : Icons.file_download_outlined,
-                                  color: isDownloaded ? const Color(0xFF00E676) : Colors.white,
+                                  color: isDownloaded ? const Color(0xFF8FA998) : Colors.white,
                                   size: 20,
                                 ),
                                 label: Text(
@@ -1687,14 +1684,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                           ? 'Saved'
                                           : 'Download',
                                   style: TextStyle(
-                                    color: isDownloaded ? const Color(0xFF00E676) : Colors.white,
+                                    color: isDownloaded ? const Color(0xFF8FA998) : Colors.white,
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,
                                   ),
                                 ),
                                 style: OutlinedButton.styleFrom(
                                   side: BorderSide(
-                                    color: isDownloaded ? const Color(0xFF00C853) : const Color(0xFF2B3244),
+                                    color: isDownloaded ? const Color(0xFF5F7A6A) : const Color(0xFF2B3244),
                                     width: 1.2,
                                   ),
                                   backgroundColor: const Color(0xFF131720),
@@ -1733,14 +1730,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         behavior: SnackBarBehavior.floating,
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(10),
-                                          side: BorderSide(color: const Color(0xFF00E676).withValues(alpha: 0.4), width: 1.0),
+                                          side: BorderSide(color: const Color(0xFF8FA998).withValues(alpha: 0.4), width: 1.0),
                                         ),
                                         margin: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
                                         backgroundColor: const Color(0xF0131720),
                                         content: const Row(
                                           mainAxisAlignment: MainAxisAlignment.center,
                                           children: [
-                                            Icon(Icons.check_circle_outline_rounded, color: Color(0xFF00E676), size: 18),
+                                            Icon(Icons.check_circle_outline_rounded, color: Color(0xFF8FA998), size: 18),
                                             SizedBox(width: 8),
                                             Text('Saved offline in "My Downloads" tab.', style: TextStyle(color: Colors.white, fontSize: 13)),
                                           ],
@@ -1809,7 +1806,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(10),
                                           side: BorderSide(
-                                            color: (result.isOk ? const Color(0xFF00E676) : const Color(0xFFE50914)).withValues(alpha: 0.5),
+                                            color: (result.isOk ? const Color(0xFF8FA998) : const Color(0xFFE50914)).withValues(alpha: 0.5),
                                             width: 1.0,
                                           ),
                                         ),
@@ -1819,7 +1816,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                           children: [
                                             Icon(
                                               result.isOk ? Icons.file_download_done_rounded : Icons.error_outline_rounded,
-                                              color: result.isOk ? const Color(0xFF00E676) : const Color(0xFFE50914),
+                                              color: result.isOk ? const Color(0xFF8FA998) : const Color(0xFFE50914),
                                               size: 18,
                                             ),
                                             const SizedBox(width: 8),
@@ -1835,7 +1832,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                         action: result.outcome == DownloadOutcome.noSourceAvailable
                                             ? SnackBarAction(
                                                 label: 'Providers',
-                                                textColor: const Color(0xFF00E676),
+                                                textColor: const Color(0xFF8FA998),
                                                 onPressed: () {
                                                   navigator.push(
                                                     MaterialPageRoute(
@@ -1912,7 +1909,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                       child: OutlinedButton.icon(
                         icon: const Icon(
                           Icons.storage_rounded,
-                          color: Color(0xFF00E676),
+                          color: Color(0xFF8FA998),
                           size: 20,
                         ),
                         label: Text(
@@ -1921,7 +1918,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           // (verified 2026-12-18), so Hindi full episodes
                           // come from Providers dual-audio season packs.
                           _isGameOfThrones
-                              ? '🇮🇳 Hindi — All Seasons Full Episodes'
+                              ? 'Hindi — All Seasons Full Episodes'
                               : 'Providers — Dual Audio Downloads',
                           style: TextStyle(
                             color: Colors.white,
@@ -1931,7 +1928,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         ),
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(
-                            color: Color(0xFF00C853),
+                            color: Color(0xFF5F7A6A),
                             width: 1.2,
                           ),
                           backgroundColor: const Color(0xFF131720),
@@ -2014,13 +2011,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                 : _downloadSeason,
                             icon: const Icon(
                               Icons.download_for_offline_outlined,
-                              color: Color(0xFF00E676),
+                              color: Color(0xFF8FA998),
                               size: 16,
                             ),
                             label: const Text(
                               'Download season',
                               style: TextStyle(
-                                color: Color(0xFF00E676),
+                                color: Color(0xFF8FA998),
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -2287,7 +2284,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                       epDownload.isCompleted) {
                                     return const Icon(
                                       Icons.check_circle_rounded,
-                                      color: Color(0xFF00E676),
+                                      color: Color(0xFF8FA998),
                                       size: 24,
                                     );
                                   }

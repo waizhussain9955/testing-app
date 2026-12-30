@@ -457,6 +457,7 @@ class DownloadService {
       ValueNotifier<List<DownloadItem>>([]);
   List<DownloadItem> get items => downloadsNotifier.value;
   bool _isInitialized = false;
+  Future<void>? _initFuture; // A1 single-flight background init
 
   final Map<String, _ActiveDownloadTask> _activeTasks = {};
 
@@ -595,6 +596,8 @@ class DownloadService {
   int? _activeSeasonQueueId;
   int? _seasonQueueMovieId;
   int? _seasonQueueSeason;
+  String? _seasonQueueMediaType; // 239: exact target identity
+  bool? _seasonQueueHindi;
   bool _seasonQueueCancelRequested = false;
 
   bool get isSeasonQueueRunning => _activeSeasonQueueId != null;
@@ -608,26 +611,39 @@ class DownloadService {
           i.status == DownloadStatus.queued &&
           i.isEpisode &&
           i.movie.id == _seasonQueueMovieId &&
-          i.seasonNumber == _seasonQueueSeason);
+          i.seasonNumber == _seasonQueueSeason &&
+          (_seasonQueueMediaType == null ||
+              i.movie.mediaType == _seasonQueueMediaType) &&
+          (_seasonQueueHindi == null ||
+              i.isHindiAudio == _seasonQueueHindi));
 
   /// Stops the running season queue before its next episode and
   /// cancels that season's still-queued episode downloads.
   /// Episodes already downloading keep going.
   Future<void> cancelSeasonQueue() async {
+    await init();
     if (!isSeasonQueueRunning && _seasonQueueMovieId == null) return;
     _seasonQueueCancelRequested = true;
+    // 239: cancel only this queue's exact target (same title +
+    // season + media type + language), never the other language's
+    // queued episodes of the same season.
     final queued = items
         .where((i) =>
             i.status == DownloadStatus.queued &&
             i.isEpisode &&
             i.movie.id == _seasonQueueMovieId &&
-            i.seasonNumber == _seasonQueueSeason)
+            i.seasonNumber == _seasonQueueSeason &&
+            (_seasonQueueMediaType == null ||
+                i.movie.mediaType == _seasonQueueMediaType) &&
+            (_seasonQueueHindi == null ||
+                i.isHindiAudio == _seasonQueueHindi))
         .toList();
     for (final item in queued) {
       await cancelDownload(item.movie.id,
           season: item.seasonNumber,
           episode: item.episodeNumber,
-          isHindiAudio: item.isHindiAudio);
+          isHindiAudio: item.isHindiAudio,
+          mediaType: item.movie.mediaType);
     }
     _notify();
   }
@@ -635,13 +651,15 @@ class DownloadService {
   /// Cancels every resolving/queued/downloading item and stops
   /// the season queue. Completed and paused items are kept.
   Future<void> cancelAllDownloads() async {
+    await init();
     _seasonQueueCancelRequested = true;
     final targets = items.where((i) => i.isActive).toList();
     for (final item in targets) {
       await cancelDownload(item.movie.id,
           season: item.seasonNumber,
           episode: item.episodeNumber,
-          isHindiAudio: item.isHindiAudio);
+          isHindiAudio: item.isHindiAudio,
+          mediaType: item.movie.mediaType);
     }
     _notify();
   }
@@ -894,18 +912,18 @@ class DownloadService {
   /// against [DownloadItem.totalBytes]; HLS folders must contain
   /// every segment their local playlists reference, with segment
   /// bytes matching the recorded total.
-  _CompletedCheck _verifyCompletedItem(DownloadItem item) {
+  Future<_CompletedCheck> _verifyCompletedItem(DownloadItem item) async {
     try {
       final lp = item.localPath;
       if (lp == null || lp.isEmpty) return _CompletedCheck.missing;
       final file = File(lp);
-      if (!file.existsSync() || file.lengthSync() <= 0) {
+      if (!await file.exists() || await file.length() <= 0) {
         return _CompletedCheck.missing;
       }
       if (lp.toLowerCase().endsWith('.m3u8')) {
         final dir = file.parent;
-        if (!dir.existsSync()) return _CompletedCheck.missing;
-        final masterText = file.readAsStringSync();
+        if (!await dir.exists()) return _CompletedCheck.missing;
+        final masterText = await file.readAsString();
         final playlists = <File>[File('${dir.path}/video.m3u8')];
         // Every local playlist the master references (audio +
         // subtitle tracks, finding 76) must verify too.
@@ -919,18 +937,17 @@ class DownloadService {
         var segmentCount = 0;
         var segmentBytes = 0;
         for (final playlist in playlists) {
-          if (!playlist.existsSync() || playlist.lengthSync() <= 0) {
+          if (!await playlist.exists() || await playlist.length() <= 0) {
             return _CompletedCheck.missing;
           }
-          for (final line in playlist.readAsStringSync().split('\n')) {
+          for (final line in (await playlist.readAsString()).split('\n')) {
             final name = line.trim();
             if (name.isEmpty || name.startsWith('#')) continue;
             final segment = File('${dir.path}/$name');
-            if (!segment.existsSync() || segment.lengthSync() <= 0) {
-              return _CompletedCheck.missing;
-            }
+            final segLen = await segment.exists() ? await segment.length() : 0;
+            if (segLen <= 0) return _CompletedCheck.missing;
             segmentCount++;
-            segmentBytes += segment.lengthSync();
+            segmentBytes += segLen;
           }
         }
         if (segmentCount == 0) return _CompletedCheck.missing;
@@ -941,7 +958,7 @@ class DownloadService {
         return _CompletedCheck.ok;
       }
       if (item.totalBytes > 0 &&
-          file.lengthSync() < item.totalBytes * 0.99) {
+          await file.length() < item.totalBytes * 0.99) {
         return _CompletedCheck.truncated;
       }
       return _CompletedCheck.ok;
@@ -951,8 +968,14 @@ class DownloadService {
   }
 
   /// Initialize and load saved downloads from local persistent storage.
-  Future<void> init() async {
-    if (_isInitialized) return;
+  Future<void> init() {
+    if (_isInitialized) return Future<void>.value();
+    return _initFuture ??= _initInner().whenComplete(() {
+      if (!_isInitialized) _initFuture = null; // failed: retryable
+    });
+  }
+
+  Future<void> _initInner() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedList = prefs.getStringList(_storageKey) ?? [];
@@ -977,7 +1000,7 @@ class DownloadService {
             // existence. A missing or truncated file keeps its
             // record as a clear re-download state instead of
             // vanishing, and orphan HLS folders are cleaned up.
-            final check = _verifyCompletedItem(item);
+            final check = await _verifyCompletedItem(item);
             if (check == _CompletedCheck.ok) {
               loadedItems.add(item);
             } else {
@@ -1068,6 +1091,7 @@ class DownloadService {
           season: item.seasonNumber,
           episode: item.episodeNumber,
           isHindiAudio: item.isHindiAudio,
+          mediaType: item.movie.mediaType,
         );
       } catch (e) {
         debugPrint('[DownloadService] Auto-resume failed: $e');
@@ -1110,6 +1134,12 @@ class DownloadService {
   bool _batteryPromptInFlight = false;
   bool _foregroundServiceRunning = false;
   String _lastNotificationKey = '';
+  // Finding 241: notification speed purani atki rehti thi.
+  String _lastNotificationBaseKey = '';
+  DateTime? _lastNotificationSentAt;
+  Timer? _notificationRefreshTimer;
+  int _lastNotificationBytes = -1;
+  DateTime? _lastNotificationBytesAt;
 
   DateTime? _lastNotifyAt;
   Timer? _notifyTimer;
@@ -1145,6 +1175,12 @@ class DownloadService {
             i.status == DownloadStatus.resolving)
         .toList();
     if (active.isEmpty) {
+      _notificationRefreshTimer?.cancel();
+      _notificationRefreshTimer = null;
+      _lastNotificationBaseKey = '';
+      _lastNotificationSentAt = null;
+      _lastNotificationBytes = -1;
+      _lastNotificationBytesAt = null;
       if (_foregroundServiceRunning) {
         _foregroundServiceRunning = false;
         _lastNotificationKey = '';
@@ -1157,22 +1193,59 @@ class DownloadService {
       }
       return;
     }
+    // Finding 241: periodic refresh while anything is active,
+    // so a stalled download (no chunks = no _notify) still gets
+    // its notification corrected instead of showing the last
+    // speed forever.
+    _notificationRefreshTimer ??=
+        Timer.periodic(const Duration(seconds: 5), (_) {
+      // Only refresh a running service; a failed start retries
+      // on the next download notify, not every 5s (the native
+      // start asks the notification permission).
+      if (_foregroundServiceRunning) _syncForegroundService();
+    });
     final first = active.first;
     final percent = (first.progress * 100).round().clamp(0, 100);
     final title = active.length == 1
         ? 'Downloading ${first.movie.title}'
         : 'Downloading ${active.length} titles';
+    final now = DateTime.now();
+    if (first.receivedBytes != _lastNotificationBytes) {
+      _lastNotificationBytes = first.receivedBytes;
+      _lastNotificationBytesAt = now;
+    }
+    final stalled = first.status == DownloadStatus.downloading &&
+        _lastNotificationBytesAt != null &&
+        now.difference(_lastNotificationBytesAt!) >=
+            const Duration(seconds: 10);
     final text = first.status == DownloadStatus.resolving
         ? 'Preparing download...'
         : first.status == DownloadStatus.queued
             ? 'Queued — will start automatically'
-            : '$percent% • ${first.speed}';
-    // Throttle: key on title + integer percent + status only, NOT on the
-    // speed text (which changes on every chunk). At most ~100 updates
-    // per download reach Android.
-    final key = '$title|$percent|${first.status}';
-    if (_foregroundServiceRunning && key == _lastNotificationKey) return;
+            : stalled
+                ? '$percent% • Waiting for data...'
+                : '$percent% • ${first.speed}';
+    // Finding 241: key includes the speed text. Keying only on
+    // title+percent+status froze the speed at whatever it was
+    // when the percent last changed (minutes on a big file).
+    // Percent/status/title changes send at once; a speed-only
+    // change sends at most every 3s, and the periodic refresh
+    // above guarantees the trailing update lands.
+    final baseKey = '$title|$percent|${first.status}';
+    final key = '$baseKey|$text';
+    if (_foregroundServiceRunning && key == _lastNotificationKey) {
+      return;
+    }
+    if (_foregroundServiceRunning &&
+        baseKey == _lastNotificationBaseKey &&
+        _lastNotificationSentAt != null &&
+        now.difference(_lastNotificationSentAt!) <
+            const Duration(seconds: 3)) {
+      return;
+    }
     _lastNotificationKey = key;
+    _lastNotificationBaseKey = baseKey;
+    _lastNotificationSentAt = now;
     final method = _foregroundServiceRunning ? 'update' : 'start';
     // Finding 68: 'start' asks the notification permission first
     // (MainActivity). The battery-exemption prompt deliberately
@@ -1190,6 +1263,8 @@ class DownloadService {
     }).catchError((_) {
       _foregroundServiceRunning = false;
       _lastNotificationKey = '';
+      _lastNotificationBaseKey = '';
+      _lastNotificationSentAt = null;
       return null;
     });
   }
@@ -1634,6 +1709,9 @@ class DownloadService {
     }
     _preparingKeys.add(itemKey);
     try {
+      // A1: background launch init must land before the list is
+      // read/mutated, or restored items could be overwritten.
+      await init();
       return await _prepareDownloadInner(
         movie,
         downloadUrl: downloadUrl,
@@ -1679,7 +1757,7 @@ class DownloadService {
       // Finding 75: alreadyCompleted only for a verified file; a
       // missing/truncated one falls through to re-download below.
       if (existing.isCompleted &&
-          _verifyCompletedItem(existing) == _CompletedCheck.ok) {
+          await _verifyCompletedItem(existing) == _CompletedCheck.ok) {
         return (
           item: null,
           blocked: const DownloadResult(
@@ -1751,9 +1829,12 @@ class DownloadService {
         (existing.status == DownloadStatus.failed ||
             existing.status == DownloadStatus.cancelled ||
             (existing.isCompleted &&
-                _verifyCompletedItem(existing) != _CompletedCheck.ok))) {
+                await _verifyCompletedItem(existing) != _CompletedCheck.ok))) {
       await removeDownload(movie.id,
-          season: season, episode: episode, isHindiAudio: isHindiAudio);
+          season: season,
+          episode: episode,
+          isHindiAudio: isHindiAudio,
+          mediaType: movie.mediaType);
     }
 
     // Episodes keep the original show title on the stored Movie (MovieBox
@@ -2432,22 +2513,36 @@ class DownloadService {
       }
 
       var resumeOffset = 0;
+      String? resumeEtag;
+      String? resumeLastModified;
+      var resumeTotal = 0;
       if (partFile.existsSync()) {
         resumeOffset = partFile.lengthSync();
         // A .part may only resume from the SAME source it started
         // from. If the resolver now returns a different URL/encode,
         // appending would corrupt the file: start fresh instead.
+        // D3: URL alone is not identity — the stored ETag /
+        // Last-Modified / total are checked against the resume
+        // response below (If-Range + explicit validation).
         var sameSource = false;
         try {
           if (partMetaFile.existsSync()) {
             final meta = json.decode(await partMetaFile.readAsString());
-            sameSource = meta is Map && meta['url'] == cleanUrl;
+            if (meta is Map && meta['url'] == cleanUrl) {
+              sameSource = true;
+              resumeEtag = meta['etag']?.toString();
+              resumeLastModified = meta['lastModified']?.toString();
+              resumeTotal = (meta['totalBytes'] as num?)?.toInt() ?? 0;
+            }
           }
         } catch (_) {}
-        if (!sameSource) {
+        if (!sameSource || (resumeTotal > 0 && resumeOffset > resumeTotal)) {
           await _safeDeleteFile(partFile);
           await _safeDeleteFile(partMetaFile);
           resumeOffset = 0;
+          resumeEtag = null;
+          resumeLastModified = null;
+          resumeTotal = 0;
         }
       }
 
@@ -2478,13 +2573,20 @@ class DownloadService {
         }
         if (resumeOffset > 0) {
           request.headers['Range'] = 'bytes=$resumeOffset-';
+          // D3: If-Range — server returns 200 (full file) instead
+          // of a splice if the entity changed since the .part.
+          final validator = (resumeEtag != null && resumeEtag!.isNotEmpty)
+              ? resumeEtag
+              : resumeLastModified;
+          if (validator != null && validator.isNotEmpty) {
+            request.headers['If-Range'] = validator;
+          }
         }
         return client.send(request).timeout(const Duration(seconds: 15));
       }
 
       var response = await sendWithHeaders(withReferer: true);
-      if ((response.statusCode == 403 || response.statusCode == 401) &&
-          resumeOffset == 0) {
+      if (response.statusCode == 403 || response.statusCode == 401) {
         unawaited(response.stream.listen((_) {}).cancel());
         response = await sendWithHeaders(withReferer: false);
       }
@@ -2506,7 +2608,7 @@ class DownloadService {
           }
         } catch (_) {}
         client.close();
-        if (metaTotal > 0 && resumeOffset >= metaTotal) {
+        if (metaTotal > 0 && resumeOffset == metaTotal) {
           await partFile.rename(finalPath);
           await _safeDeleteFile(partMetaFile);
           if (identical(_activeTasks[itemKey], task)) {
@@ -2635,6 +2737,61 @@ class DownloadService {
         }
       }
 
+      // D3: resume identity validation. If the entity changed
+      // (ETag differs) or the total size differs from the .part
+      // meta, appending would splice two encodes: discard the
+      // .part and fresh-try another source, same language.
+      if (resumeOffset > 0 && response.statusCode == 206) {
+        final responseEtag = response.headers['etag'];
+        final rangeHeader = response.headers['content-range'] ?? '';
+        final totalMatch = RegExp(r'/(\d+)\s*$').firstMatch(rangeHeader);
+        final responseTotal =
+            totalMatch == null ? 0 : int.tryParse(totalMatch.group(1)!) ?? 0;
+        final etagMismatch = resumeEtag != null &&
+            resumeEtag!.isNotEmpty &&
+            responseEtag != null &&
+            responseEtag.isNotEmpty &&
+            responseEtag != resumeEtag;
+        final totalMismatch =
+            resumeTotal > 0 && responseTotal > 0 && responseTotal != resumeTotal;
+        if (etagMismatch || totalMismatch) {
+          client.close();
+          if (identical(_activeTasks[itemKey], task)) {
+            _activeTasks.remove(itemKey);
+          }
+          await _safeDeleteFile(partFile);
+          await _safeDeleteFile(partMetaFile);
+          if (item.autoRetryCount < 3 &&
+              !task.cancelRequested &&
+              !task.pauseRequested) {
+            item.autoRetryCount++;
+            item.sourceUrl = null;
+            item.status = DownloadStatus.paused;
+            item.speed = 'Source badal gaya, khud fresh try...';
+            _notify();
+            await _saveToStorage();
+            return startDownload(item.movie,
+                season: item.seasonNumber,
+                episode: item.episodeNumber,
+                episodeTitle: item.episodeTitle,
+                isHindiAudio: item.isHindiAudio,
+                preferredQuality: preferredQuality ?? item.preferredQuality,
+                excludedSourceUrls: {...?excludedSourceUrls, cleanUrl});
+          }
+          item.status = DownloadStatus.failed;
+          item.isCompleted = false;
+          item.speed = 'Source changed';
+          item.errorMessage =
+              'Download source changed. Tap retry to start fresh.';
+          _notify();
+          await _saveToStorage();
+          return DownloadResult(
+            outcome: DownloadOutcome.failed,
+            message: item.errorMessage!,
+          );
+        }
+      }
+
       final contentLength = response.contentLength ?? 0;
       // Finding 211: Content-Range total is the real file size;
       // a capped 206 must not redefine the total as its slice.
@@ -2708,6 +2865,11 @@ class DownloadService {
       // Fast download: coalesce small network chunks into 256 KB
       // writes so disk/main thread are not hit per tiny chunk.
       final writeBuffer = BytesBuilder(copy: false);
+      // D8 backpressure: bytes handed to the sink but not yet
+      // flushed. Past 4 MB the network subscription pauses until
+      // the disk catches up, so a slow disk cannot balloon RAM.
+      var pendingSinkBytes = 0;
+      var flushingSink = false;
       var lastUpdate = DateTime.now();
       var bytesSinceLastUpdate = 0;
       var lastWifiCheck = DateTime.now();
@@ -2729,7 +2891,23 @@ class DownloadService {
         (chunk) {
           writeBuffer.add(chunk);
           if (writeBuffer.length >= 256 * 1024) {
-            sink.add(writeBuffer.takeBytes());
+            final bytes = writeBuffer.takeBytes();
+            pendingSinkBytes += bytes.length;
+            sink.add(bytes);
+            if (pendingSinkBytes >= 4 * 1024 * 1024 && !flushingSink) {
+              flushingSink = true;
+              task.subscription?.pause();
+              sink.flush().then((_) {
+                pendingSinkBytes = 0;
+                flushingSink = false;
+                if (!task.cancelRequested && !task.pauseRequested) {
+                  task.subscription?.resume();
+                }
+              }).catchError((Object e) {
+                writeError = e;
+                flushingSink = false;
+              });
+            }
           }
           receivedBytes += chunk.length;
           bytesSinceLastUpdate += chunk.length;
@@ -2751,8 +2929,9 @@ class DownloadService {
                   !task.pauseRequested) {
                 pauseDownload(item.movie.id,
                     season: item.seasonNumber,
-          episode: item.episodeNumber,
-          isHindiAudio: item.isHindiAudio);
+                    episode: item.episodeNumber,
+                    isHindiAudio: item.isHindiAudio,
+                    mediaType: item.movie.mediaType);
               }
             }).catchError((_) {
               wifiCheckInFlight = false;
@@ -2890,7 +3069,8 @@ class DownloadService {
               await resumeDownload(item.movie.id,
                   season: item.seasonNumber,
                   episode: item.episodeNumber,
-                  isHindiAudio: item.isHindiAudio);
+                  isHindiAudio: item.isHindiAudio,
+                  mediaType: item.movie.mediaType);
             }));
             if (!completer.isCompleted) {
               completer.complete(const DownloadResult(
@@ -3126,8 +3306,16 @@ class DownloadService {
         }
 
         List<_HlsVariant> rank(List<_HlsVariant> pool) {
+          // D9: sort by height first, bandwidth second. Bandwidth
+          // alone let a high-bitrate 480p beat the chosen 720p and
+          // a low-bitrate 1080p lose to 720p on Auto.
           final sorted = List<_HlsVariant>.from(pool)
-            ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+            ..sort((a, b) {
+              final byHeight = heightOf(b).compareTo(heightOf(a));
+              return byHeight != 0
+                  ? byHeight
+                  : b.bandwidth.compareTo(a.bandwidth);
+            });
           if (targetHeight == 0) return sorted;
           // heightOf 0 = unknown (no RESOLUTION, no bandwidth):
           // it must not pass as 'at or below' the chosen quality.
@@ -3135,20 +3323,56 @@ class DownloadService {
               .where((v) =>
                   heightOf(v) > 0 && heightOf(v) <= targetHeight)
               .toList();
-          return atOrBelow.isNotEmpty ? atOrBelow : [sorted.last];
+          if (atOrBelow.isNotEmpty) return atOrBelow;
+          // Nothing at/below: smallest height above the target.
+          final above = sorted.where((v) => heightOf(v) > 0).toList();
+          return above.isNotEmpty ? [above.last] : [sorted.first];
         }
 
         final sorted = rank(parsed.variants);
+        bool groupHasHindi(String? group) =>
+            group != null &&
+            parsed.audio.any((a) =>
+                a.groupId == group &&
+                ((a.language ?? '').toLowerCase().contains('hin') ||
+                    (a.name ?? '').toLowerCase().contains('hindi')));
+        bool groupHasNonHindi(String? group) =>
+            group != null &&
+            parsed.audio.any((a) =>
+                a.groupId == group &&
+                !((a.language ?? '').toLowerCase().contains('hin') ||
+                    (a.name ?? '').toLowerCase().contains('hindi')));
         if (preferHindi) {
-          final withHindi = sorted.where((v) =>
-              v.audioGroup != null &&
-              parsed.audio.any((a) =>
-                  a.groupId == v.audioGroup &&
-                  ((a.language ?? '').toLowerCase().contains('hin') ||
-                      (a.name ?? '').toLowerCase().contains('hindi'))));
-          chosen = withHindi.isNotEmpty ? withHindi.first : sorted.first;
+          final withHindi =
+              sorted.where((v) => groupHasHindi(v.audioGroup)).toList();
+          if (withHindi.isNotEmpty) {
+            chosen = withHindi.first;
+          } else if (parsed.audio.isNotEmpty) {
+            // D7: renditions exist but none is Hindi, and a muxed
+            // variant cannot prove Hindi either — never save an
+            // English file labelled Hindi. Fresh Hindi source.
+            await fail(
+                'Is source par Hindi audio nahi hai, dusra Hindi source try ho raha hai.');
+            return;
+          } else {
+            chosen = sorted.first; // muxed, source was Hindi-picked
+          }
         } else {
-          chosen = sorted.first;
+          // D7 mirror: English target must not take a variant
+          // whose only audio is Hindi when alternatives exist.
+          final englishSafe = sorted
+              .where((v) =>
+                  v.audioGroup == null || groupHasNonHindi(v.audioGroup))
+              .toList();
+          if (englishSafe.isNotEmpty) {
+            chosen = englishSafe.first;
+          } else if (parsed.audio.isNotEmpty) {
+            await fail(
+                'Is source par English audio nahi hai, dusra English source try ho raha hai.');
+            return;
+          } else {
+            chosen = sorted.first;
+          }
         }
         chosenAudioGroup = chosen.audioGroup;
       }
@@ -3178,6 +3402,13 @@ class DownloadService {
       if (video.segmentUris.isEmpty) {
         await fail(
             'The playlist for "${item.displayTitle}" has no video segments. Try another server.');
+        return;
+      }
+      // D10: no ENDLIST = live/partial playlist; saving it would
+      // complete a truncated file. Reject, fresh source tries.
+      if (!video.endList) {
+        await fail(
+            'Ye stream abhi complete nahi hai (live/partial), dusra source try ho raha hai.');
         return;
       }
       // Finding 186: estimated size vs free storage pre-check.
@@ -3223,7 +3454,6 @@ class DownloadService {
       // track, e.g. Hindi/Urdu alongside the video).
       _HlsAudioRendition? audioChoice;
       _HlsMediaPlaylist? audio;
-      var audioFailed = false; // Finding 143
       if (chosenAudioGroup != null) {
         final group =
             parsed.audio.where((a) => a.groupId == chosenAudioGroup).toList();
@@ -3265,12 +3495,25 @@ class DownloadService {
               audioText.contains('#EXTM3U') &&
               !_hlsLooksEncrypted(audioText)) {
             final parsedAudio = _parseHlsMedia(audioText, audioChoice.uri);
-            if (parsedAudio.segmentUris.isNotEmpty) audio = parsedAudio;
-          } else {
-            audioFailed = true;
-            debugPrint(
-                '[DownloadService] HLS audio playlist unavailable.');
+            // D10: partial audio playlist is not a complete track.
+            if (parsedAudio.segmentUris.isNotEmpty && parsedAudio.endList) {
+              audio = parsedAudio;
+            }
           }
+          if (audio == null) {
+            // D6: a separate-audio source whose audio cannot be
+            // saved must NOT complete as a silent file. Fail now
+            // (before downloading all video) and fresh-try.
+            await fail(
+                'Is source ki audio nahi mili, dusra ${preferHindi ? 'Hindi' : 'English'} source try ho raha hai.');
+            return;
+          }
+        } else {
+          // Variant names an audio group that does not exist:
+          // video alone would be silent. Same D6 rule.
+          await fail(
+              'Is source ki audio nahi mili, dusra ${preferHindi ? 'Hindi' : 'English'} source try ho raha hai.');
+          return;
         }
       }
 
@@ -3299,7 +3542,7 @@ class DownloadService {
               subText.contains('#EXTM3U') &&
               !_hlsLooksEncrypted(subText)) {
             final parsedSub = _parseHlsMedia(subText, sub.uri);
-            if (parsedSub.segmentUris.isNotEmpty) {
+            if (parsedSub.segmentUris.isNotEmpty && parsedSub.endList) {
               subtitleTracks
                   .add((rendition: sub, playlist: parsedSub));
               added = true;
@@ -3367,11 +3610,16 @@ class DownloadService {
         final res =
             await client.send(req).timeout(const Duration(seconds: 25));
         if (res.statusCode != 200 && res.statusCode != 206) return false;
+        // D2: write to <segment>.part and rename only after the
+        // whole segment validates. An interrupted segment used
+        // to sit under its final name and be reused as complete.
+        final part = File('${out.path}.part');
         // Finding 196: stream straight to disk (no whole segment
         // in RAM), 64 MB per-segment cap.
-        final sink = out.openWrite();
+        final sink = part.openWrite();
         var count = 0;
         var firstByte = -1;
+        var sinceFlush = 0;
         try {
           await for (final chunk
               in res.stream.timeout(const Duration(seconds: 45))) {
@@ -3380,12 +3628,17 @@ class DownloadService {
             count += chunk.length;
             if (count > 64 * 1024 * 1024) {
               await sink.close();
-              try {
-                await out.delete();
-              } catch (_) {}
+              await _safeDeleteFile(part);
               return false;
             }
             sink.add(chunk);
+            // D8: flush every 1 MB; awaiting inside await-for
+            // pauses the network stream (real backpressure).
+            sinceFlush += chunk.length;
+            if (sinceFlush >= 1024 * 1024) {
+              sinceFlush = 0;
+              await sink.flush();
+            }
           }
           await sink.flush();
           await sink.close();
@@ -3393,13 +3646,18 @@ class DownloadService {
           try {
             await sink.close();
           } catch (_) {}
+          await _safeDeleteFile(part);
           rethrow;
         }
-        if (count == 0) return false;
-        if (firstByte == 0x3C && !allowTextMarkup) {
-          try {
-            await out.delete();
-          } catch (_) {}
+        if (count == 0 || (firstByte == 0x3C && !allowTextMarkup)) {
+          await _safeDeleteFile(part);
+          return false;
+        }
+        try {
+          if (await out.exists()) await out.delete();
+          await part.rename(out.path);
+        } catch (_) {
+          await _safeDeleteFile(part);
           return false;
         }
         receivedBytes += count;
@@ -3437,10 +3695,14 @@ class DownloadService {
       if (audio?.mapUri != null) {
         final ok = await fetchSegment(
             audio!.mapUri!, File('${hlsDir.path}/init-audio.mp4'));
-        if (ok) {
-          localAudioMapName = 'init-audio.mp4';
-          doneSegments++;
+        if (!ok) {
+          // D6: audio header missing = silent file. Fail, retry.
+          await fail(
+              'Is source ki audio nahi mili, dusra ${preferHindi ? 'Hindi' : 'English'} source try ho raha hai.');
+          return;
         }
+        localAudioMapName = 'init-audio.mp4';
+        doneSegments++;
       }
 
       item.status = DownloadStatus.downloading;
@@ -3513,10 +3775,28 @@ class DownloadService {
 
       // Finding 212: playlist identity guard for reused segments.
       final identityFile = File('${hlsDir.path}/identity.txt');
-      final identity = Object.hashAll([
-        ...video.segmentUris,
-        ...(audio?.segmentUris ?? const <String>[]),
-      ]).toString();
+      // D1: stable FNV-1a hash. Object.hashAll is not stable
+      // across runs, so reused segments were wiped (or worse,
+      // a collision kept another playlist's segments).
+      final identity = () {
+        var h = 0x811c9dc5;
+        void mix(String s) {
+          for (final c in s.codeUnits) {
+            h = ((h ^ c) * 0x01000193) & 0xffffffff;
+          }
+          h = ((h ^ 0x1f) * 0x01000193) & 0xffffffff;
+        }
+
+        mix(preferHindi ? 'hi' : 'en');
+        mix(preferredQuality ?? '');
+        for (final u in video.segmentUris) {
+          mix(u);
+        }
+        for (final u in audio?.segmentUris ?? const <String>[]) {
+          mix(u);
+        }
+        return 'fnv1a:${h.toRadixString(16)}';
+      }();
       if (identityFile.existsSync() &&
           identityFile.readAsStringSync() != identity) {
         for (final entity in hlsDir.listSync()) {
@@ -3567,9 +3847,11 @@ class DownloadService {
           return;
         }
         if (!audioOk) {
-          audioFailed = true;
+          // D6: never complete without the chosen audio track.
           debugPrint('[DownloadService] HLS audio segment failed.');
-          audio = null;
+          await fail(
+              'Is source ki audio nahi mili, dusra ${preferHindi ? 'Hindi' : 'English'} source try ho raha hai.');
+          return;
         }
       }
 
@@ -3730,17 +4012,13 @@ class DownloadService {
       item.status = DownloadStatus.completed;
       // Finding 76: say plainly when subtitles did not come
       // offline; the download itself still completed.
-      // Finding 143: never silently complete without audio.
-      item.note = audioFailed
-          ? 'WARNING: audio nahi aaya, download baghair awaaz hai — dobara try karo'
-          : subtitlesFailed
-              ? 'Subtitles offline save nahi hue'
-              : (savedSubtitles.isNotEmpty ? 'Subtitles ke sath' : null);
-      item.speed = audioFailed
-          ? 'Completed (audio nahi aaya)'
-          : subtitlesFailed
-              ? 'Completed (subtitles nahi aaye)'
-              : 'Completed';
+      // D6: audio failure fails above; a completed item always
+      // carries its chosen audio track.
+      item.note = subtitlesFailed
+          ? 'Subtitles offline save nahi hue'
+          : (savedSubtitles.isNotEmpty ? 'Subtitles ke sath' : null);
+      item.speed =
+          subtitlesFailed ? 'Completed (subtitles nahi aaye)' : 'Completed';
       item.size = _formatBytes(receivedBytes, receivedBytes);
       item.totalBytes = receivedBytes;
       item.localPath = '${hlsDir.path}/playlist.m3u8';
@@ -4016,6 +4294,8 @@ class DownloadService {
     _activeSeasonQueueId = queueId;
     _seasonQueueMovieId = movie.id;
     _seasonQueueSeason = seasonNumber;
+    _seasonQueueMediaType = movie.mediaType;
+    _seasonQueueHindi = isHindiAudio;
     _seasonQueueCancelRequested = false;
     var started = 0;
     var already = 0;
@@ -4209,24 +4489,35 @@ class DownloadService {
 
   // Finding 185: id-only lookups resolve mediaType from the
   // stored item so TV keys match; unknown ids keep legacy key.
+  // D5: mediaType is part of the lookup API. Movie and TV share
+  // numeric TMDB ids, so an id-only lookup could pause/remove the
+  // wrong title when both exist. Null keeps legacy resolution.
   String _lookupKey(int movieId,
-      {int? season, int? episode, bool? isHindiAudio}) {
+      {int? season, int? episode, bool? isHindiAudio, String? mediaType}) {
     for (final item in items) {
       if (item.movie.id == movieId &&
           item.seasonNumber == season &&
           item.episodeNumber == episode &&
+          (mediaType == null || item.movie.mediaType == mediaType) &&
           (isHindiAudio == null || item.isHindiAudio == isHindiAudio)) {
         return item.key;
       }
     }
     return DownloadItem.keyFor(movieId,
-        season: season, episode: episode, isHindiAudio: isHindiAudio);
+        season: season,
+        episode: episode,
+        mediaType: mediaType ?? 'movie',
+        isHindiAudio: isHindiAudio);
   }
 
   Future<void> pauseDownload(int movieId,
-      {int? season, int? episode, bool? isHindiAudio}) async {
+      {int? season, int? episode, bool? isHindiAudio, String? mediaType}) async {
+    await init(); // A1: never act on a not-yet-restored list
     final key = _lookupKey(movieId,
-        season: season, episode: episode, isHindiAudio: isHindiAudio);
+        season: season,
+        episode: episode,
+        isHindiAudio: isHindiAudio,
+        mediaType: mediaType);
     final task = _activeTasks[key];
     final item = items.where((i) => i.key == key).firstOrNull;
     if (task == null && _preparingKeys.contains(key)) {
@@ -4279,9 +4570,13 @@ class DownloadService {
   }
 
   Future<DownloadResult> resumeDownload(int movieId,
-      {int? season, int? episode, bool? isHindiAudio}) async {
+      {int? season, int? episode, bool? isHindiAudio, String? mediaType}) async {
+    await init(); // A1: never act on a not-yet-restored list
     final key = _lookupKey(movieId,
-        season: season, episode: episode, isHindiAudio: isHindiAudio);
+        season: season,
+        episode: episode,
+        isHindiAudio: isHindiAudio,
+        mediaType: mediaType);
     final item = items.where((i) => i.key == key).firstOrNull;
     if (item == null) {
       return const DownloadResult(
@@ -4306,9 +4601,13 @@ class DownloadService {
   }
 
   Future<DownloadResult> retryDownload(int movieId,
-      {int? season, int? episode, bool? isHindiAudio}) async {
+      {int? season, int? episode, bool? isHindiAudio, String? mediaType}) async {
+    await init(); // A1: never act on a not-yet-restored list
     final key = _lookupKey(movieId,
-        season: season, episode: episode, isHindiAudio: isHindiAudio);
+        season: season,
+        episode: episode,
+        isHindiAudio: isHindiAudio,
+        mediaType: mediaType);
     final item = items.where((i) => i.key == key).firstOrNull;
     if (item == null) {
       return const DownloadResult(
@@ -4364,9 +4663,13 @@ class DownloadService {
   }
 
   Future<void> cancelDownload(int movieId,
-      {int? season, int? episode, bool? isHindiAudio}) async {
+      {int? season, int? episode, bool? isHindiAudio, String? mediaType}) async {
+    await init(); // A1: never act on a not-yet-restored list
     final key = _lookupKey(movieId,
-        season: season, episode: episode, isHindiAudio: isHindiAudio);
+        season: season,
+        episode: episode,
+        isHindiAudio: isHindiAudio,
+        mediaType: mediaType);
     final task = _activeTasks[key];
     if (task != null) {
       task.cancelRequested = true;
@@ -4375,14 +4678,21 @@ class DownloadService {
       await _closeTaskHandles(key, task);
     }
     await removeDownload(movieId,
-        season: season, episode: episode, isHindiAudio: isHindiAudio);
+        season: season,
+        episode: episode,
+        isHindiAudio: isHindiAudio,
+        mediaType: mediaType);
   }
 
   /// Remove downloaded item and safely clean up final or `.part` files on storage.
   Future<void> removeDownload(int movieId,
-      {int? season, int? episode, bool? isHindiAudio}) async {
+      {int? season, int? episode, bool? isHindiAudio, String? mediaType}) async {
+    await init(); // A1: never act on a not-yet-restored list
     final key = _lookupKey(movieId,
-        season: season, episode: episode, isHindiAudio: isHindiAudio);
+        season: season,
+        episode: episode,
+        isHindiAudio: isHindiAudio,
+        mediaType: mediaType);
     final task = _activeTasks[key];
     if (task != null) {
       task.cancelRequested = true;
@@ -4411,7 +4721,10 @@ class DownloadService {
       final saveDir = await _getSaveDirectory();
       final base = itemToRemove?.fileBase ??
           DownloadItem.fileBaseFor(movieId,
-              season: season, episode: episode, isHindiAudio: isHindiAudio);
+              season: season,
+              episode: episode,
+              mediaType: mediaType ?? 'movie',
+              isHindiAudio: isHindiAudio);
       await _safeDeleteFile(File('${saveDir.path}/$base.mp4.part'));
       await _safeDeleteFile(File('${saveDir.path}/$base.mkv.part'));
       // Finding 213: final files too, not only .part.

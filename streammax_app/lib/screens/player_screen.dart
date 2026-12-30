@@ -1688,23 +1688,18 @@ class _PlayerScreenState extends State<PlayerScreen>
         i++) {
       indices.add(i);
     }
-    // Abdul 2026-12-30: visible numbering hamesha 1-5 hi rahe.
-    // Backup server (pool index 5+) fallback se select ho to wo
-    // 6th slot ban kar "Server 6" na dikhe; wo aakhri visible
-    // slot (Server 5) ki jagah le leta hai. Details page bhi
-    // 1-5 hi dikhata hai, is liye dono match rehte hain.
+    // Finding 240: backup server (pool index 5+) select ho to
+    // wo extra slot mein aaye, Server 5 ki jagah na le. Pehle
+    // aakhri slot badal jata tha, is liye asal Server 5 sheet
+    // se ghayab ho jata tha aur user wapas us par ja hi nahi
+    // sakta tha. Normal numbering 1-5 hi hai; extra row sirf tab
+    // dikhti hai jab backup/GOT pin select ho, aur us ka label
+    // har jagah "Backup Server" hai (serverDisplayName /
+    // serverShortLabel) — "Server 6" kabhi nahi.
     void addExtra(int idx) {
       if (idx < 0 || idx >= _currentServers.length) return;
       if (indices.contains(idx)) return;
-      if (indices.length < _visibleServerCap) {
-        indices.add(idx);
-      } else {
-        // Selected server ko kabhi bahar na karo: GOT pin ke
-        // liye aakhri ghair-selected slot badlo.
-        var slot = indices.length - 1;
-        if (indices[slot] == _selectedServerIndex && slot > 0) slot--;
-        indices[slot] = idx;
-      }
+      indices.add(idx);
     }
 
     addExtra(_selectedServerIndex);
@@ -1966,7 +1961,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       ..._currentServers,
       StreamServer(
         id: 9002,
-        name: '🇮🇳 Hindi — HDHub4u Watch (Season $season Full)',
+        name: 'Hindi — HDHub4u Watch (Season $season Full)',
         quality: 'Hindi',
         url: 'https://hdplay4u.tv/series/tt0944947/s-$s',
         configId: 'hdhub4u',
@@ -1989,7 +1984,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       servers: [for (final i in visibleIndices) _currentServers[i]],
       currentServerIndex: _visibleSelectedIndex,
       extraRowTitle: widget.movie.id == 1399
-          ? '🇮🇳 Hindi — All Seasons Full Episodes'
+          ? 'Hindi — All Seasons Full Episodes'
           : null,
       extraRowSubtitle:
           'HDHub4u se Season 1-8 Hindi download / watch, ek hi jagah',
@@ -2709,11 +2704,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     _visibleSelectedNotifier.value = _visibleSelectedIndex;
     _startWatchdogTimer();
     _loadActiveStream(_currentServers[index].url);
-    // Finding 98: the snackbar uses the visible-list position,
-    // the same number as the sheet circle, the landscape Mirror
-    // chip and the failover banner (pool index said Server 9
-    // for the sheet's Server 6 after fallback).
-    final visibleNumber = _visibleSelectedIndex + 1;
+    // Finding 98/240: the snackbar uses the visible-list label,
+    // the same as the sheet, the landscape chip and the failover
+    // banner. Backup (extra row) par label "Backup Server" hai,
+    // kabhi "Server 6" nahi; Server 5 apni jagah bacha rehta hai.
+    final visibleLabel = serverShortLabel(_visibleSelectedIndex);
 
     if (mounted) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -2734,8 +2729,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ? (_lastErrorReason != null &&
                         _lastErrorReason!.isNotEmpty
                     ? _lastErrorReason!
-                    : 'Auto-connecting: Server $visibleNumber...')
-                : 'Switched to Server $visibleNumber',
+                    : 'Auto-connecting: $visibleLabel...')
+                : 'Switched to $visibleLabel',
             style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w600,
@@ -3135,8 +3130,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             ? '${widget.movie.title} - ${widget.episodeTitle}'
             : widget.movie.title);
 
-    // Finding 98: display name carries the visible position,
-    // not the full-pool number baked into the generated name.
+    // Finding 98/240: display name carries the visible position,
+    // not the full-pool number baked into the generated name;
+    // backup selected ho to header/label "Backup Server" hai.
     final activeServerName = _currentServers.isNotEmpty &&
             _selectedServerIndex >= 0 &&
             _selectedServerIndex < _currentServers.length
@@ -3362,7 +3358,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               child: Row(
                                 children: [
                                   Icon(Icons.file_download_outlined,
-                                      color: Color(0xFF00E676), size: 18),
+                                      color: Color(0xFF8FA998), size: 18),
                                   SizedBox(width: 10),
                                   Text('Dual Audio Downloads',
                                       style: TextStyle(

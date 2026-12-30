@@ -166,7 +166,39 @@ extension AdsServiceFormats on AdsService {
   // because AdsService is a singleton.
   static Timer? _refreshTimer;
 
+  static bool _configListenerOn = false;
+
   void preloadAll() {
+    // Finding 238: backend ads switch/unit change applies in
+    // this session: drop preloaded ads for formats now off (or
+    // with a new unit) and preload what is now on.
+    if (!_configListenerOn) {
+      _configListenerOn = true;
+      ServerConfigService.configRevision.addListener(() {
+        // Finding 238: the cached-config bump at load start is
+        // not a backend switch; preloading on it bypassed the
+        // settled wait. Only react once the round has settled.
+        if (!ServerConfigService.settled.value) return;
+        if (!_ads.rewardedOn) {
+          _rewarded?.dispose();
+          _rewarded = null;
+          _rewardedLoadedAt = null;
+        }
+        if (!_ads.rewardedInterstitialOn) {
+          _rewardedInterstitial?.dispose();
+          _rewardedInterstitial = null;
+          _rewardedInterstitialLoadedAt = null;
+        }
+        if (!_ads.appOpenOn) {
+          _appOpen?.dispose();
+          _appOpen = null;
+          _appOpenLoadedAt = null;
+        }
+        preloadRewarded();
+        preloadRewardedInterstitial();
+        preloadAppOpen();
+      });
+    }
     preloadRewarded();
     preloadRewardedInterstitial();
     preloadAppOpen();

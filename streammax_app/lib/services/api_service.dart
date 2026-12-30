@@ -33,8 +33,9 @@ class ApiService {
     'pakistani_dramas',
   };
 
-  /// Where the last [getHomeFeed] result came from: 'fresh', 'cache'
-  /// or 'sample'. Kept for compatibility; new callers should use
+  /// Where the last [getHomeFeed] result came from: 'fresh',
+  /// 'fresh-cache' (45-min shortcut, finding 249), 'cache' or
+  /// 'sample'. Kept for compatibility; new callers should use
   /// [getHomeFeedWithSource], because this shared static can be
   /// overwritten by a concurrent request before it is read
   /// (finding 95).
@@ -291,27 +292,50 @@ class ApiService {
     return result.feed;
   }
 
-  /// Finding 95: same feed, but the source ('fresh' / 'cache' /
-  /// 'sample') travels with the return value instead of the shared
-  /// [lastFeedSource] static, so a concurrent refresh cannot make
-  /// this result report another request's source.
+  /// Finding 95: same feed, but the source ('fresh' /
+  /// 'fresh-cache' / 'cache' / 'sample') travels with the return
+  /// value instead of the shared [lastFeedSource] static, so a
+  /// concurrent refresh cannot make this result report another
+  /// request's source.
   static Future<({Map<String, List<Movie>> feed, String source})>?
       _homeFeedInFlight;
+  static bool _homeFeedInFlightForce = false;
 
   static Future<({Map<String, List<Movie>> feed, String source})>
       getHomeFeedWithSource(
           {bool isOfflineOnly = false, bool forceRefresh = false}) {
-    // Finding 162: coalesce concurrent refreshes.
-    if (!isOfflineOnly && _homeFeedInFlight != null) {
-      return _homeFeedInFlight!;
+    // Finding 162: coalesce concurrent refreshes. Finding 249:
+    // a forced (pull-to-refresh) request must not be coalesced
+    // into an earlier non-forced one that may return the 45-min
+    // cache shortcut; it runs fresh once that request settles.
+    final inFlight = _homeFeedInFlight;
+    if (!isOfflineOnly && inFlight != null) {
+      if (!forceRefresh || _homeFeedInFlightForce) return inFlight;
+      final chained = () async {
+        try {
+          await inFlight;
+        } catch (_) {}
+        return _getHomeFeedWithSourceInner(forceRefresh: true);
+      }();
+      _homeFeedInFlight = chained;
+      _homeFeedInFlightForce = true;
+      chained.whenComplete(() {
+        if (identical(_homeFeedInFlight, chained)) {
+          _homeFeedInFlight = null;
+          _homeFeedInFlightForce = false;
+        }
+      }).ignore();
+      return chained;
     }
     final future = _getHomeFeedWithSourceInner(
         isOfflineOnly: isOfflineOnly, forceRefresh: forceRefresh);
     if (!isOfflineOnly) {
       _homeFeedInFlight = future;
+      _homeFeedInFlightForce = forceRefresh;
       future.whenComplete(() {
         if (identical(_homeFeedInFlight, future)) {
           _homeFeedInFlight = null;
+          _homeFeedInFlightForce = false;
         }
       }).ignore();
     }
@@ -337,13 +361,23 @@ class ApiService {
         final prefs = await SharedPreferences.getInstance();
         final ts = _readHomeCacheTimestamps(prefs, cachedFeed.keys);
         final nowMs = DateTime.now().millisecondsSinceEpoch;
-        final newest = ts.values.isEmpty
-            ? 0
-            : ts.values.reduce((a, b) => a > b ? a : b);
-        // Finding 162: 45-min TTL, skip full 10-category fetch.
-        if (newest > 0 && nowMs - newest < 45 * 60 * 1000) {
-          lastFeedSource = 'cache';
-          return (feed: cachedFeed, source: 'cache');
+        // Finding 249: the 45-min shortcut (finding 162) must be
+        // gated on the OLDEST cached category, not the newest:
+        // one just-saved category used to renew every stale
+        // category for another 45 minutes. A category with no
+        // timestamp also blocks the shortcut.
+        final allWithinTtl = cachedFeed.keys.every((key) {
+          final savedAt = ts[key];
+          if (savedAt == null) return false;
+          final ageMs = nowMs - savedAt;
+          return ageMs >= 0 && ageMs < 45 * 60 * 1000;
+        });
+        if (allWithinTtl) {
+          // Intentional fresh cache, not an offline fallback:
+          // report 'fresh-cache' so the Offline banner does not
+          // show while the user is online (finding 249).
+          lastFeedSource = 'fresh-cache';
+          return (feed: cachedFeed, source: 'fresh-cache');
         }
       } catch (_) {}
     }
@@ -362,13 +396,13 @@ class ApiService {
         // 4: Latest / Now Playing in Cinemas
         _safeGet('$tmdbFallbackUrl/movie/now_playing?api_key=$tmdbApiKey&page=1', 'latest'),
         // 5: Action & Thriller Movies
-        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_genres=28,53&sort_by=popularity.desc&release_date.lte=$today', 'action'),
+        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_genres=28,53&sort_by=popularity.desc&release_date.lte=$today&page=1', 'action'),
         // 6: Hollywood Blockbusters (English language, high revenue)
-        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=en&sort_by=revenue.desc&release_date.lte=$today', 'hollywood'),
+        _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=en&sort_by=revenue.desc&release_date.lte=$today&page=1', 'hollywood'),
         // 7: Hindi Dubbed / Pan-India Multi-Audio Releases
         _safeGet('$tmdbFallbackUrl/discover/movie?api_key=$tmdbApiKey&with_original_language=te|ta|kn|ml&region=IN&sort_by=popularity.desc&release_date.lte=$today&page=1', 'hindiDubbed'),
         // 8: Popular Anime (Japanese animation)
-        _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_genres=16&with_original_language=ja&sort_by=popularity.desc&first_air_date.lte=$today', 'anime'),
+        _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_genres=16&with_original_language=ja&sort_by=popularity.desc&first_air_date.lte=$today&page=1', 'anime'),
         // 9: Pakistani Drama Serials (Urdu Drama genre 18 from PK)
         _safeGet('$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc&first_air_date.lte=$today&page=1', 'pakistani_dramas'),
         // 10: Latest page 2 (finding 69) — one TMDB page is only
@@ -417,7 +451,7 @@ class ApiService {
       // result (not network failure), origin country PK kept.
       if (pakistaniDramas.isEmpty && responses[9] != null) {
         final urFallbackRes = await _safeGet(
-          '$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_original_language=ur&with_origin_country=PK&without_genres=10763,10764,10767&sort_by=popularity.desc&page=1',
+          '$tmdbFallbackUrl/discover/tv?api_key=$tmdbApiKey&with_original_language=ur&with_origin_country=PK&without_genres=10763,10764,10767&sort_by=popularity.desc&first_air_date.lte=$today&page=1',
           'pakistani_dramas_fallback',
         );
         pakistaniDramas = parseMovies(urFallbackRes, 'tv');
@@ -823,8 +857,11 @@ class ApiService {
       'latest' => ('movie/now_playing', 'movie', false),
       'trending' => ('trending/movie/week', 'movie', false),
       'series' => ('trending/tv/week', 'tv', false),
+      // Finding 250: same date filters as the home feed, so
+      // Load More cannot surface upcoming/unreleased titles
+      // that page 1 (home feed) correctly excluded.
       'bollywood' => (
-          'discover/movie?with_original_language=hi&sort_by=popularity.desc',
+          'discover/movie?with_original_language=hi&sort_by=popularity.desc&release_date.lte=$today',
           'movie',
           false
         ),
@@ -840,7 +877,7 @@ class ApiService {
           false
         ),
       'hindiDubbed' => (
-          'discover/movie?with_original_language=te|ta|kn|ml&region=IN&sort_by=popularity.desc',
+          'discover/movie?with_original_language=te|ta|kn|ml&region=IN&sort_by=popularity.desc&release_date.lte=$today',
           'movie',
           true
         ),
@@ -850,7 +887,7 @@ class ApiService {
           false
         ),
       'pakistani_dramas' => (
-          'discover/tv?with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc',
+          'discover/tv?with_original_language=ur&with_origin_country=PK&with_genres=18&sort_by=popularity.desc&first_air_date.lte=$today',
           'tv',
           false
         ),
@@ -861,10 +898,13 @@ class ApiService {
     }
     final (path, type, hindiDubbed) = spec;
     final sep = path.contains('?') ? '&' : '?';
+    // Finding 248: page is its own explicit segment so Load
+    // More always requests the requested page, never page 1.
+    final url = '$tmdbFallbackUrl/$path${sep}api_key=$tmdbApiKey'
+        '&page=$page';
     try {
       final res = await http
-          .get(Uri.parse(
-              '$tmdbFallbackUrl/$path${sep}api_key=$tmdbApiKey&page=$page'))
+          .get(Uri.parse(url))
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         final decoded = _asStringMap(json.decode(res.body));
@@ -918,12 +958,36 @@ class ApiService {
     );
   }
 
-  /// Definite Play4u availability answers, cached per title/episode for
-  /// the app session so server lists do not re-check on every open.
+  /// Definite Play4u availability answers, cached per title/episode
+  /// so server lists do not re-check on every open.
   // Finding 151: TTL cache + in-flight dedupe, key includes URL.
+  // Finding 252: expired entries are pruned and the cache is
+  // size-capped; before, entries (incl. old config-version keys)
+  // were never removed and the map grew for the whole session.
   static final Map<String, ({bool value, int atMs})>
       _hdHindiAvailabilityCache = {};
   static final Map<String, Future<bool>> _hdHindiInFlight = {};
+  static const int _hdHindiCacheTtlMs = 30 * 60 * 1000;
+  static const int _hdHindiCacheMaxEntries = 256;
+
+  static void _pruneHdHindiCache(int nowMs) {
+    _hdHindiAvailabilityCache.removeWhere((_, entry) {
+      final ageMs = nowMs - entry.atMs;
+      return ageMs < 0 || ageMs >= _hdHindiCacheTtlMs;
+    });
+    while (_hdHindiAvailabilityCache.length >
+        _hdHindiCacheMaxEntries) {
+      var oldestKey = _hdHindiAvailabilityCache.keys.first;
+      var oldestAt = _hdHindiAvailabilityCache[oldestKey]!.atMs;
+      for (final entry in _hdHindiAvailabilityCache.entries) {
+        if (entry.value.atMs < oldestAt) {
+          oldestAt = entry.value.atMs;
+          oldestKey = entry.key;
+        }
+      }
+      _hdHindiAvailabilityCache.remove(oldestKey);
+    }
+  }
 
   static String _hdHindiCacheKey(String imdbId, bool isTv, int season, int episode) =>
       isTv ? '$imdbId/s$season/e$episode' : imdbId;
@@ -933,7 +997,8 @@ class ApiService {
   /// movie is actually available should show, Hindi server last).
   ///
   /// Definite answers (HTTP 200 player page / HTTP 404 not-found) are
-  /// cached for the session. A timeout or network error returns false
+  /// cached for 30 minutes (finding 252: expired entries pruned,
+  /// cache size-capped). A timeout or network error returns false
   /// (server hidden) but is NOT cached, so the next open retries instead
   /// of hiding HD Hindi for the whole session on one bad network moment.
   static Future<bool> checkHdHindiAvailable({
@@ -943,6 +1008,8 @@ class ApiService {
     int season = 1,
     int episode = 1,
   }) async {
+    // Finding 252: clean expired/oversized cache on every check.
+    _pruneHdHindiCache(DateTime.now().millisecondsSinceEpoch);
     final imdb = (imdbId != null && imdbId.isNotEmpty)
         ? imdbId
         : (tmdbId == 1399 && isTv ? 'tt0944947' : null);
@@ -966,10 +1033,7 @@ class ApiService {
             : 'https://play4u.org/$imdb');
     final key = '$baseKey|$url|v${ServerConfigService.current.version}';
     final cached = _hdHindiAvailabilityCache[key];
-    if (cached != null &&
-        DateTime.now().millisecondsSinceEpoch - cached.atMs < 1800000) {
-      return cached.value;
-    }
+    if (cached != null) return cached.value; // pruned above if expired
     final inFlight = _hdHindiInFlight[key];
     if (inFlight != null) return inFlight;
     final future = () async {
@@ -982,8 +1046,9 @@ class ApiService {
         },
       ).timeout(const Duration(seconds: 3));
       if (res.statusCode == 404) {
-        _hdHindiAvailabilityCache[key] =
-            (value: false, atMs: DateTime.now().millisecondsSinceEpoch);
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        _hdHindiAvailabilityCache[key] = (value: false, atMs: nowMs);
+        _pruneHdHindiCache(nowMs);
         return false;
       }
       if (res.statusCode != 200) return false;
@@ -996,8 +1061,9 @@ class ApiService {
               body.contains('<video') ||
               body.contains('iframe') ||
               body.contains('player'));
-      _hdHindiAvailabilityCache[key] =
-          (value: available, atMs: DateTime.now().millisecondsSinceEpoch);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      _hdHindiAvailabilityCache[key] = (value: available, atMs: nowMs);
+      _pruneHdHindiCache(nowMs);
       return available;
     } catch (_) {
       return false;
@@ -1056,6 +1122,9 @@ class ApiService {
           quality: quality,
           url: url,
           configId: configId,
+          // B8: inconclusive/slow health is visible text in the
+          // server sheet, not hidden behind a quality claim.
+          status: config.byId(configId)?.healthStatusText ?? 'active',
         ),
       );
     }
@@ -1180,7 +1249,7 @@ class ApiService {
       addServer(
         'vidlink',
         'VidLink HD',
-        '1080p HD',
+        'Auto',
         isTv
             ? 'https://vidlink.pro/tv/$id/$season/$episode?primaryColor=e50914'
             : 'https://vidlink.pro/movie/$id?primaryColor=e50914',

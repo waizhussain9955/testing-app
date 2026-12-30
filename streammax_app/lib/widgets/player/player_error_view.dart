@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../models/movie.dart';
 
 /// Top floating warning banner shown when the active server is slow or missing content,
 /// offering single-tap server switch and retry actions.
@@ -53,7 +54,10 @@ class PlayerFailoverBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  errorReason ?? 'Server ${currentServerIndex + 1} slow / not responding',
+                  // Finding 240: backup par "Backup Server",
+                  // kabhi "Server 6" nahi.
+                  errorReason ??
+                      '${serverShortLabel(currentServerIndex)} slow / not responding',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
@@ -64,7 +68,7 @@ class PlayerFailoverBanner extends StatelessWidget {
                 ),
                 Text(
                   totalServers > 1
-                      ? 'Tap Switch for Server ${((currentServerIndex + 1) % totalServers) + 1} or Retry'
+                      ? 'Tap Switch for ${serverShortLabel((currentServerIndex + 1) % totalServers)} or Retry'
                       : 'Tap Retry to reload stream',
                   style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 11),
                 ),
@@ -200,11 +204,11 @@ class PlayerUnavailableView extends StatelessWidget {
                     ),
                   OutlinedButton.icon(
                     onPressed: onOpenProviders,
-                    icon: const Icon(Icons.storage_rounded, color: Color(0xFF00E676), size: 18),
+                    icon: const Icon(Icons.storage_rounded, color: Color(0xFF8FA998), size: 18),
                     label: const Text('Try Providers'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF00E676),
-                      side: const BorderSide(color: Color(0xFF00C853)),
+                      foregroundColor: const Color(0xFF8FA998),
+                      side: const BorderSide(color: Color(0xFF5F7A6A)),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),

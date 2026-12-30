@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 class PlayerLandscapeBar extends StatelessWidget {
   final String title;
   final String serverLabel;
-  /// Finding 98: position in the VISIBLE (capped) server list,
-  /// the same number the server sheet and banner show. Passing
-  /// the full-pool index made the bar say Mirror 9 for the
-  /// sheet's Server 6.
+  /// Finding 98/240: position in the VISIBLE (capped) server
+  /// list, the same label the server sheet and banner show.
+  /// Extra/backup position (>= 5) par chip "Backup Server" hai,
+  /// kabhi Mirror/Server 6 nahi (numbering sirf 1-5).
   final int selectedServerIndex;
   final bool isOfflineMode;
   final bool showAudioButton;
@@ -147,7 +147,9 @@ class PlayerLandscapeBar extends StatelessWidget {
                     _ChipButton(
                       onTap: onServerTap,
                       icon: Icons.dns_rounded,
-                      label: lab('Mirror ${selectedServerIndex + 1}'),
+                      label: lab(selectedServerIndex >= 5
+                          ? 'Backup Server'
+                          : 'Mirror ${selectedServerIndex + 1}'),
                       trailingIcon: Icons.arrow_drop_down,
                     ),
                     const SizedBox(width: 8),
@@ -156,7 +158,7 @@ class PlayerLandscapeBar extends StatelessWidget {
                     _ChipButton(
                       onTap: onDownloadTap!,
                       icon: Icons.file_download_outlined,
-                      iconColor: const Color(0xFF00E676),
+                      iconColor: const Color(0xFF8FA998),
                       label: lab('Download'),
                     ),
                     const SizedBox(width: 8),

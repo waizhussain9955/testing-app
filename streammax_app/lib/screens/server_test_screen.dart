@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +25,16 @@ import '../services/player/ad_blocker_service.dart';
 /// AdBlockerService script and blocked-host rules are reused here.
 class ServerTestScreen extends StatefulWidget {
   const ServerTestScreen({super.key});
+
+  /// Finding 244: this is a developer test screen, not a user
+  /// feature. It stays hidden and locked for every user: the
+  /// profile tile only appears after a long-press on the
+  /// "App Version" text (session-only, never persisted), and
+  /// this screen itself refuses to show the server list while
+  /// locked, so no navigation path can open it by accident.
+  /// Debug builds start unlocked for development.
+  static final ValueNotifier<bool> unlocked =
+      ValueNotifier<bool>(kDebugMode);
 
   @override
   State<ServerTestScreen> createState() => _ServerTestScreenState();
@@ -152,7 +163,8 @@ class _ServerTestScreenState extends State<ServerTestScreen> {
   @override
   void initState() {
     super.initState();
-    _loadResults();
+    // Finding 244: locked = nothing loads, nothing to test.
+    if (ServerTestScreen.unlocked.value) _loadResults();
   }
 
   Future<void> _loadResults() async {
@@ -264,7 +276,7 @@ class _ServerTestScreenState extends State<ServerTestScreen> {
   Color _chipColor(String status) {
     switch (status) {
       case 'PASS':
-        return const Color(0xFF00E676);
+        return const Color(0xFF8FA998);
       case 'SHELL':
         return const Color(0xFFFFC107);
       default:
@@ -283,13 +295,33 @@ class _ServerTestScreenState extends State<ServerTestScreen> {
   Color _resultColor(String? result) {
     if (result == null) return const Color(0xFF9EA3AE);
     if (result == 'Sahi chala' || result == 'Hindi awaz ayi') {
-      return const Color(0xFF00E676);
+      return const Color(0xFF8FA998);
     }
     return const Color(0xFFFF5252);
   }
 
   @override
   Widget build(BuildContext context) {
+    // Finding 244: gate the screen itself, not just its tile.
+    if (!ServerTestScreen.unlocked.value) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF0B0E14),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF0B0E14),
+          title: const Text('Server Test (TEST)'),
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(32),
+            child: Text(
+              'This test screen is locked.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 13),
+            ),
+          ),
+        ),
+      );
+    }
     final sections = <String>[];
     for (final server in _servers) {
       if (!sections.contains(server.section)) sections.add(server.section);

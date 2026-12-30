@@ -51,12 +51,19 @@ void main() {
   // Fresh fail demotes even with little evidence; after 6h the
   // server gets another chance (dobara mauqa).
   rec('beamcube', ServerScoreEvent.fail);
-  check(adj('beamcube') == 3, 'fresh fail temporary demotion');
+  // B6: fresh-fail demotion is 15 (one+ slot), bounded by maxAdjustment.
+  check(adj('beamcube') == 15, 'fresh fail temporary demotion');
   check(adj('beamcube', at: now + 7 * 60 * 60 * 1000) == 0,
       'fresh-fail demotion expires after 6h');
   // A success clears the fresh-fail demotion at once.
   rec('beamcube', ServerScoreEvent.success);
-  check(adj('beamcube') == 0, 'success clears fresh-fail demotion');
+  // Fresh demotion cleared; the 1-fail/1-success evidence itself
+  // still counts until successes outweigh it.
+  check(adj('beamcube') < 15, 'success clears fresh-fail demotion');
+  for (var i = 0; i < 4; i++) {
+    rec('beamcube', ServerScoreEvent.success);
+  }
+  check(adj('beamcube') <= 0, 'repeated success recovers ranking');
 
   // Language buckets are separate: Hindi evidence never moves
   // the English ranking and vice versa.
@@ -95,6 +102,40 @@ void main() {
               nowMs: now) ==
           0,
       'old evidence dropped after 90 days');
+
+  // B5: fresh fail in another region/device bucket must not
+  // instantly demote here (exact bucket only).
+  final other = <String, ServerScoreBucket>{};
+  ServerScoreLogic.record(other,
+      serverId: 'vidlink',
+      hindi: false,
+      region: 'US',
+      device: 'tv',
+      event: ServerScoreEvent.fail,
+      nowMs: now);
+  check(
+      ServerScoreLogic.adjustmentFor(other,
+              serverId: 'vidlink',
+              hindi: false,
+              region: 'PK',
+              device: 'phone',
+              nowMs: now) ==
+          0,
+      'fresh fail other bucket = no instant demotion');
+
+  // B11: corrupt stored counts/timestamps are clamped on decode.
+  final clamped = ServerScoreLogic.decode(
+      '{"v":1,"buckets":{"x|en|PK|PHONE":{"s":-5,"f":999999,"a":0,"w":0,'
+      '"last":${now + 999999999},"lastOk":0,"lastFail":$now,'
+      '"startTotal":999999999,"startN":2}}}',
+      now);
+  final cb = clamped['x|en|PK|PHONE']!;
+  check(cb.success == 0 && cb.fail == 1000, 'decode clamps counts');
+  check(cb.lastAtMs <= now + 5 * 60 * 1000, 'decode clamps future time');
+  check(cb.startMsTotal <= 2 * 120000, 'decode clamps start total');
+  check(
+      ServerScoreLogic.decode('{"v":99,"buckets":{}}', now).isEmpty,
+      'unknown score format = empty');
 
   // Encode/decode round-trip + junk safety.
   final encoded = ServerScoreLogic.encode(buckets, now);

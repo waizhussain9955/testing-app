@@ -29,20 +29,15 @@ void showServerSelectionSheet({
           for (var i = 0; i < servers.length && i < 5; i++) i,
         ];
   if (!alreadyCapped) {
-    // Abdul 2026-12-30: numbering hamesha 1-5. Backup selected
-    // ya Hindi pin 6th slot na bane; aakhri visible slot le.
+    // Finding 240: backup selected ya Hindi pin extra row mein
+    // aaye; aakhri slot (Server 5) badalna use sheet se ghayab
+    // kar deta tha. Dono extra hon to dono dikhein, ek dusre
+    // ko na kaate.
     for (var i = 5; i < servers.length; i++) {
       final s = servers[i];
-      if (i == selectedIndex || isHindiWatchServer(s)) {
-        if (visibleIndices.length < 5) {
-          visibleIndices.add(i);
-        } else if (!visibleIndices.contains(i)) {
-          var slot = visibleIndices.length - 1;
-          if (visibleIndices[slot] == selectedIndex && slot > 0) {
-            slot--;
-          }
-          visibleIndices[slot] = i;
-        }
+      if ((i == selectedIndex || isHindiWatchServer(s)) &&
+          !visibleIndices.contains(i)) {
+        visibleIndices.add(i);
       }
     }
   }
@@ -107,8 +102,20 @@ void showServerSelectionSheet({
                       children: [
                         ...visibleIndices.map((idx) {
                           final s = servers[idx];
-                          final isSelected =
-                              visibleIndices.indexOf(idx) == liveSelected;
+                          final visiblePos =
+                              visibleIndices.indexOf(idx);
+                          // Finding 240: liveSelected visible
+                          // position bhi ho sakta hai (player,
+                          // alreadyCapped) aur pool index bhi
+                          // (seedha caller); backup row par dono
+                          // mein se jo match kare wahi selected.
+                          // Extra row (visiblePos >= 5) Server 5
+                          // ke baad aati hai, us ki jagah nahi
+                          // leti, aur label "Backup Server" hai
+                          // (circle mein "B") — "Server 6" kabhi
+                          // nahi (Abdul rule: numbering 1-5).
+                          final isSelected = idx == liveSelected ||
+                              visiblePos == liveSelected;
                           return Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             decoration: BoxDecoration(
@@ -130,7 +137,9 @@ void showServerSelectionSheet({
                                     ? const Color(0xFFE50914)
                                     : const Color(0xFF2B3244),
                                 child: Text(
-                                  '${visibleIndices.indexOf(idx) + 1}',
+                                  visiblePos >= 5
+                                      ? 'B'
+                                      : '${visiblePos + 1}',
                                   style: TextStyle(
                                     color: isSelected
                                         ? Colors.white
@@ -141,10 +150,10 @@ void showServerSelectionSheet({
                                 ),
                               ),
                               title: Text(
-                                // Finding 98: visible position
-                                // matches the circle number.
-                                serverDisplayName(
-                                    s, visibleIndices.indexOf(idx)),
+                                // Finding 98/240: visible position
+                                // matches the circle; extra row
+                                // "Backup Server (...)" hai.
+                                serverDisplayName(s, visiblePos),
                                 style: TextStyle(
                                   color: isSelected
                                       ? Colors.white
@@ -156,7 +165,7 @@ void showServerSelectionSheet({
                                 ),
                               ),
                               subtitle: Text(
-                                'Quality: ${s.quality}',
+                                s.status != 'active' ? s.status : 'Quality: ${s.quality}',
                                 style: const TextStyle(
                                   color: Color(0xFF9EA3AE),
                                   fontSize: 10.5,

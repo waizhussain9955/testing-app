@@ -45,10 +45,9 @@ class AppUpdateInfo {
       versionName: json['version_name']?.toString() ?? '1.0.0',
       apkUrl: json['apk_url']?.toString().trim() ?? '',
       title: json['title']?.toString() ?? 'New Update Available',
-      changelog: (json['changelog'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          [],
+      // Finding 242: changelog as a plain string (hand-edited
+      // version.json) must not throw and kill the update check.
+      changelog: parseUpdateChangelog(json['changelog']),
       forceUpdate: parseUpdateBool(json['force_update']),
       fileSizeMb: parseUpdateDouble(json['file_size_mb']),
       fileSizeBytes: parseUpdateInt(json['file_size_bytes']),
@@ -120,16 +119,68 @@ class UpdateService {
   }
 
   bool _checkInFlight = false;
+  bool _inFlightSilent = false;
   bool _dialogShowing = false;
+  // Finding 246: a manual check that arrives while the silent
+  // launch check is still running must not vanish silently.
+  bool _manualCheckPending = false;
+
+  void _manualCheckSnack(BuildContext context, String text) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        backgroundColor: const Color(0xFF1B2230),
+        behavior: SnackBarBehavior.floating,
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
 
   Future<void> checkUpdate(BuildContext context, {bool silent = false}) async {
     // Finding 191: one check / one dialog at a time.
-    if (_checkInFlight || _dialogShowing) return;
+    if (_dialogShowing) {
+      // Finding 246: a manual tap always gets an answer.
+      if (!silent) {
+        _manualCheckSnack(context, 'Update dialog pehle se khula hai.');
+      }
+      return;
+    }
+    if (_checkInFlight) {
+      if (!silent) {
+        // Queue it only behind a silent check: when that check
+        // finishes, a manual check runs and reports its result
+        // out loud, instead of the tap being swallowed
+        // (finding 246). Behind a manual check the running
+        // check already reports, so just say it is running.
+        if (_inFlightSilent) _manualCheckPending = true;
+        _manualCheckSnack(context, 'Checking for updates...');
+      }
+      return;
+    }
     _checkInFlight = true;
+    _inFlightSilent = silent;
     try {
       await _checkUpdateInner(context, silent: silent);
+    } catch (e) {
+      // Finding 246: no failure path may end in silence for a
+      // manual check.
+      debugPrint('[UpdateService] Update check error: $e');
+      if (!silent) {
+        _manualCheckSnack(context,
+            'Update check failed. Internet check karke dobara try karein.');
+      }
     } finally {
       _checkInFlight = false;
+    }
+    if (_manualCheckPending) {
+      _manualCheckPending = false;
+      // The silent check may already have opened the dialog;
+      // only re-check when it did not, and the screen is alive.
+      if (!_dialogShowing && context.mounted) {
+        await checkUpdate(context, silent: false);
+      }
     }
   }
 
@@ -193,7 +244,7 @@ class UpdateService {
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 20),
+              const Icon(Icons.check_circle_rounded, color: Color(0xFF8FA998), size: 20),
               const SizedBox(width: 10),
               Text(
                 'StreamMax is up to date (v$currentVersion)',
@@ -328,6 +379,20 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
         if (reusable) {
           completed = true;
           if (!mounted) return;
+          // Finding 245: Cancel tapped while the cached file was
+          // being verified must stop the installer from opening.
+          // The file stays, so "Install Now" can still be used.
+          if (_cancelRequested) {
+            setState(() {
+              _isDownloading = false;
+              _progress = 1.0;
+              _downloadedFilePath = file.path;
+              _downloadStatus =
+                  'Download complete — install cancelled. '
+                  'Jab ready ho, Install Now dabao.';
+            });
+            return;
+          }
           setState(() {
             _isDownloading = false;
             _progress = 1.0;
@@ -438,6 +503,23 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
       completed = true;
 
       if (!mounted) return;
+      // Finding 245: Cancel can be tapped after the last byte
+      // arrives but while the file is flushing/verifying (the
+      // button is still showing then). _abortDownload cannot
+      // un-complete the finished stream, so re-check here:
+      // a cancelled install must never open the installer.
+      // The verified file stays for a later "Install Now".
+      if (_cancelRequested) {
+        setState(() {
+          _isDownloading = false;
+          _progress = 1.0;
+          _downloadedFilePath = file.path;
+          _downloadStatus =
+              'Download complete — install cancelled. '
+              'Jab ready ho, Install Now dabao.';
+        });
+        return;
+      }
       setState(() {
         _isDownloading = false;
         _progress = 1.0;
@@ -647,7 +729,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                           const Padding(
                             padding: EdgeInsets.only(top: 2),
                             child: Icon(Icons.check_circle_rounded,
-                                color: Color(0xFF00E676), size: 14),
+                                color: Color(0xFF8FA998), size: 14),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -694,7 +776,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                       Text(
                         _downloadSpeed,
                         style: const TextStyle(
-                          color: Color(0xFF00E676),
+                          color: Color(0xFF8FA998),
                           fontWeight: FontWeight.bold,
                           fontSize: 11,
                         ),

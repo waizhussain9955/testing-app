@@ -30,6 +30,12 @@ class SettingsService {
       'sm_parental_pin_lockout_until_ms';
   static const String _kProfileNameKey = 'sm_profile_name';
   static const String _kProfileColorKey = 'sm_profile_color';
+  // Atomic profile record (finding 247): name + color in ONE
+  // JSON string, like the PIN record. The two legacy keys above
+  // are read only for migration; writing them separately could
+  // persist half a profile (new name, old color) when the
+  // second write failed.
+  static const String _kProfileRecordKey = 'sm_profile_record_v2';
 
   static const MethodChannel _networkChannel =
       MethodChannel('com.waiz.streammax/network');
@@ -50,6 +56,20 @@ class SettingsService {
   bool get isParentalEnabled => parentalEnabledNotifier.value;
 
   bool _initialized = false;
+  Future<void>? _initFuture;
+
+  // Finding 240: every PIN operation serializes through one
+  // queue. Parallel verify calls used to race the failed-attempt
+  // counter (lost increments = extra guesses), and set/reset
+  // could interleave with verify.
+  Future<void> _pinQueue = Future<void>.value();
+  final Map<String, Future<bool>> _verifyInFlight = {};
+
+  Future<T> _runPin<T>(Future<T> Function() op) {
+    final result = _pinQueue.then((_) => op());
+    _pinQueue = result.then((_) {}, onError: (_) {});
+    return result;
+  }
 
   // Finding 72: soft, type-checked reads. SharedPreferences typed
   // getters throw when a stored value has the wrong type (corrupt /
@@ -84,7 +104,14 @@ class SettingsService {
     }
   }
 
-  Future<void> init() async {
+  Future<void> init() {
+    if (_initialized) return Future<void>.value();
+    return _initFuture ??= _initInner().whenComplete(() {
+      if (!_initialized) _initFuture = null;
+    });
+  }
+
+  Future<void> _initInner() async {
     if (_initialized) return;
     SharedPreferences prefs;
     try {
@@ -115,12 +142,18 @@ class SettingsService {
       wifiOnlyNotifier.value = _softBool(prefs, _kWifiOnlyKey) ?? false;
     } catch (_) {}
     try {
-      profileNameNotifier.value =
-          _softString(prefs, _kProfileNameKey) ?? '';
-    } catch (_) {}
-    try {
-      profileColorNotifier.value =
-          _softInt(prefs, _kProfileColorKey) ?? 0xFFE50914;
+      // Finding 247: the atomic record wins when present; the
+      // legacy two keys are only a pre-record migration source.
+      final record = _readProfileRecord(prefs);
+      if (record != null) {
+        profileNameNotifier.value = record.$1;
+        profileColorNotifier.value = record.$2;
+      } else {
+        profileNameNotifier.value =
+            _softString(prefs, _kProfileNameKey) ?? '';
+        profileColorNotifier.value =
+            _softInt(prefs, _kProfileColorKey) ?? 0xFFE50914;
+      }
     } catch (_) {}
     _initialized = true;
   }
@@ -193,6 +226,26 @@ class SettingsService {
     return true;
   }
 
+  /// Reads the atomic profile record (finding 247). Returns
+  /// null when absent/corrupt, so init falls back to the
+  /// legacy name/color keys instead of half a profile.
+  static (String, int)? _readProfileRecord(SharedPreferences prefs) {
+    try {
+      final raw = _softString(prefs, _kProfileRecordKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = json.decode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final name = decoded['name'];
+      final color = decoded['color'];
+      if (name is! String) return null;
+      if (color is int) return (name, color);
+      if (color is num) return (name, color.toInt());
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Map<String, dynamic>? _readPinRecord(SharedPreferences prefs) {
     try {
       final raw = _softString(prefs, _kPinRecordKey);
@@ -237,7 +290,10 @@ class SettingsService {
   static bool isValidParentalPin(String pin) =>
       RegExp(r'^\d{4,6}$').hasMatch(pin.trim());
 
-  Future<bool> setParentalPin(String pin) async {
+  Future<bool> setParentalPin(String pin) =>
+      _runPin(() => _setParentalPinInner(pin));
+
+  Future<bool> _setParentalPinInner(String pin) async {
     final trimmed = pin.trim();
     if (!isValidParentalPin(trimmed)) {
       return false;
@@ -264,7 +320,10 @@ class SettingsService {
   /// How long PIN entry is currently locked out for (finding 82).
   /// Zero when guesses are allowed. The dialog shows this so the
   /// owner knows to wait instead of guessing into the lockout.
-  Future<Duration> pinLockoutRemaining() async {
+  Future<Duration> pinLockoutRemaining() =>
+      _runPin(_pinLockoutRemainingInner);
+
+  Future<Duration> _pinLockoutRemainingInner() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       return pinLockoutRemainingMs(
@@ -289,10 +348,27 @@ class SettingsService {
   /// locked out even the correct PIN is refused, and a success
   /// clears the count. Without this a 4-digit PIN (10,000 combos)
   /// could simply be guessed through the open dialog.
-  Future<bool> verifyParentalPin(String pin) async {
+  Future<bool> verifyParentalPin(String pin) {
     // Empty/short input is not a guess and must not count toward
     // the lockout. Legacy signed PINs are >= 4 chars incl. sign.
-    if (pin.trim().length < 4) return false;
+    if (pin.trim().length < 4) return Future<bool>.value(false);
+    // 240 single-flight: concurrent verifies of the same PIN
+    // share one attempt (one counter increment, one result);
+    // different PINs serialize through the queue in order.
+    final key = _hashPin(pin.trim(), 'inflight');
+    final existing = _verifyInFlight[key];
+    if (existing != null) return existing;
+    final future = _runPin(() => _verifyParentalPinInner(pin));
+    _verifyInFlight[key] = future;
+    future.whenComplete(() {
+      if (identical(_verifyInFlight[key], future)) {
+        _verifyInFlight.remove(key);
+      }
+    }).ignore();
+    return future;
+  }
+
+  Future<bool> _verifyParentalPinInner(String pin) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -334,18 +410,21 @@ class SettingsService {
   }
 
   /// Disables parental control after PIN verification (or forced reset).
-  Future<bool> disableParentalControl(String currentPin) async {
-    final ok = await verifyParentalPin(currentPin);
-    if (!ok) return false;
-    return resetParentalPin();
-  }
+  Future<bool> disableParentalControl(String currentPin) =>
+      _runPin(() async {
+        final ok = await _verifyParentalPinInner(currentPin);
+        if (!ok) return false;
+        return _resetParentalPinInner();
+      });
 
   /// Clears stored parental PIN hash & salt safely. Returns true
   /// only when every removal is confirmed and read back empty
   /// (finding 58); on failure the notifier keeps its previous value
   /// so the UI never claims protection is off while the PIN is
   /// still stored (or vice versa after restart).
-  Future<bool> resetParentalPin() async {
+  Future<bool> resetParentalPin() => _runPin(_resetParentalPinInner);
+
+  Future<bool> _resetParentalPinInner() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final results = <bool>[
@@ -509,26 +588,30 @@ extension SettingsServiceProfile on SettingsService {
   int get profileColor => profileColorNotifier.value;
 
   Future<bool> setProfile(String name, int color) async {
-    final prevName = profileNameNotifier.value;
-    final prevColor = profileColorNotifier.value;
-    profileNameNotifier.value = name.trim();
-    profileColorNotifier.value = color;
+    final trimmed = name.trim();
     try {
       final prefs = await SharedPreferences.getInstance();
-      final okName = await prefs.setString(
-          SettingsService._kProfileNameKey, name.trim());
-      final okColor =
-          await prefs.setInt(SettingsService._kProfileColorKey, color);
-      if (!okName || !okColor) {
-        profileNameNotifier.value = prevName;
-        profileColorNotifier.value = prevColor;
+      // Finding 247: ONE atomic write for name + color. The old
+      // two-key write could persist the new name and then fail
+      // on color (or vice versa), so after a restart half the
+      // profile had changed even though the save reported
+      // failure and the UI rolled back. Success is reported
+      // only when the write is confirmed and read back equal;
+      // notifiers move only then, so UI and disk never split.
+      final encoded = json.encode({'name': trimmed, 'color': color});
+      final ok = await prefs.setString(
+          SettingsService._kProfileRecordKey, encoded);
+      if (!ok ||
+          SettingsService._softString(
+                  prefs, SettingsService._kProfileRecordKey) !=
+              encoded) {
         return false;
       }
+      profileNameNotifier.value = trimmed;
+      profileColorNotifier.value = color;
       return true;
     } catch (e) {
       debugPrint('[SettingsService] Profile save error: $e');
-      profileNameNotifier.value = prevName;
-      profileColorNotifier.value = prevColor;
       return false;
     }
   }

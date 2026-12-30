@@ -34,6 +34,7 @@ class ServerConfigEntry {
   final int consecutiveSlow;
   final int consecutiveInconclusive;
   final String? lastChecked;
+  final String? healthNote;
 
   const ServerConfigEntry({
     required this.id,
@@ -44,7 +45,7 @@ class ServerConfigEntry {
     this.status = 'alive',
     required this.orderEnglish,
     required this.orderHindi,
-    this.quality = '1080p HD',
+    this.quality = 'Auto',
     this.movieUrlTemplate,
     this.tvUrlTemplate,
     this.notes,
@@ -53,6 +54,7 @@ class ServerConfigEntry {
     this.consecutiveSlow = 0,
     this.consecutiveInconclusive = 0,
     this.lastChecked,
+    this.healthNote,
   });
 
   bool get isVisible => enabled && status != 'dead';
@@ -74,8 +76,25 @@ class ServerConfigEntry {
   int get healthPenalty {
     var penalty = status == 'slow' ? 6 : 0;
     penalty += consecutiveFailures.clamp(0, 2) * 2;
+    // B8: inconclusive/slow checker evidence counts too (small:
+    // inconclusive is not proof of death, region/bot blocks do it).
+    penalty += consecutiveInconclusive.clamp(0, 3);
+    penalty += consecutiveSlow.clamp(0, 2);
     if ((lastLatencyMs ?? 0) >= 6000) penalty += 2;
     return penalty.clamp(0, 12);
+  }
+
+  /// B8: honest visible health text for the server sheet.
+  /// Inconclusive must read as unconfirmed, never as proven HD.
+  String? get healthStatusText {
+    if (consecutiveInconclusive > 0 ||
+        (healthNote ?? '').toLowerCase().startsWith('inconclusive')) {
+      return 'Availability not confirmed for this server';
+    }
+    if (status == 'slow' || consecutiveSlow > 0) {
+      return 'May be slow';
+    }
+    return null;
   }
 
   int sortKey({required bool hindi}) =>
@@ -562,7 +581,7 @@ class ServerConfig {
         kind: 'provider',
         orderEnglish: 125,
         orderHindi: 125,
-        quality: '720p / 1080p HD',
+        quality: 'Auto',
       ),
       ServerConfigEntry(
         id: 'multiembed',
@@ -817,28 +836,35 @@ class ServerConfig {
                   : (fallback?.status ?? 'dead'),
               orderEnglish: orderValue('orderEnglish', fallback?.orderEnglish),
               orderHindi: orderValue('orderHindi', fallback?.orderHindi),
-              quality:
-                  softString(map['quality']) ??
-                  fallback?.quality ??
-                  '1080p HD',
+              // A12: a blanket '1080p HD' config claim is not proof
+              // for this title; show Auto until a source proves it.
+              quality: () {
+                final q =
+                    softString(map['quality']) ?? fallback?.quality ?? 'Auto';
+                return q.trim().toLowerCase() == '1080p hd' ? 'Auto' : q;
+              }(),
               movieUrlTemplate: movieTemplate,
               tvUrlTemplate: tvTemplate,
               notes: softString(map['notes']),
               lastLatencyMs: map['lastLatencyMs'] is num
-                  ? (map['lastLatencyMs'] as num).toInt()
+                  ? (map['lastLatencyMs'] as num).toInt().clamp(0, 120000)
                   : fallback?.lastLatencyMs,
               consecutiveFailures: map['consecutiveFailures'] is num
-                  ? (map['consecutiveFailures'] as num).toInt()
+                  ? (map['consecutiveFailures'] as num).toInt().clamp(0, 99)
                   : (fallback?.consecutiveFailures ?? 0),
               consecutiveSlow: map['consecutiveSlow'] is num
-                  ? (map['consecutiveSlow'] as num).toInt()
+                  ? (map['consecutiveSlow'] as num).toInt().clamp(0, 99)
                   : (fallback?.consecutiveSlow ?? 0),
               consecutiveInconclusive:
                   map['consecutiveInconclusive'] is num
-                  ? (map['consecutiveInconclusive'] as num).toInt()
+                  ? (map['consecutiveInconclusive'] as num)
+                        .toInt()
+                        .clamp(0, 99)
                   : (fallback?.consecutiveInconclusive ?? 0),
               lastChecked:
                   softString(map['lastChecked']) ?? fallback?.lastChecked,
+              healthNote:
+                  softString(map['healthNote']) ?? fallback?.healthNote,
             ),
           );
         } catch (_) {

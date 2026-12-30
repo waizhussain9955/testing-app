@@ -225,6 +225,14 @@ class FirebaseService {
         debugPrint('[FCM] Token refreshed');
       });
     } catch (e) { debugPrint('[FCM] token listener setup: $e'); }
+    // Finding 243: the tap that cold-started the app is handled
+    // BEFORE the permission prompt and topic subscriptions. Those
+    // can sit unanswered / slow on the network for a long time,
+    // and the user's tap must never wait behind them.
+    try {
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial != null) onNotificationTap?.call(initial.data);
+    } catch (e) { debugPrint('[FCM] Initial message: $e'); }
     try {
       final settings = await _messaging?.requestPermission(
         alert: true, badge: true, sound: true, provisional: false,
@@ -236,10 +244,6 @@ class FirebaseService {
         await _messaging?.subscribeToTopic(topic);
       } catch (e) { debugPrint('[FCM] Topic $topic: $e'); }
     }
-    try {
-      final initial = await FirebaseMessaging.instance.getInitialMessage();
-      if (initial != null) onNotificationTap?.call(initial.data);
-    } catch (e) { debugPrint('[FCM] Initial message: $e'); }
     try {
       // ignore: deprecated_member_use
       _fcmToken = await _messaging?.getToken();

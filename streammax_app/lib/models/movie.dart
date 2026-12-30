@@ -110,11 +110,26 @@ bool isHindiWatchServer(StreamServer server) =>
 /// same server showed as 9 in one place and 6 in another. Rewrite
 /// the number to [visibleIndex] + 1; ad-hoc names (GOT Hindi pin,
 /// provider rows) pass through unchanged.
+///
+/// Finding 240 / Abdul rule: numbering sirf 1-5 hai, backup chupa
+/// rehta hai. Extra row (visible position 6th ya us se aage, jo
+/// sirf selected backup / Hindi pin ke liye aati hai aur Server 5
+/// ki jagah nahi leti) kabhi "Server 6" na dikhe — us ka label
+/// "Backup Server" hai, provider naam sath taake do extra rows
+/// alag pehchani ja saken. Ad-hoc naam (Hindi pin) pehle hi
+/// number nahi dikhata, wo waisa hi rehta hai.
 String serverDisplayName(StreamServer server, int visibleIndex) {
   final match = RegExp(r'^Server \d+ \((.+)\)$').firstMatch(server.name);
   if (match == null) return server.name;
+  if (visibleIndex >= 5) return 'Backup Server (${match.group(1)})';
   return 'Server ${visibleIndex + 1} (${match.group(1)})';
 }
+
+/// Short label for a VISIBLE position (snackbar, failover banner):
+/// "Server 1".."Server 5", extra/backup position par hamesha
+/// "Backup Server" — kabhi "Server 6" nahi (finding 240).
+String serverShortLabel(int visibleIndex) =>
+    visibleIndex >= 5 ? 'Backup Server' : 'Server ${visibleIndex + 1}';
 
 /// Safe scalar parsers (finding 89): one malformed field (string
 /// rating, double runtime, numeric title...) must degrade to a
@@ -394,7 +409,7 @@ class StreamServer {
     return StreamServer(
       id: _safeInt(json['id'], 1),
       name: _safeString(json['name']) ?? 'Server',
-      quality: _safeString(json['quality']) ?? '1080p',
+      quality: _safeString(json['quality']) ?? 'Auto',
       url: _safeString(json['url']) ?? '',
       backupUrl: _safeString(json['backupUrl']),
       status: _safeString(json['status']) ?? 'active',

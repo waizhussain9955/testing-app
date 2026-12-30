@@ -76,6 +76,33 @@ void _openNotificationTitle(Map<String, dynamic> data) {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // A6: a build error shows a quiet branded fallback, never the
+  // red/grey framework error screen in front of the user.
+  ErrorWidget.builder = (details) => const Material(
+        color: Color(0xFF0A0C10),
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.movie_outlined,
+                    color: Color(0xFFE50914), size: 36),
+                SizedBox(height: 12),
+                Text('Something went wrong',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700)),
+                SizedBox(height: 6),
+                Text('Go back and try again.',
+                    style:
+                        TextStyle(color: Color(0xFF9EA3AE), fontSize: 13)),
+              ],
+            ),
+          ),
+        ),
+      );
   FirebaseService.registerBackgroundHandler();
   FirebaseService().onNotificationTap = _openNotificationTitle;
   CrashLogService.install();
@@ -117,8 +144,9 @@ void main() async {
       } catch (_) {}
       await MobileAds.instance.initialize();
       // Finding 226: backend ads switch must land before preload.
-      await ServerConfigService.ensureLoaded()
-          .timeout(const Duration(seconds: 10), onTimeout: () {});
+      // Finding 238: wait for the whole config chain (2 sources
+      // x 8s = 16s), not a flat 10s that expired mid-chain.
+      await ServerConfigService.waitForSettled();
       await AdsService.instance.loadCapState();
       AdsService.instance.preloadAll();
       Future.delayed(const Duration(seconds: 4),
@@ -132,7 +160,18 @@ void main() async {
     }
   }
   initAds(1);
-  await DownloadService().init();
+  // A1: download restore/verify runs in the background with a
+  // timeout log; launch never waits on disk verification. The
+  // downloads notifier updates when it lands, and startDownload
+  // awaits the same single-flight init before touching the list.
+  unawaited(DownloadService()
+      .init()
+      .timeout(const Duration(seconds: 10), onTimeout: () {
+        debugPrint('[DownloadService] init still running in background');
+      })
+      .catchError((Object e) {
+        debugPrint('[DownloadService] init error: $e');
+      }));
   
   // Await Firebase init with a safe 3-second timeout so it never blocks offline launch
   try {
@@ -203,6 +242,19 @@ class StreamMaxApp extends StatelessWidget {
           navigatorKey: rootNavigatorKey,
           title: 'StreamMax',
           debugShowCheckedModeBanner: false,
+          // A13: clamp system text scaling so huge accessibility
+          // fonts cannot break fixed-height rows/cards, while
+          // still honouring moderate scaling.
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(
+                textScaler: media.textScaler
+                    .clamp(minScaleFactor: 0.85, maxScaleFactor: 1.3),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           navigatorObservers: [
             // Finding 66: player pauses when covered by a push.
             playerRouteObserver,
@@ -565,7 +617,7 @@ class RealDownloadsTab extends StatelessWidget {
     );
     if (ok != true || !context.mounted) return;
     await DownloadService().removeDownload(item.movie.id,
-        season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio);
+        season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: item.movie.mediaType);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -719,7 +771,7 @@ class RealDownloadsTab extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: item.isCompleted
-                                  ? const Color(0xFF00E676)
+                                  ? const Color(0xFF8FA998)
                                   : item.isFailed
                                       ? const Color(0xFFE50914)
                                       : Colors.grey[400],
@@ -787,7 +839,7 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.refresh_rounded, color: Colors.amber, size: 24),
                             tooltip: 'Retry Download',
-                            onPressed: () => _retryOrResume(context, () => DownloadService().retryDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio)),
+                            onPressed: () => _retryOrResume(context, () => DownloadService().retryDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: movie.mediaType)),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
@@ -802,14 +854,14 @@ class RealDownloadsTab extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            icon: const Icon(Icons.play_arrow_rounded, color: Color(0xFF00E676), size: 26),
+                            icon: const Icon(Icons.play_arrow_rounded, color: Color(0xFF8FA998), size: 26),
                             tooltip: 'Resume Download',
-                            onPressed: () => _retryOrResume(context, () => DownloadService().resumeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio)),
+                            onPressed: () => _retryOrResume(context, () => DownloadService().resumeDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: movie.mediaType)),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
                             tooltip: 'Cancel Download',
-                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio),
+                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: movie.mediaType),
                           ),
                         ],
                       )
@@ -820,12 +872,12 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.pause_rounded, color: Colors.white70, size: 22),
                             tooltip: 'Pause Download',
-                            onPressed: () => DownloadService().pauseDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio),
+                            onPressed: () => DownloadService().pauseDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: movie.mediaType),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
                             tooltip: 'Cancel Download',
-                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio),
+                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: movie.mediaType),
                           ),
                         ],
                       ),

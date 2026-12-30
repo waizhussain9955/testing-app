@@ -438,7 +438,7 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider>
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
-                        movie.mediaType == 'tv' ? 'SERIES' : 'HD',
+                        movie.mediaType == 'tv' ? 'SERIES' : 'MOVIE',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 10,
@@ -450,14 +450,14 @@ class _TopLatestMoviesSliderState extends State<TopLatestMoviesSlider>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF00C853).withValues(alpha: 0.22),
+                          color: const Color(0xFF5F7A6A).withValues(alpha: 0.22),
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: const Color(0xFF00C853), width: 0.7),
+                          border: Border.all(color: const Color(0xFF5F7A6A), width: 0.7),
                         ),
                         child: const Text(
                           'Multi-Audio',
                           style: TextStyle(
-                            color: Color(0xFF00E676),
+                            color: Color(0xFF8FA998),
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                           ),

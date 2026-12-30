@@ -56,19 +56,33 @@ class ServerScoreBucket {
         'startN': startSamples,
       };
 
-  static ServerScoreBucket? fromJson(Object? raw) {
+  static ServerScoreBucket? fromJson(Object? raw, {int? nowMs}) {
     if (raw is! Map) return null;
-    int v(String k) => raw[k] is num ? (raw[k] as num).toInt() : 0;
+    // B11: stored evidence is untrusted (old build / corrupt prefs):
+    // clamp every count and timestamp so one huge/negative/future
+    // value cannot pin a server forever or break the ranking math.
+    int v(String k, int max) {
+      final n = raw[k];
+      if (n is! num || !n.isFinite) return 0;
+      return n.toInt().clamp(0, max);
+    }
+
+    final timeCap = nowMs == null
+        ? 4102444800000 // 2100-01-01, sanity ceiling without a clock
+        : nowMs + 5 * 60 * 1000; // small clock-skew allowance
+    int ts(String k) => v(k, timeCap);
+    final startSamples = v('startN', 1000);
     final b = ServerScoreBucket(
-      success: v('s'),
-      fail: v('f'),
-      ads: v('a'),
-      slow: v('w'),
-      lastAtMs: v('last'),
-      lastSuccessAtMs: v('lastOk'),
-      lastFailAtMs: v('lastFail'),
-      startMsTotal: v('startTotal'),
-      startSamples: v('startN'),
+      success: v('s', 1000),
+      fail: v('f', 1000),
+      ads: v('a', 1000),
+      slow: v('w', 1000),
+      lastAtMs: ts('last'),
+      lastSuccessAtMs: ts('lastOk'),
+      lastFailAtMs: ts('lastFail'),
+      // Each sample was <120s when recorded; total cannot exceed that.
+      startMsTotal: v('startTotal', startSamples * 120000),
+      startSamples: startSamples,
     );
     if (b.total <= 0 || b.lastAtMs <= 0) return null;
     return b;
@@ -117,21 +131,27 @@ class ServerScoreLogic {
     final k = key(
         serverId: serverId, hindi: hindi, region: region, device: device);
     final b = buckets.putIfAbsent(k, ServerScoreBucket.new);
+    // B4: counts are capped evidence, not an ever-growing debt:
+    // past the cap a server must be judged by recent outcomes.
+    const cap = 50;
     switch (event) {
       case ServerScoreEvent.success:
-        b.success++;
+        if (b.success < cap) b.success++;
         b.lastSuccessAtMs = nowMs;
-        if (startMs != null && startMs >= 0 && startMs < 120000) {
+        if (startMs != null &&
+            startMs >= 0 &&
+            startMs < 120000 &&
+            b.startSamples < 1000) {
           b.startMsTotal += startMs;
           b.startSamples++;
         }
       case ServerScoreEvent.fail:
-        b.fail++;
+        if (b.fail < cap) b.fail++;
         b.lastFailAtMs = nowMs;
       case ServerScoreEvent.ads:
-        b.ads++;
+        if (b.ads < cap) b.ads++;
       case ServerScoreEvent.slow:
-        b.slow++;
+        if (b.slow < cap) b.slow++;
     }
     b.lastAtMs = nowMs;
     prune(buckets, nowMs);
@@ -186,6 +206,17 @@ class ServerScoreLogic {
       if (ageMs > dropAfterDays * 24 * 60 * 60 * 1000) return;
       final baseWeight = k == exactKey ? 2.0 : 0.5;
       final weight = baseWeight * _decay(b.lastAtMs, nowMs);
+      // B4: fail evidence decays from the last FAIL (not from
+      // lastAtMs, which any later event refreshed) and its count
+      // is capped, so old failures fade instead of pinning a
+      // recovered server at the bottom forever.
+      final failWeight = baseWeight *
+          (b.lastFailAtMs > 0
+              ? _decay(b.lastFailAtMs, nowMs)
+              : _decay(b.lastAtMs, nowMs));
+      final effectiveFail = math.min(b.fail, 20).toDouble();
+      final effectiveAds = math.min(b.ads, 20).toDouble();
+      final effectiveSlow = math.min(b.slow, 20).toDouble();
       // Finding 228: old successes used to count at full weight
       // forever because lastAtMs refreshed on every fail. Success
       // evidence now decays from the last success (7-day
@@ -199,13 +230,17 @@ class ServerScoreLogic {
           : math.pow(0.5, successAgeDays / 7).toDouble();
       final effectiveSuccess =
           math.min(b.success, 20) * successDecay;
-      weightedTotal +=
-          (b.fail + b.ads + b.slow) * weight +
-              effectiveSuccess * baseWeight;
-      weightedBad +=
-          (b.fail * 2.0 + b.ads * 0.7 + b.slow * 1.0) * weight -
-              effectiveSuccess * 1.2 * baseWeight;
-      if (b.lastFailAtMs > b.lastSuccessAtMs &&
+      weightedTotal += effectiveFail * failWeight +
+          (effectiveAds + effectiveSlow) * weight +
+          effectiveSuccess * baseWeight;
+      weightedBad += effectiveFail * 2.0 * failWeight +
+          (effectiveAds * 0.7 + effectiveSlow * 1.0) * weight -
+          effectiveSuccess * 1.2 * baseWeight;
+      // B5: the fresh-fail demotion is exact-bucket only (same
+      // language + region + device). A fail on another device /
+      // region is evidence, not an instant demotion here.
+      if (k == exactKey &&
+          b.lastFailAtMs > b.lastSuccessAtMs &&
           nowMs - b.lastFailAtMs <
               freshFailHours * 60 * 60 * 1000 &&
           nowMs >= b.lastFailAtMs) {
@@ -264,11 +299,12 @@ class ServerScoreLogic {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return out;
+      if (decoded['v'] != 1) return out; // unknown format: start clean
       final rawBuckets = decoded['buckets'];
       if (rawBuckets is! Map) return out;
       rawBuckets.forEach((k, v) {
         if (k is! String) return;
-        final b = ServerScoreBucket.fromJson(v);
+        final b = ServerScoreBucket.fromJson(v, nowMs: nowMs);
         if (b != null) out[k] = b;
       });
     } catch (_) {

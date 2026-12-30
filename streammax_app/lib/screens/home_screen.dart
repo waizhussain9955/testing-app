@@ -47,19 +47,23 @@ class _HomeScreenState extends State<HomeScreen> {
   // and Retry can overlap; only the newest request may apply its
   // feed / offline banner.
   int _loadFeedSeq = 0;
+  // Finding 251: hero Play Now in-flight guard. Resolving
+  // servers takes seconds and NavGuard only blocks pushes
+  // within 700ms, so a second tap used to stack a 2nd player.
+  bool _isPlayingFeatured = false;
 
   final List<Map<String, String>> _categories = [
-    {'label': 'All', 'icon': '🏠'},
-    {'label': 'Latest', 'icon': '🆕'},
-    {'label': 'Trending', 'icon': '🔥'},
-    {'label': 'Pakistani Serials', 'icon': '🇵🇰'},
-    {'label': 'TV Series', 'icon': '📺'},
-    {'label': 'Bollywood', 'icon': '🇮🇳'},
-    {'label': 'Hollywood', 'icon': '🎬'},
-    {'label': 'Hindi Dubbed', 'icon': '🎧'},
-    {'label': 'Action', 'icon': '💥'},
-    {'label': 'Anime', 'icon': '⛩️'},
-    {'label': 'Top Rated', 'icon': '⭐'},
+    {'label': 'All'},
+    {'label': 'Latest'},
+    {'label': 'Trending'},
+    {'label': 'Pakistani Serials'},
+    {'label': 'TV Series'},
+    {'label': 'Bollywood'},
+    {'label': 'Hollywood'},
+    {'label': 'Hindi Dubbed'},
+    {'label': 'Action'},
+    {'label': 'Anime'},
+    {'label': 'Top Rated'},
   ];
 
   @override
@@ -78,7 +82,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // sitemap on every launch. Provider screen still warms it on open.
   }
 
-  Future<void> _loadFeed() async {
+  Future<void> _loadFeed({bool forceRefresh = false}) async {
     final seq = ++_loadFeedSeq;
     bool isCurrent() => mounted && seq == _loadFeedSeq;
 
@@ -94,11 +98,17 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       // Finding 95: source comes back with this request's feed,
       // not from a shared static another refresh may overwrite.
-      final result = await ApiService.getHomeFeedWithSource();
+      // Finding 249: pull-to-refresh / Retry force a fresh
+      // fetch, bypassing the 45-min cache shortcut.
+      final result = await ApiService.getHomeFeedWithSource(
+          forceRefresh: forceRefresh);
       if (!isCurrent()) return;
       _applyFeed(result.feed);
       setState(() {
-        _isOffline = result.source != 'fresh';
+        // 'fresh-cache' is the intentional 45-min shortcut
+        // while online, not offline (finding 249).
+        _isOffline =
+            result.source == 'cache' || result.source == 'sample';
         _isLoading = false;
       });
     } catch (_) {
@@ -249,6 +259,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _playFeaturedMovie(Movie movie) async {
+    if (_isPlayingFeatured) return;
+    _isPlayingFeatured = true;
+    try {
+      await _playFeaturedMovieInner(movie);
+    } finally {
+      _isPlayingFeatured = false;
+    }
+  }
+
+  Future<void> _playFeaturedMovieInner(Movie movie) async {
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
       SnackBar(
@@ -341,7 +361,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: RefreshIndicator(
         color: const Color(0xFFE50914),
         backgroundColor: const Color(0xFF131720),
-        onRefresh: _loadFeed,
+        onRefresh: () => _loadFeed(forceRefresh: true),
         child: CustomScrollView(
           controller: _homeScroll,
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
@@ -383,7 +403,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     itemBuilder: (context, idx) {
                       final cat = _categories[idx];
                       final label = cat['label']!;
-                      final icon = cat['icon']!;
                       final isSelected = label == _selectedCategory;
                       return GestureDetector(
                         onTap: () {
@@ -416,7 +435,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 : null,
                           ),
                           child: Text(
-                            '$icon $label',
+                            label,
                             style: TextStyle(
                               color: isSelected ? Colors.white : const Color(0xFF9EA3AE),
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
@@ -477,7 +496,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: TopLatestMoviesSlider(
                   movies: heroSlides,
                   isLoading: _isLoading,
-                  onRetry: _loadFeed,
+                  onRetry: () => _loadFeed(forceRefresh: true),
                   onPlayNow: _playFeaturedMovie,
                   onDetails: (movie) => NavGuard.push(
                     context,
@@ -514,7 +533,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: const Color(0xFF131720),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: const Color(0xFF00C853).withValues(alpha: 0.5),
+                          color: const Color(0xFF5F7A6A).withValues(alpha: 0.5),
                         ),
                       ),
                       child: Row(
@@ -522,13 +541,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF00C853)
+                              color: const Color(0xFF5F7A6A)
                                   .withValues(alpha: 0.18),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: const Icon(
                               Icons.download_rounded,
-                              color: Color(0xFF00E676),
+                              color: Color(0xFF8FA998),
                               size: 22,
                             ),
                           ),
@@ -558,7 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const Icon(
                             Icons.arrow_forward_ios_rounded,
-                            color: Color(0xFF00E676),
+                            color: Color(0xFF8FA998),
                             size: 16,
                           ),
                         ],
@@ -571,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
             // ── 3. Filtered Category Grid (when non-All category is picked) ────────
             if (_selectedCategory != 'All')
               ..._buildGridSlivers(
-                title: '${_categories.firstWhere((c) => c['label'] == _selectedCategory)['icon']!} $_selectedCategory',
+                title: _categories.firstWhere((c) => c['label'] == _selectedCategory, orElse: () => {'label': _selectedCategory})['label']!,
                 movies: _currentList,
                 onLoadMore: _categoryHasMore ? _loadMoreCategory : null,
                 isLoadingMore: _isLoadingMoreCategory,
@@ -581,24 +600,24 @@ class _HomeScreenState extends State<HomeScreen> {
             if (_selectedCategory == 'All')
               ..._buildGridSlivers(
                 // Finding 69: heading shows the real count.
-                title: '🆕 ${_latestMovies.take(30).length} Latest Movies',
+                title: '${_latestMovies.take(30).length} Latest Movies',
                 movies: _latestMovies.take(30).toList(),
               ),
 
             // ── 5. All Tab — Horizontal Movie Sections ──────────────
             if (_selectedCategory == 'All') ...[
-              _buildSection(title: '🔥 Trending Worldwide',           movies: _trendingMovies, category: 'Trending'),
+              _buildSection(title: 'Trending Worldwide',           movies: _trendingMovies, category: 'Trending'),
               const SliverToBoxAdapter(child: NativeAdWidget()),
               if (_pakistaniDramas.isNotEmpty)
-                _buildSection(title: '🇵🇰 Pakistani Drama Serials',     movies: _pakistaniDramas, category: 'Pakistani Serials'),
-              _buildSection(title: '📺 Top TV Series & Shows',        movies: _series, category: 'TV Series'),
-              _buildSection(title: '🇮🇳 Bollywood & Hindi Cinema',    movies: _bollywood, category: 'Bollywood'),
+                _buildSection(title: 'Pakistani Drama Serials',     movies: _pakistaniDramas, category: 'Pakistani Serials'),
+              _buildSection(title: 'Top TV Series & Shows',        movies: _series, category: 'TV Series'),
+              _buildSection(title: 'Bollywood & Hindi Cinema',    movies: _bollywood, category: 'Bollywood'),
               const SliverToBoxAdapter(child: NativeAdWidget()),
-              _buildSection(title: '🎬 Hollywood Blockbusters',       movies: _hollywood, category: 'Hollywood'),
-              _buildSection(title: '🎧 Hindi Dubbed',       movies: _hindiDubbed, category: 'Hindi Dubbed'),
-              _buildSection(title: '💥 Action & Thrillers',           movies: _action, category: 'Action'),
-              _buildSection(title: '⛩️ Popular Anime',               movies: _anime, category: 'Anime'),
-              _buildSection(title: '⭐ Critically Acclaimed',         movies: _topRated, category: 'Top Rated'),
+              _buildSection(title: 'Hollywood Blockbusters',       movies: _hollywood, category: 'Hollywood'),
+              _buildSection(title: 'Hindi Dubbed',       movies: _hindiDubbed, category: 'Hindi Dubbed'),
+              _buildSection(title: 'Action & Thrillers',           movies: _action, category: 'Action'),
+              _buildSection(title: 'Popular Anime',               movies: _anime, category: 'Anime'),
+              _buildSection(title: 'Critically Acclaimed',         movies: _topRated, category: 'Top Rated'),
             ],
 
             const SliverToBoxAdapter(child: BannerAdWidget()),
@@ -630,7 +649,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
                   child: Text(
-                    '▶ Continue Watching',
+                    'Continue Watching',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 17,
@@ -823,7 +842,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 14),
                   ElevatedButton.icon(
-                    onPressed: _loadFeed,
+                    onPressed: () => _loadFeed(forceRefresh: true),
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                     label: const Text('Retry'),
                     style: ElevatedButton.styleFrom(
@@ -915,9 +934,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildGridCard(Movie movie) {
+    // A12: Hindi badge only on a real Hindi flag (South-Indian
+    // origin alone never proved a Hindi dub exists).
     final hasHindi = movie.isHindi ||
         movie.isHindiDubbed ||
-        movie.isSouthIndian ||
         movie.id == 1399; // Game of Thrones (Hindi full eps via Providers)
     return GestureDetector(
       onTap: () => NavGuard.push(
@@ -967,7 +987,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  movie.mediaType == 'tv' ? 'TV' : 'HD',
+                  movie.mediaType == 'tv' ? 'TV' : 'MOVIE',
                   style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -1020,13 +1040,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                         margin: const EdgeInsets.only(bottom: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF00C853).withValues(alpha: 0.25),
+                          color: const Color(0xFF5F7A6A).withValues(alpha: 0.25),
                           borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: const Color(0xFF00C853), width: 0.5),
+                          border: Border.all(color: const Color(0xFF5F7A6A), width: 0.5),
                         ),
                         child: const Text(
-                          '🎧 HINDI',
-                          style: TextStyle(color: Color(0xFF00E676), fontSize: 7.5, fontWeight: FontWeight.w900),
+                          'HINDI',
+                          style: TextStyle(color: Color(0xFF8FA998), fontSize: 7.5, fontWeight: FontWeight.w900),
                         ),
                       ),
                     ],
@@ -1137,7 +1157,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 final movie = movies[idx];
                 final hasHindi = movie.isHindi ||
                     movie.isHindiDubbed ||
-                    movie.isSouthIndian ||
                     movie.id == 1399; // Game of Thrones (Hindi via Providers)
                 return GestureDetector(
                   onTap: () => NavGuard.push(
@@ -1236,13 +1255,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                                     margin: const EdgeInsets.only(bottom: 2),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF00C853).withValues(alpha: 0.25),
+                                      color: const Color(0xFF5F7A6A).withValues(alpha: 0.25),
                                       borderRadius: BorderRadius.circular(3),
-                                      border: Border.all(color: const Color(0xFF00C853), width: 0.5),
+                                      border: Border.all(color: const Color(0xFF5F7A6A), width: 0.5),
                                     ),
                                     child: const Text(
-                                      '🎧 HINDI',
-                                      style: TextStyle(color: Color(0xFF00E676), fontSize: 7.5, fontWeight: FontWeight.w900),
+                                      'HINDI',
+                                      style: TextStyle(color: Color(0xFF8FA998), fontSize: 7.5, fontWeight: FontWeight.w900),
                                     ),
                                   ),
                                 ],

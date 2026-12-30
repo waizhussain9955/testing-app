@@ -25,26 +25,56 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
   bool _loaded = false;
   int _retries = 0;
   Timer? _retryTimer;
+  // A3: reserve the slot while the first load is pending so the
+  // rows below do not jump when the ad lands; collapse on fail.
+  bool _slotReserved = true;
 
   @override
   void initState() {
     super.initState();
+    // Finding 238: react to backend ads switch in-session.
+    ServerConfigService.configRevision.addListener(_onConfigChanged);
     _loadWhenConfigSettled();
+  }
+
+  void _onConfigChanged() {
+    if (!mounted) return;
+    // Finding 238: cached-config bump is not a switch; the
+    // settled wait in _loadWhenConfigSettled owns first load.
+    if (!ServerConfigService.settled.value) return;
+    if (!ServerConfigService.current.ads.nativeOn) {
+      _retryTimer?.cancel();
+      _ad?.dispose();
+      _ad = null;
+      _loaded = false;
+      _slotReserved = false;
+      setState(() {});
+    } else if (_ad == null && !_loaded) {
+      _retries = 0;
+      _slotReserved = true;
+      setState(() {});
+      _load();
+    } else {
+      setState(() {});
+    }
   }
 
   // Finding 226: defaults have ads ON; loading before the backend
   // config lands could show an ad after Abdul switched ads OFF.
+  // Finding 238: wait for the whole config chain (up to 16s),
+  // not a flat 10s that expired before the mirror answered.
   Future<void> _loadWhenConfigSettled() async {
-    if (!ServerConfigService.settled.value) {
-      await ServerConfigService.ensureLoaded()
-          .timeout(const Duration(seconds: 10), onTimeout: () {});
-    }
+    await ServerConfigService.waitForSettled();
     if (mounted) _load();
   }
 
   void _load() {
     final ads = ServerConfigService.current.ads;
-    if (!ads.nativeOn) return;
+    if (!ads.nativeOn) {
+      if (mounted && _slotReserved) setState(() => _slotReserved = false);
+      return;
+    }
+    if (_ad != null) return;
     _ad = NativeAd(
       adUnitId: ads.unitId('native', AdIds.nativeHome),
       request: const AdRequest(),
@@ -80,6 +110,7 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
           debugPrint('[Ads] Native failed: $error');
           ad.dispose();
           _ad = null;
+          if (mounted) setState(() => _slotReserved = false);
           if (mounted && _retries < 3) {
             _retries++;
             _retryTimer =
@@ -94,6 +125,7 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
 
   @override
   void dispose() {
+    ServerConfigService.configRevision.removeListener(_onConfigChanged);
     _retryTimer?.cancel();
     _ad?.dispose();
     super.dispose();
@@ -101,10 +133,22 @@ class _NativeAdWidgetState extends State<NativeAdWidget> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded ||
-        _ad == null ||
-        !ServerConfigService.current.ads.nativeOn) {
+    if (!ServerConfigService.current.ads.nativeOn) {
       return const SizedBox.shrink();
+    }
+    if (!_loaded || _ad == null) {
+      // A3 reserved slot (same box the loaded ad will occupy).
+      return _slotReserved
+          ? Container(
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              height: 320,
+              decoration: BoxDecoration(
+                color: const Color(0xFF10141C),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFF202634)),
+              ),
+            )
+          : const SizedBox.shrink();
     }
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
@@ -135,24 +179,48 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
   bool _loaded = false;
   int _retries = 0;
   Timer? _retryTimer;
+  bool _slotReserved = true; // A3
 
   @override
   void initState() {
     super.initState();
+    ServerConfigService.configRevision.addListener(_onConfigChanged);
     _loadWhenConfigSettled();
   }
 
-  Future<void> _loadWhenConfigSettled() async {
-    if (!ServerConfigService.settled.value) {
-      await ServerConfigService.ensureLoaded()
-          .timeout(const Duration(seconds: 10), onTimeout: () {});
+  void _onConfigChanged() {
+    if (!mounted) return;
+    if (!ServerConfigService.settled.value) return;
+    if (!ServerConfigService.current.ads.bannerOn) {
+      _retryTimer?.cancel();
+      _ad?.dispose();
+      _ad = null;
+      _loaded = false;
+      _slotReserved = false;
+      setState(() {});
+    } else if (_ad == null && !_loaded) {
+      _retries = 0;
+      _slotReserved = true;
+      setState(() {});
+      _load();
+    } else {
+      setState(() {});
     }
+  }
+
+  Future<void> _loadWhenConfigSettled() async {
+    // Finding 238: whole config chain wait, same as native above.
+    await ServerConfigService.waitForSettled();
     if (mounted) _load();
   }
 
   void _load() {
     final ads = ServerConfigService.current.ads;
-    if (!ads.bannerOn) return;
+    if (!ads.bannerOn) {
+      if (mounted && _slotReserved) setState(() => _slotReserved = false);
+      return;
+    }
+    if (_ad != null) return;
     _ad = BannerAd(
       adUnitId: ads.unitId('banner', AdIds.bannerHome),
       size: AdSize.banner,
@@ -165,6 +233,7 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
           debugPrint('[Ads] Banner failed: $error');
           ad.dispose();
           _ad = null;
+          if (mounted) setState(() => _slotReserved = false);
           if (mounted && _retries < 3) {
             _retries++;
             _retryTimer =
@@ -179,6 +248,7 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
 
   @override
   void dispose() {
+    ServerConfigService.configRevision.removeListener(_onConfigChanged);
     _retryTimer?.cancel();
     _ad?.dispose();
     super.dispose();
@@ -186,10 +256,13 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded ||
-        _ad == null ||
-        !ServerConfigService.current.ads.bannerOn) {
+    if (!ServerConfigService.current.ads.bannerOn) {
       return const SizedBox.shrink();
+    }
+    if (!_loaded || _ad == null) {
+      return _slotReserved
+          ? const SizedBox(height: 60) // 50 banner + 10 margin (A3)
+          : const SizedBox.shrink();
     }
     return Container(
       alignment: Alignment.center,

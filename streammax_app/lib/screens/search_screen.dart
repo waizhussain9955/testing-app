@@ -41,6 +41,15 @@ class _SearchScreenState extends State<SearchScreen> {
   List<String> _history = [];
   Future<void> _historyQueue = Future<void>.value(); // Finding 197
 
+  // Finding 242: one failed history op must not poison the
+  // queue — every later save/remove/clear used to be skipped
+  // forever because the chained future stayed in error.
+  Future<void> _enqueueHistory(Future<void> Function() op) {
+    final result = _historyQueue.then((_) => op());
+    _historyQueue = result.then((_) {}, onError: (_) {});
+    return _historyQueue;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -65,7 +74,14 @@ class _SearchScreenState extends State<SearchScreen> {
     final seq = _searchSeq;
     final nextPage = _searchPage + 1;
     setState(() => _isLoadingMore = true);
-    final res = await ApiService.searchPage(_activeQuery, page: nextPage);
+    // 242: a throw must not leave _isLoadingMore stuck true.
+    final res = await ApiService.searchPage(_activeQuery, page: nextPage)
+        .catchError((_) => (
+              results: <Movie>[],
+              page: nextPage,
+              totalPages: _searchTotalPages,
+              failed: true,
+            ));
     if (!mounted) return;
     if (seq != _searchSeq) {
       // A newer search superseded this page load. Do not touch
@@ -98,7 +114,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _loadHistory() {
-    return _historyQueue = _historyQueue.then((_) async {
+    return _enqueueHistory(() async {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
       setState(() => _history = prefs.getStringList(_historyKey) ?? []);
@@ -108,7 +124,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _saveToHistory(String query) {
     final q = query.trim();
     if (q.length < 2) return Future<void>.value();
-    return _historyQueue = _historyQueue.then((_) async {
+    return _enqueueHistory(() async {
       final prefs = await SharedPreferences.getInstance();
       // Fresh stored list, not a stale snapshot.
       final list = List<String>.from(
@@ -122,7 +138,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _removeFromHistory(String query) {
-    return _historyQueue = _historyQueue.then((_) async {
+    return _enqueueHistory(() async {
       final prefs = await SharedPreferences.getInstance();
       final list = List<String>.from(
           prefs.getStringList(_historyKey) ?? _history)
@@ -133,7 +149,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _clearHistory() {
-    return _historyQueue = _historyQueue.then((_) async {
+    return _enqueueHistory(() async {
       final prefs = await SharedPreferences.getInstance();
       final ok = await prefs.remove(_historyKey);
       if (ok && mounted) setState(() => _history = []);
@@ -202,7 +218,8 @@ class _SearchScreenState extends State<SearchScreen> {
       _searchFailed = false;
     });
 
-    var pageRes = await ApiService.searchPage(cleanTitle);
+    var pageRes = await ApiService.searchPage(cleanTitle).catchError(
+        (_) => (results: <Movie>[], page: 1, totalPages: 1, failed: true));
     var res = pageRes.results;
     var effectiveQuery = cleanTitle;
     // A newer query (or Clear) superseded this one while it was in
@@ -212,7 +229,8 @@ class _SearchScreenState extends State<SearchScreen> {
     // been part of the real title, so retry with the exact query
     // the user typed (finding 60).
     if (res.isEmpty && cleaned.stripped && !pageRes.failed) {
-      final rawPage = await ApiService.searchPage(raw);
+      final rawPage = await ApiService.searchPage(raw).catchError(
+          (_) => (results: <Movie>[], page: 1, totalPages: 1, failed: true));
       if (!mounted || seq != _searchSeq) return;
       if (rawPage.results.isNotEmpty) {
         pageRes = rawPage;
@@ -329,6 +347,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           _activeQuery = '';
                           _searchPage = 1;
                           _searchTotalPages = 1;
+                          _isLoadingMore = false;
                         });
                       },
                     )
@@ -672,7 +691,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                           const Icon(Icons.star_rounded, color: Color(0xFFFFB800), size: 10),
                                           const SizedBox(width: 2),
                                           Text(
-                                            movie.rating.toStringAsFixed(1),
+                                            movie.rating > 0 ? movie.rating.toStringAsFixed(1) : 'N/A',
                                             style: const TextStyle(
                                               color: Colors.white,
                                               fontSize: 9,
@@ -710,14 +729,14 @@ class _SearchScreenState extends State<SearchScreen> {
                                               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                                               margin: const EdgeInsets.only(bottom: 2),
                                               decoration: BoxDecoration(
-                                                color: const Color(0xFF00C853).withValues(alpha: 0.25),
+                                                color: const Color(0xFF5F7A6A).withValues(alpha: 0.25),
                                                 borderRadius: BorderRadius.circular(3),
-                                                border: Border.all(color: const Color(0xFF00C853), width: 0.5),
+                                                border: Border.all(color: const Color(0xFF5F7A6A), width: 0.5),
                                               ),
                                               child: const Text(
-                                                '🎧 HINDI',
+                                                'HINDI',
                                                 style: TextStyle(
-                                                  color: Color(0xFF00E676),
+                                                  color: Color(0xFF8FA998),
                                                   fontSize: 7.5,
                                                   fontWeight: FontWeight.w900,
                                                 ),
@@ -736,7 +755,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                           ),
                                           const SizedBox(height: 1),
                                           Text(
-                                            movie.year.isNotEmpty ? movie.year : '2024',
+                                            movie.year.isNotEmpty ? movie.year : '—',
                                             style: const TextStyle(
                                               color: Color(0xFF9EA3AE),
                                               fontSize: 9,
@@ -861,7 +880,7 @@ class _SearchScreenState extends State<SearchScreen> {
           border: Border.all(
             color: isSelected
                 ? const Color(0xFFE50914)
-                : (isHindiTag ? const Color(0xFF00C853).withValues(alpha: 0.5) : const Color(0xFF202634)),
+                : (isHindiTag ? const Color(0xFF5F7A6A).withValues(alpha: 0.5) : const Color(0xFF202634)),
             width: 1,
           ),
         ),
@@ -873,12 +892,12 @@ class _SearchScreenState extends State<SearchScreen> {
               size: 13,
               color: isSelected
                   ? Colors.white
-                  : (isHindiTag ? const Color(0xFF00E676) : const Color(0xFF9EA3AE)),
+                  : (isHindiTag ? const Color(0xFF8FA998) : const Color(0xFF9EA3AE)),
             ),
             const SizedBox(width: 5),
             Text(
               isHindiTag
-                  ? '🇮🇳 In Hindi'
+                  ? 'In Hindi'
                   : (count != null && _results.isNotEmpty
                       ? '$label ($count)'
                       : label),

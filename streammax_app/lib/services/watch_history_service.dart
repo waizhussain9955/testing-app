@@ -162,13 +162,27 @@ class WatchEntry {
       mediaType: WatchHistoryService.normalizeMediaType(
           json['mediaType']?.toString()),
       year: json['year']?.toString() ?? '',
-      rating: _softDouble(json['rating']),
-      season: _softIntOrNull(json['season']),
-      episode: _softIntOrNull(json['episode']),
+      // 241: clamp stored values; corrupt numbers must not
+      // produce NaN progress or impossible resume points.
+      rating: _softDouble(json['rating']).isFinite
+          ? _softDouble(json['rating']).clamp(0.0, 10.0)
+          : 0.0,
+      season: () {
+        final s = _softIntOrNull(json['season']);
+        return (s != null && s > 0) ? s : null;
+      }(),
+      episode: () {
+        final e = _softIntOrNull(json['episode']);
+        return (e != null && e > 0) ? e : null;
+      }(),
       episodeTitle: json['episodeTitle']?.toString(),
-      positionSeconds: _softDouble(json['positionSeconds']),
-      durationSeconds: _softDouble(json['durationSeconds']),
-      updatedAt: _softInt(json['updatedAt']),
+      positionSeconds: _softDouble(json['positionSeconds']).isFinite
+          ? _softDouble(json['positionSeconds']).clamp(0.0, 86400.0)
+          : 0.0,
+      durationSeconds: _softDouble(json['durationSeconds']).isFinite
+          ? _softDouble(json['durationSeconds']).clamp(0.0, 86400.0)
+          : 0.0,
+      updatedAt: _softInt(json['updatedAt']).clamp(0, 4102444800000),
       isHindiDubbed: json['isHindiDubbed'] == true,
       originalLanguage: json['originalLanguage']?.toString() ?? 'en',
       isHindiAudio:
@@ -198,6 +212,8 @@ class WatchHistoryService {
   /// update the UI synchronously (e.g. Dismissible in Profile) instead
   /// of after an async storage round-trip.
   List<WatchEntry>? _cache;
+  Future<List<WatchEntry>>? _loadFuture; // 241 single-flight load
+  int _loadGeneration = 0; // bumped by clearAll vs in-flight load
 
   // Finding 172: a load failure is not an empty history.
   bool _loadFailed = false;
@@ -256,15 +272,24 @@ class WatchHistoryService {
     return '${type}_${movieId}_s${season ?? 1}_e${episode ?? 1}';
   }
 
-  Future<List<WatchEntry>> getAll() async {
-    if (_cache != null) return List.of(_cache!);
+  Future<List<WatchEntry>> getAll() {
+    if (_cache != null) return Future.value(List.of(_cache!));
+    return _loadFuture ??= _loadAll().whenComplete(() {
+      _loadFuture = null;
+    });
+  }
+
+  Future<List<WatchEntry>> _loadAll() async {
+    final generation = _loadGeneration;
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
       if (raw == null || raw.isEmpty) {
-        _cache = [];
-        _loadFailed = false;
-        return [];
+        if (generation == _loadGeneration) {
+          _cache = [];
+          _loadFailed = false;
+        }
+        return _cache == null ? [] : List.of(_cache!);
       }
       final decoded = json.decode(raw);
       if (decoded is! List) {
@@ -289,6 +314,11 @@ class WatchHistoryService {
       // Finding 177: duplicate keys crash Dismissible lists.
       final seenKeys = <String>{};
       entries.retainWhere((e) => seenKeys.add(e.key));
+      // 241: a clearAll during this load wins; stale disk state
+      // must not resurrect cleared history into the cache.
+      if (generation != _loadGeneration) {
+        return _cache == null ? [] : List.of(_cache!);
+      }
       _cache = entries;
       _loadFailed = false;
       return List.of(entries);
@@ -352,6 +382,13 @@ class WatchHistoryService {
       if (!await _ensureLoaded()) return;
       if (_removedKeys.contains(entry.key)) return;
       final all = await getAll();
+      // 241: a stale progress report (older updatedAt than the
+      // stored entry) must not rewind the resume point.
+      final existing =
+          all.where((e) => e.key == entry.key).firstOrNull;
+      if (existing != null && entry.updatedAt < existing.updatedAt) {
+        return;
+      }
       all.removeWhere((e) => e.key == entry.key);
       if (entry.isFinished && entry.mediaType == 'tv') {
         // Finding 102: finishing an episode must not resurrect an
@@ -417,6 +454,7 @@ class WatchHistoryService {
   Future<void> removeAllForTitle(int movieId, {String? mediaType}) {
     return _serialized(() async {
       try {
+        if (!await _ensureLoaded()) return; // 241 corrupt != empty
         final all = await getAll();
         final kept = all
             .where((e) =>
@@ -439,6 +477,14 @@ class WatchHistoryService {
   Future<void> restore(WatchEntry entry) {
     return _serialized(() async {
       try {
+        // 241: restoring into an unloadable history would persist
+        // a one-entry list over the real stored history.
+        if (!await _ensureLoaded()) return;
+        if (entry.movieId <= 0 ||
+            !entry.positionSeconds.isFinite ||
+            !entry.durationSeconds.isFinite) {
+          return;
+        }
         final all = await getAll();
         if (all.any((e) => e.key == entry.key)) return;
         all.add(entry);
@@ -454,6 +500,7 @@ class WatchHistoryService {
 
   Future<void> clearAll() {
     return _serialized(() async {
+      _loadGeneration++; // 241 invalidate any in-flight load
       final previous = _cache;
       final wasEmpty = previous != null && previous.isEmpty;
       _cache = [];
@@ -491,16 +538,22 @@ class WatchHistoryService {
       return; // no real change: no storage churn, no revision bump
     }
     _cache = List.of(entries);
-    final prefs = await SharedPreferences.getInstance();
     final encoded =
         json.encode(entries.map((e) => e.toJson()).toList());
-    var ok = await prefs.setString(_storageKey, encoded);
-    if (!ok) {
-      // Finding 174: one retry, then roll cache back so UI and
-      // storage do not silently diverge.
+    bool ok;
+    try {
+      final prefs = await SharedPreferences.getInstance();
       ok = await prefs.setString(_storageKey, encoded);
+      if (!ok) {
+        // Finding 174: one retry, then roll cache back so UI and
+        // storage do not silently diverge.
+        ok = await prefs.setString(_storageKey, encoded);
+      }
+    } catch (_) {
+      ok = false;
     }
     if (!ok) {
+      // 241: roll cache back on any persist failure/exception.
       _cache = previous;
       revision.value++;
       return;
