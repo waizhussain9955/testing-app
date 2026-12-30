@@ -1314,17 +1314,28 @@ class DownloadService {
       code >= 500;
 
   static Future<bool> _probeDirectMedia(String url) async {
-    if (isHlsPlaylistUrl(url)) return true;
+    // Finding 235: har final source probe ho, referer ke sath
+    // (bina referer sahi link 403 par ghalat reject hota tha),
+    // aur HTML quota/login page wala 200 bhi dead hai.
+    final parts = url.split('#referer=');
+    final clean = parts.first.trim();
+    final referer =
+        parts.length > 1 && parts[1].trim().isNotEmpty ? parts[1].trim() : null;
     final client = http.Client();
     try {
-      final req = http.Request('GET', Uri.parse(url))
+      final req = http.Request('GET', Uri.parse(clean))
         ..followRedirects = true;
       req.headers.addAll(_webHeaders);
+      if (referer != null) req.headers['Referer'] = referer;
       req.headers['Range'] = 'bytes=0-0';
       final res =
           await client.send(req).timeout(const Duration(seconds: 8));
       unawaited(res.stream.listen((_) {}).cancel());
-      return !_isDeadSourceStatus(res.statusCode);
+      if (_isDeadSourceStatus(res.statusCode)) return false;
+      final contentType =
+          (res.headers['content-type'] ?? '').toLowerCase();
+      if (contentType.contains('text/html')) return false;
+      return true;
     } catch (_) {
       return true;
     } finally {
@@ -1927,6 +1938,16 @@ class DownloadService {
         }
       }
 
+      // Finding 235: diya gaya source bhi probe karo; dead ho to
+      // baqi routes try hon, user ke samne fail na ho.
+      if (videoSource != null &&
+          videoSource.isNotEmpty &&
+          !await _probeDirectMedia(videoSource)) {
+        excludedSources.add(videoSource.split('#referer=').first);
+        videoSource = null;
+        item.sourceUrl = null;
+      }
+
       // Check direct video servers on Movie object if not provided
       if (videoSource == null || videoSource.isEmpty) {
         for (final s in movie.servers) {
@@ -1944,7 +1965,8 @@ class DownloadService {
               !excludedSources.contains(clean) &&
               !isIframeEmbedUrl(clean) &&
               (_looksLikeDirectMediaUrl(clean) ||
-                  isHlsPlaylistUrl(clean))) {
+                  isHlsPlaylistUrl(clean)) &&
+              await _probeDirectMedia(s.url)) {
             videoSource = s.url;
             break;
           }
@@ -1974,7 +1996,8 @@ class DownloadService {
           if (mbMatch != null &&
               !excludedSources.contains(
                   mbMatch.streamUrl.split('#referer=').first) &&
-              isValidHttpUrl(mbMatch.streamUrl.split('#referer=').first)) {
+              isValidHttpUrl(mbMatch.streamUrl.split('#referer=').first) &&
+              await _probeDirectMedia(mbMatch.streamUrl)) {
             videoSource = mbMatch.streamUrl;
             if (mbMatch.sizeLabel != null && mbMatch.sizeLabel!.isNotEmpty) {
               item.size = mbMatch.sizeLabel!;
@@ -2002,20 +2025,30 @@ class DownloadService {
           if (hdhub != null && cleanTitle.isNotEmpty) {
             final listings = await hdhub
                 .search(cleanTitle)
-                .timeout(const Duration(seconds: 20));
+                .timeout(const Duration(seconds: 45));
             final abortedAfterSearch = await _abortIfRequested(item, task);
             if (abortedAfterSearch != null) return abortedAfterSearch;
             var ranked = _rankListingsForMovie(listings, movie);
-            if (!isHindiAudio) {
-              // English download: sirf dual-audio file, taake
-              // English track pakka ho. Hindi-only listing
-              // English ke naam par nahi chalegi.
-              ranked = ranked
-                  .where((l) =>
-                      l.isDualAudio ||
-                      l.title.toLowerCase().contains('english'))
-                  .toList();
-            }
+            // Findings 231/232: language lock dono taraf.
+            // Hindi: sirf dual-audio ya Hindi/Hindi Dubbed listing;
+            // English-only listing Hindi ke naam par nahi chalegi.
+            // English: sirf dual-audio ya saaf English Audio/Dubbed;
+            // 'English Subtitles/ESub' wali Hindi-only listing
+            // English ke naam par nahi chalegi.
+            ranked = ranked.where((l) {
+              final title = l.title.toLowerCase();
+              if (isHindiAudio) {
+                return l.isDualAudio ||
+                    l.audioLabel.toLowerCase().contains('hindi');
+              }
+              if (l.isDualAudio) return true;
+              final subtitleOnly = title.contains('english subtitle') ||
+                  title.contains('esub') ||
+                  title.contains('e-sub');
+              return !subtitleOnly &&
+                  (title.contains('english audio') ||
+                      title.contains('english dubbed'));
+            }).toList();
             final wantQuality =
                 (preferredQuality ?? item.preferredQuality ?? '')
                     .toLowerCase();
@@ -2032,7 +2065,7 @@ class DownloadService {
               return 4;
             }
 
-            for (final listing in ranked.take(3)) {
+            for (final listing in ranked.take(5)) {
               final links = await hdhub
                   .fetchLinks(listing)
                   .timeout(const Duration(seconds: 15));
@@ -2051,8 +2084,7 @@ class DownloadService {
                 if (resolved != null &&
                     !excludedSources.contains(resolved.split('#referer=').first) &&
                     isValidHttpUrl(resolved.split('#referer=').first) &&
-                    await _probeDirectMedia(
-                        resolved.split('#referer=').first)) {
+                    await _probeDirectMedia(resolved)) {
                   videoSource = resolved;
                   item.size = link.label;
                   break;
@@ -2124,7 +2156,8 @@ class DownloadService {
             final clean = srv.url.split('#referer=').first.trim();
             if (!isIframeEmbedUrl(clean) &&
                 (_looksLikeDirectMediaUrl(clean) ||
-                    isHlsPlaylistUrl(clean))) {
+                    isHlsPlaylistUrl(clean)) &&
+                await _probeDirectMedia(srv.url)) {
               videoSource = srv.url;
               break;
             }
@@ -2148,7 +2181,8 @@ class DownloadService {
               if (extracted != null &&
                   isValidHttpUrl(extracted.split('#referer=').first) &&
                   !excludedSources
-                      .contains(extracted.split('#referer=').first)) {
+                      .contains(extracted.split('#referer=').first) &&
+                  await _probeDirectMedia(extracted)) {
                 videoSource = extracted;
                 break;
               }
@@ -3803,7 +3837,8 @@ class DownloadService {
 
       // 1. Direct file on the server itself (e.g. MovieBox direct MP4).
       if (_looksLikeDirectMediaUrl(cleanServerUrl) &&
-          !isIframeEmbedUrl(cleanServerUrl)) {
+          !isIframeEmbedUrl(cleanServerUrl) &&
+          await _probeDirectMedia(server.url)) {
         item.sourceUrl = server.url;
         return await _downloadDirectFile(
             item, task, saveDir, cleanServerUrl, refererHeader,
@@ -3812,7 +3847,8 @@ class DownloadService {
       }
 
       // 2. The server IS an HLS playlist (e.g. NetMirror / VidLink HLS).
-      if (isHlsPlaylistUrl(cleanServerUrl)) {
+      if (isHlsPlaylistUrl(cleanServerUrl) &&
+          await _probeDirectMedia(server.url)) {
         item.sourceUrl = server.url;
         item.speed = 'Downloading from $serverName...';
         _notify();
@@ -3853,7 +3889,9 @@ class DownloadService {
           ? extractedParts[1].trim()
           : refererHeader;
 
-      if (cleanExtracted != null && isValidHttpUrl(cleanExtracted)) {
+      if (cleanExtracted != null &&
+          isValidHttpUrl(cleanExtracted) &&
+          await _probeDirectMedia(extracted!)) {
         if (isHlsPlaylistUrl(cleanExtracted)) {
           item.sourceUrl = extracted;
           unawaited(_downloadHls(

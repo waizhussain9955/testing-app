@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/server_config_service.dart';
+import '../services/server_failure_memory.dart';
+import '../services/server_score_service.dart';
 import '../services/download_service.dart';
 import 'player_screen.dart';
 import 'provider_search_screen.dart';
@@ -109,6 +111,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     WatchHistoryService().revision.addListener(_historyListener);
     _loadResumeEntry();
     _loadLanguagePreference();
+    // Finding 236: app khultay hi details kholo to failure
+    // memory/score load honay se pehle band server Server 1
+    // aa sakta tha. Load mukammal hotay hi list rebuild karo
+    // taake band server peeche chala jaye.
+    Future.wait([
+      ServerFailureMemory.ensureLoaded(),
+      ServerScoreService.ensureLoaded(),
+      ServerConfigService.ensureLoaded(),
+    ]).then((_) {
+      if (mounted) setState(() {});
+    }).catchError((_) {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _refreshHindiAvailability();
     });

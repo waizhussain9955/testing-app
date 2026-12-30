@@ -178,14 +178,14 @@ class HdHub4uProvider implements ContentProvider {
     // 'Checking dual-audio providers...'.
     try {
       final rest = await _searchWpRest(query, words)
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 15));
       if (rest.isNotEmpty) return rest;
     } catch (_) {}
     // Fallback: match the query against every post-URL slug in the
     // sitemap. This finds old titles (e.g. Game of Thrones) that the
     // Latest Releases list never shows.
     try {
-      final urls = await _getPostUrls().timeout(const Duration(seconds: 45));
+      final urls = await _getPostUrls().timeout(const Duration(seconds: 25));
       if (urls.isNotEmpty) {
         final results = _searchSlugs(urls, words);
         if (results.isNotEmpty) return results;
@@ -204,34 +204,39 @@ class HdHub4uProvider implements ContentProvider {
   /// kept, so a loose REST hit can never become a wrong movie.
   Future<List<ProviderListing>> _searchWpRest(
       String query, List<String> words) async {
-    final uri = Uri.parse('$_base/wp-json/wp/v2/search').replace(
-      queryParameters: {
-        'search': query.trim(),
-        'per_page': '20',
-        'type': 'post',
-      },
-    );
-    final res = await http.get(uri, headers: _headers);
-    if (res.statusCode != 200) return [];
-    final decoded = jsonDecode(res.body);
-    if (decoded is! List) return [];
+    // Finding 233: sirf pehla page nahi, 3 pages (60 results)
+    // dekho; sahi post peeche ho to bhi mil jaye.
     final results = <ProviderListing>[];
     final seen = <String>{};
-    for (final entry in decoded) {
-      if (entry is! Map) continue;
-      final title = entry['title'];
-      final url = entry['url'];
-      if (title is! String || url is! String) continue;
-      if (!url.startsWith(_base) || !seen.add(url)) continue;
-      final hayWords = _normWords('$title $url').toSet();
-      if (!words.every(hayWords.contains)) continue;
-      results.add(ProviderListing.fromTitle(
-        title: title,
-        postUrl: url,
-        providerId: id,
-        providerName: name,
-      ));
-      if (results.length >= 20) break;
+    for (var page = 1; page <= 3; page++) {
+      final uri = Uri.parse('$_base/wp-json/wp/v2/search').replace(
+        queryParameters: {
+          'search': query.trim(),
+          'per_page': '20',
+          'page': '$page',
+          'type': 'post',
+        },
+      );
+      final res = await http.get(uri, headers: _headers);
+      if (res.statusCode != 200) break;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! List || decoded.isEmpty) break;
+      for (final entry in decoded) {
+        if (entry is! Map) continue;
+        final title = entry['title'];
+        final url = entry['url'];
+        if (title is! String || url is! String) continue;
+        if (!url.startsWith(_base) || !seen.add(url)) continue;
+        final hayWords = _normWords('$title $url').toSet();
+        if (!words.every(hayWords.contains)) continue;
+        results.add(ProviderListing.fromTitle(
+          title: title,
+          postUrl: url,
+          providerId: id,
+          providerName: name,
+        ));
+      }
+      if (decoded.length < 20 || results.length >= 60) break;
     }
     return results;
   }
