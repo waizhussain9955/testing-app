@@ -1636,6 +1636,8 @@ class DownloadService {
     int? episode,
     String? episodeTitle,
     bool isHindiAudio = false,
+    String? preferredQuality,
+    String? excludedSourceUrl,
     bool freshRetryUsed = false,
   }) async {
     final prepared = await _prepareDownload(
@@ -1711,14 +1713,16 @@ class DownloadService {
             isTv: movie.mediaType == 'tv',
             season: season ?? 1,
             episode: episode ?? 1,
-            preferHindi: isHindiAudio || movie.prefersHindiDubByDefault,
-            preferredQuality: SettingsService().defaultQuality,
+            preferHindi: isHindiAudio,
+            preferredQuality: preferredQuality ?? SettingsService().defaultQuality,
             expectedRuntimeMinutes:
                 movie.runtime ?? (movie.mediaType == 'tv' ? 20 : 40),
           ).timeout(const Duration(seconds: 12), onTimeout: () => null);
           final abortedAfterMovieBox = await _abortIfRequested(item, task);
           if (abortedAfterMovieBox != null) return abortedAfterMovieBox;
           if (mbMatch != null &&
+              mbMatch.streamUrl.split('#referer=').first !=
+                  excludedSourceUrl &&
               isValidHttpUrl(mbMatch.streamUrl.split('#referer=').first)) {
             videoSource = mbMatch.streamUrl;
             if (mbMatch.sizeLabel != null && mbMatch.sizeLabel!.isNotEmpty) {
@@ -1758,6 +1762,7 @@ class DownloadService {
                 final abortedInLinks = await _abortIfRequested(item, task);
                 if (abortedInLinks != null) return abortedInLinks;
                 if (resolved != null &&
+                    resolved.split('#referer=').first != excludedSourceUrl &&
                     isValidHttpUrl(resolved.split('#referer=').first)) {
                   videoSource = resolved;
                   item.size = link.label;
@@ -1807,7 +1812,8 @@ class DownloadService {
           saveDir,
           cleanVideoSource,
           refererHeader,
-          preferHindi: isHindiAudio || movie.prefersHindiDubByDefault,
+          preferHindi: isHindiAudio,
+          preferredQuality: preferredQuality,
         ));
         return const DownloadResult(
           outcome: DownloadOutcome.started,
@@ -1817,7 +1823,9 @@ class DownloadService {
 
       return _downloadDirectFile(
           item, task, saveDir, cleanVideoSource, refererHeader,
-          allowFreshRetry: !freshRetryUsed);
+          allowFreshRetry: !freshRetryUsed,
+          isHindiAudio: isHindiAudio,
+          preferredQuality: preferredQuality);
     } catch (e) {
       final aborted = await _abortIfRequested(item, task);
       if (aborted != null) return aborted;
@@ -1853,12 +1861,16 @@ class DownloadService {
     String cleanUrl,
     String? refererHeader, {
     bool allowFreshRetry = true,
+    bool isHindiAudio = false,
+    String? preferredQuality,
   }) async {
     if (_tryAcquireByteSlot(task)) {
       try {
         final result = await _downloadDirectFileInner(
             item, task, saveDir, cleanUrl, refererHeader,
-            allowFreshRetry: allowFreshRetry);
+            allowFreshRetry: allowFreshRetry,
+            isHindiAudio: isHindiAudio,
+            preferredQuality: preferredQuality);
         // No live stream (early return / fresh-retry recursion):
         // the slot ends here. A running stream releases it in
         // _closeTaskHandles on done/error/pause/cancel.
@@ -1876,7 +1888,9 @@ class DownloadService {
     await _saveToStorage();
     unawaited(_runQueuedDirect(item, task, saveDir, cleanUrl,
         refererHeader,
-        allowFreshRetry: allowFreshRetry));
+        allowFreshRetry: allowFreshRetry,
+        isHindiAudio: isHindiAudio,
+        preferredQuality: preferredQuality));
     return const DownloadResult(
       outcome: DownloadOutcome.started,
       message: 'Queued — download will start automatically.',
@@ -1890,6 +1904,8 @@ class DownloadService {
     String cleanUrl,
     String? refererHeader, {
     bool allowFreshRetry = true,
+    bool isHindiAudio = false,
+    String? preferredQuality,
   }) async {
     final granted = await _waitForByteSlot(item, task);
     if (!granted) {
@@ -1906,7 +1922,9 @@ class DownloadService {
     try {
       await _downloadDirectFileInner(
           item, task, saveDir, cleanUrl, refererHeader,
-          allowFreshRetry: allowFreshRetry);
+          allowFreshRetry: allowFreshRetry,
+          isHindiAudio: isHindiAudio,
+          preferredQuality: preferredQuality);
       if (task.subscription == null) _releaseByteSlot(task);
     } catch (e) {
       if (task.subscription == null) _releaseByteSlot(task);
@@ -1927,6 +1945,8 @@ class DownloadService {
     String cleanUrl,
     String? refererHeader, {
     bool allowFreshRetry = true,
+    bool isHindiAudio = false,
+    String? preferredQuality,
   }) async {
     final itemKey = item.key;
     try {
@@ -1963,17 +1983,36 @@ class DownloadService {
       task.client = client;
       _activeTasks[itemKey] = task;
 
-      final request = http.Request('GET', uri);
-      request.headers['User-Agent'] = _webHeaders['User-Agent']!;
-      if (refererHeader != null) {
-        request.headers['Referer'] = refererHeader;
-      }
-      if (resumeOffset > 0) {
-        request.headers['Range'] = 'bytes=$resumeOffset-';
+      // Abdul 2026-12-30 HTTP 403: kuch source sirf sahi
+      // Referer/Origin par file dete hain, kuch Referer par
+      // block karte hain. Pehle browser headers, 403 aye to
+      // dusri header soorat try karo, phir fresh source.
+      Future<http.StreamedResponse> sendWithHeaders(
+          {required bool withReferer}) {
+        final request = http.Request('GET', uri);
+        request.headers['User-Agent'] = _webHeaders['User-Agent']!;
+        request.headers['Accept'] = '*/*';
+        if (withReferer && refererHeader != null) {
+          request.headers['Referer'] = refererHeader;
+          try {
+            request.headers['Origin'] = Uri.parse(refererHeader).origin;
+          } catch (_) {}
+        } else {
+          try {
+            request.headers['Origin'] = uri.origin;
+          } catch (_) {}
+        }
+        if (resumeOffset > 0) {
+          request.headers['Range'] = 'bytes=$resumeOffset-';
+        }
+        return client.send(request).timeout(const Duration(seconds: 15));
       }
 
-      final response =
-          await client.send(request).timeout(const Duration(seconds: 15));
+      var response = await sendWithHeaders(withReferer: true);
+      if (response.statusCode == 403 && resumeOffset == 0) {
+        unawaited(response.stream.listen((_) {}).cancel());
+        response = await sendWithHeaders(withReferer: false);
+      }
       final abortedAfterSend = await _abortIfRequested(item, task);
       if (abortedAfterSend != null) {
         client.close();
@@ -2039,6 +2078,9 @@ class DownloadService {
             season: item.seasonNumber,
             episode: item.episodeNumber,
             episodeTitle: item.episodeTitle,
+            isHindiAudio: isHindiAudio,
+            preferredQuality: preferredQuality,
+            excludedSourceUrl: cleanUrl,
             freshRetryUsed: true,
           );
         }
@@ -2379,6 +2421,7 @@ class DownloadService {
     String m3u8Url,
     String? refererHeader, {
     bool preferHindi = false,
+    String? preferredQuality,
   }) async {
     final granted = await _waitForByteSlot(item, task);
     if (!granted) {
@@ -2394,7 +2437,7 @@ class DownloadService {
     }
     try {
       await _downloadHlsInner(item, task, saveDir, m3u8Url, refererHeader,
-          preferHindi: preferHindi);
+          preferHindi: preferHindi, preferredQuality: preferredQuality);
     } finally {
       _releaseByteSlot(task);
     }
@@ -2407,6 +2450,7 @@ class DownloadService {
     String m3u8Url,
     String? refererHeader, {
     bool preferHindi = false,
+    String? preferredQuality,
   }) async {
     final itemKey = item.key;
     final client = http.Client();
@@ -2505,7 +2549,7 @@ class DownloadService {
         // Finding 186: honour selected quality (nearest at/below),
         // Auto keeps highest. Height from RESOLUTION, else
         // bandwidth bands as a proxy.
-        final quality = SettingsService().defaultQuality;
+        final quality = preferredQuality ?? SettingsService().defaultQuality;
         final targetHeight = quality == '480p'
             ? 480
             : quality == '720p'

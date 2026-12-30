@@ -285,3 +285,195 @@ class _DownloadServerRow extends StatelessWidget {
     );
   }
 }
+
+/// Download options sheet (Abdul 2026-12-30): language + quality
+/// choose karo, phir download. Details page ke Download button se
+/// khulti hai. Returns null if user cancels.
+Future<({bool hindi, String quality})?> showDownloadOptionsSheet({
+  required BuildContext context,
+  required bool initialHindi,
+  required bool hindiAvailable,
+  String initialQuality = 'Auto',
+}) {
+  var hindi = initialHindi && hindiAvailable;
+  var quality = initialQuality;
+  const qualities = ['Auto', '1080p', '720p', '480p'];
+  const qualityHint = {
+    'Auto': 'Best available quality khud choose hogi',
+    '1080p': 'Full HD — zyada size, best picture',
+    '720p': 'HD — darmiyana size',
+    '480p': 'Chhota size — slow net / kam storage',
+  };
+  return showModalBottomSheet<({bool hindi, String quality})>(
+    context: context,
+    backgroundColor: const Color(0xFF131720),
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (ctx) {
+      return StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          Widget choiceRow({
+            required String title,
+            required String subtitle,
+            required bool selected,
+            required bool enabled,
+            required VoidCallback onTap,
+          }) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: selected
+                    ? const Color(0xFFE50914).withValues(alpha: 0.15)
+                    : const Color(0xFF1A1F2C),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: selected
+                      ? const Color(0xFFE50914)
+                      : const Color(0xFF202634),
+                ),
+              ),
+              child: ListTile(
+                dense: true,
+                enabled: enabled,
+                leading: Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  color: selected
+                      ? const Color(0xFFE50914)
+                      : const Color(0xFF9EA3AE),
+                  size: 20,
+                ),
+                title: Text(
+                  title,
+                  style: TextStyle(
+                    color: enabled ? Colors.white : const Color(0xFF5A6070),
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+                subtitle: Text(
+                  subtitle,
+                  style: const TextStyle(
+                      color: Color(0xFF9EA3AE), fontSize: 10.5),
+                ),
+                onTap: enabled ? onTap : null,
+              ),
+            );
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2B3244),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const Row(
+                    children: [
+                      Icon(Icons.file_download_outlined,
+                          color: Color(0xFFE50914), size: 22),
+                      SizedBox(width: 10),
+                      Text(
+                        'Download Options',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Audio Language',
+                    style: TextStyle(
+                      color: Color(0xFF9EA3AE),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  choiceRow(
+                    title: 'Hindi Dubbed',
+                    subtitle: hindiAvailable
+                        ? 'Hindi audio ke sath download hoga'
+                        : 'Sorry, Hindi dubbed not available',
+                    selected: hindi,
+                    enabled: hindiAvailable,
+                    onTap: () => setSheetState(() => hindi = true),
+                  ),
+                  choiceRow(
+                    title: 'English Audio',
+                    subtitle: 'English audio ke sath download hoga',
+                    selected: !hindi,
+                    enabled: true,
+                    onTap: () => setSheetState(() => hindi = false),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Quality',
+                    style: TextStyle(
+                      color: Color(0xFF9EA3AE),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...qualities.map(
+                    (q) => choiceRow(
+                      title: q,
+                      subtitle: qualityHint[q]!,
+                      selected: quality == q,
+                      enabled: true,
+                      onTap: () => setSheetState(() => quality = q),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.file_download_outlined, size: 20),
+                      label: Text(
+                        'Download — ${hindi ? 'Hindi' : 'English'} • $quality',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE50914),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: () => Navigator.pop(
+                          ctx, (hindi: hindi, quality: quality)),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Download My Downloads mein save hoga, phir offline chalega. Jo quality server par available hogi, us ke sab se qareeb wali milegi.',
+                    style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}

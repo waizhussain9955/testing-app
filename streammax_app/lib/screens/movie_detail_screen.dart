@@ -1716,6 +1716,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                       ),
                                     );
                                   } else {
+                                    // Abdul 2026-12-30: Download tap
+                                    // par pehle language + quality
+                                    // choose karo, phir download.
+                                    final options =
+                                        await showDownloadOptionsSheet(
+                                      context: context,
+                                      initialHindi: _isHindiAudio,
+                                      hindiAvailable: _hindiAvailability !=
+                                          _HindiAvailability.unavailable,
+                                    );
+                                    if (options == null || !mounted) return;
                                     final messenger = ScaffoldMessenger.of(context);
                                     // Capture the Navigator now: by the time
                                     // the SnackBar action is tapped, this
@@ -1754,7 +1765,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                     // like episode downloads do.
                                     final result = await DownloadService().startDownload(
                                       _currentMovie,
-                                      isHindiAudio: _isHindiAudio,
+                                      isHindiAudio: options.hindi,
+                                      preferredQuality: options.quality,
                                     );
                                     if (!mounted) return;
                                     messenger.hideCurrentSnackBar();
