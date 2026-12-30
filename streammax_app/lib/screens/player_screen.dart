@@ -194,6 +194,17 @@ class _PlayerScreenState extends State<PlayerScreen>
   String? _lastErrorReason;
   Timer? _loadWatchdogTimer;
   bool _streamingSetupDone = false;
+  // Progress-aware watchdog (Abdul 2026-12-31): a blind clock
+  // switched server just as the video was about to play, and
+  // a dead server ate the full cap. Now: no progress = early
+  // switch, real buffering pushes the deadline to the cap,
+  // near-play at expiry gets one short grace (see
+  // ResumeServerLogic for the numbers).
+  DateTime? _watchdogStartedAt;
+  double _watchdogDeadlineSeconds = 0;
+  int _watchdogCapSeconds = ResumeServerLogic.normalWatchdogSeconds;
+  int _bestLoadProgressLevel = ResumeServerLogic.progressNone;
+  bool _nearPlayGraceUsed = false;
 
   // ── Resume / watch history (local only, no server changes) ──────────
   Timer? _progressTimer;
@@ -369,7 +380,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
   }
 
-  Future<({double position, double duration, bool paused, bool ended})?> _readVideoPosition() async {
+  Future<
+      ({
+        double position,
+        double duration,
+        bool paused,
+        bool ended,
+        int readyState,
+        double bufferedAhead
+      })?> _readVideoPosition({int timeoutSeconds = 3}) async {
     try {
       final raw = await _webController.runJavaScriptReturningResult(r'''
 (function(){
@@ -377,10 +396,19 @@ class _PlayerScreenState extends State<PlayerScreen>
     var v = (function(){var vs=document.querySelectorAll('video');var best=null,bestScore=-1;for(var i=0;i<vs.length;i++){var cand=vs[i];var r=cand.getBoundingClientRect?cand.getBoundingClientRect():{width:0,height:0};var score=(r.width*r.height)+(isFinite(cand.duration)?cand.duration:0)*1000+(!cand.paused?1e9:0);if(score>bestScore){bestScore=score;best=cand;}}return best;})();
     if (!v) return '';
     var d = isFinite(v.duration) ? v.duration : 0;
-    return v.currentTime + ',' + d + ',' + (v.paused ? '1' : '0') + ',' + (v.ended ? '1' : '0');
+    var ahead = 0;
+    try {
+      for (var bi = 0; bi < v.buffered.length; bi++) {
+        if (v.buffered.start(bi) <= v.currentTime + 0.5 &&
+            v.buffered.end(bi) > v.currentTime) {
+          ahead = v.buffered.end(bi) - v.currentTime;
+        }
+      }
+    } catch(e2) {}
+    return v.currentTime + ',' + d + ',' + (v.paused ? '1' : '0') + ',' + (v.ended ? '1' : '0') + ',' + (v.readyState || 0) + ',' + ahead;
   } catch(e) { return ''; }
 })()
-''').timeout(const Duration(seconds: 3), onTimeout: () => '');
+''').timeout(Duration(seconds: timeoutSeconds), onTimeout: () => '');
       final text = raw.toString().replaceAll('"', '').trim();
       final parts = text.split(',');
       if (parts.length < 2) return null;
@@ -392,6 +420,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         duration: duration,
         paused: parts.length > 2 && parts[2] == '1',
         ended: parts.length > 3 && parts[3] == '1',
+        readyState: parts.length > 4 ? (int.tryParse(parts[4]) ?? 0) : 0,
+        bufferedAhead:
+            parts.length > 5 ? (double.tryParse(parts[5]) ?? 0) : 0.0,
       );
     } catch (_) {
       return null;
@@ -1417,10 +1448,12 @@ class _PlayerScreenState extends State<PlayerScreen>
           'PROVIDER_AD',
           'WRONG_MOVIE',
         };
+        final isLoadProgress = msg.startsWith('LOAD_PROGRESS:');
         final isStreamError = msg.startsWith('STREAM_ERROR:');
         final isPageTitle = msg.startsWith('PAGE_TITLE:');
         final isStreamTitle = msg.startsWith('STREAM_TITLE:');
         if (!knownExact.contains(msg) &&
+            !isLoadProgress &&
             !isStreamError &&
             !isPageTitle &&
             !isStreamTitle) {
@@ -1439,14 +1472,21 @@ class _PlayerScreenState extends State<PlayerScreen>
         if ((isPageTitle || isStreamTitle) && msg.length > 600) {
           msg = msg.substring(0, 600);
         }
-        if (msg == 'PROVIDER_AD') {
+        if (isLoadProgress) {
+          final level =
+              int.tryParse(msg.substring('LOAD_PROGRESS:'.length)) ?? 0;
+          _onLoadProgress(level);
+        } else if (msg == 'PROVIDER_AD') {
           _onProviderAdDetected();
         } else if (msg == 'PLAYBACK_STARTED') {
           _onPlaybackStarted();
         } else if (msg == 'EMBED_CONTAINER_READY') {
-          // Container ready is not playback: the 9s
-          // playback-started watchdog keeps running until
-          // PLAYBACK_STARTED, a switch, or dispose.
+          // Container ready is not playback: the watchdog
+          // keeps running until PLAYBACK_STARTED, a switch,
+          // or dispose. It is weak loading progress, so it
+          // may push the deadline a little (capped), never
+          // stand the watchdog down.
+          _onLoadProgress(ResumeServerLogic.progressLoading);
           setState(() {
             _hasLoadedSuccessfully = true;
             _contentNotFound = false;
@@ -2271,52 +2311,129 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  /// Arm the progress-aware watchdog for a fresh load.
+  /// Deadline starts at the no-progress limit (dead server
+  /// switches early); _onLoadProgress pushes it toward the
+  /// cap as buffering proves the server is alive; at expiry
+  /// _onWatchdogFired re-checks the video before switching,
+  /// so a video about to play is never cut off by the clock.
   void _startWatchdogTimer() {
-    _loadWatchdogTimer?.cancel();
-    final loadToken = _activeLoadToken;
-    // Abdul 2026-12-31: resume on the last-played server gets
-    // 20s on the first attempt, 10s when he backs out and
-    // comes in again; every other server keeps 9s. After the
-    // time is up the existing auto-fallback changes server.
-    final watchdogSeconds = ResumeServerLogic.watchdogSeconds(
+    _watchdogStartedAt = DateTime.now();
+    _bestLoadProgressLevel = ResumeServerLogic.progressNone;
+    _nearPlayGraceUsed = false;
+    _watchdogCapSeconds = ResumeServerLogic.watchdogSeconds(
       isResumeServer: _isResumeServerLoading,
       resumeAttempt: widget.resumeAttempt,
     );
-    _loadWatchdogTimer = Timer(Duration(seconds: watchdogSeconds), () {
-      if (_activeUsesIframeWrapper && _hasLoadedSuccessfully) {
-        // Iframe-wrapper server: playback inside the cross-origin
-        // frame is invisible to the monitor, so no
-        // PLAYBACK_STARTED is coming. The wrapper loaded; leave
-        // the server alone (user can switch manually).
-        return;
-      }
-      // Sweep1: start gate still running at 9s: re-arm once
-      // instead of leaving this load with no watchdog at all.
-      if (mounted &&
-          loadToken == _activeLoadToken &&
-          !_playbackStarted &&
-          _playbackStartInProgress) {
-        _startWatchdogTimer();
-        return;
-      }
-      if (mounted &&
-          loadToken == _activeLoadToken &&
-          !_playbackStarted &&
-          !_playbackStartInProgress) {
-        // Playback-started watchdog: page-finished / container
-        // ready do not cancel it, only real playback does. A
-        // plain timeout can be the network, so auto-fallback
-        // remembers it for 1 day only; a user-pinned server shows
-        // the error and the timeout is not remembered at all
-        // (rememberDays 0), while a definite failure on a pinned
-        // server still remembers 7 days via the default.
-        _handleAutoFallback(
-          'Server jawab nahi de raha, agla server try kar raha hoon.',
-          allowWhenLoaded: true,
-          rememberDays: _userPinnedServer ? 0 : 1,
-        );
-      }
-    });
+    _watchdogDeadlineSeconds = ResumeServerLogic.noProgressSeconds(
+      isResumeServer: _isResumeServerLoading,
+      resumeAttempt: widget.resumeAttempt,
+    ).toDouble();
+    _armWatchdogTimer();
+  }
+
+  double get _watchdogElapsedSeconds {
+    final started = _watchdogStartedAt;
+    if (started == null) return 0;
+    return DateTime.now().difference(started).inMilliseconds / 1000.0;
+  }
+
+  void _armWatchdogTimer() {
+    _loadWatchdogTimer?.cancel();
+    final loadToken = _activeLoadToken;
+    final remaining = _watchdogDeadlineSeconds - _watchdogElapsedSeconds;
+    _loadWatchdogTimer = Timer(
+      Duration(milliseconds: remaining <= 0 ? 0 : (remaining * 1000).round()),
+      () => _onWatchdogFired(loadToken),
+    );
+  }
+
+  /// Buffering/metadata progress from the page monitor.
+  /// Pushes the deadline out (capped); repeated reports from
+  /// a growing buffer keep earning time, a stalled one does
+  /// not, so total wait stays bounded by the cap + one
+  /// near-play grace.
+  void _onLoadProgress(int level) {
+    if (!mounted || _playbackStarted || _isOfflineMode) return;
+    if (_watchdogStartedAt == null) return;
+    if (level > _bestLoadProgressLevel) _bestLoadProgressLevel = level;
+    final next = ResumeServerLogic.extendedDeadlineSeconds(
+      currentDeadlineSeconds: _watchdogDeadlineSeconds,
+      elapsedSeconds: _watchdogElapsedSeconds,
+      level: level,
+      capSeconds: _watchdogCapSeconds,
+    );
+    if (next > _watchdogDeadlineSeconds) {
+      _watchdogDeadlineSeconds = next;
+      _armWatchdogTimer();
+    }
+  }
+
+  Future<void> _onWatchdogFired(int loadToken) async {
+    if (!mounted || loadToken != _activeLoadToken) return;
+    if (_playbackStarted) return;
+    if (_activeUsesIframeWrapper && _hasLoadedSuccessfully) {
+      // Iframe-wrapper server: playback inside the cross-origin
+      // frame is invisible to the monitor, so no
+      // PLAYBACK_STARTED is coming. The wrapper loaded; leave
+      // the server alone (user can switch manually).
+      return;
+    }
+    if (_playbackStartInProgress) {
+      // Start gate still reading duration: re-check shortly
+      // instead of a fresh full watchdog (which doubled the
+      // wait) or leaving this load with no watchdog at all.
+      _watchdogDeadlineSeconds = _watchdogElapsedSeconds + 2;
+      _armWatchdogTimer();
+      return;
+    }
+    // Before switching, look at the video itself: the clock
+    // alone must not cut off a video that is playing or
+    // about to play (Abdul: "jaisi video chalne wali hoti
+    // hai server change ho jata hai").
+    final pos = await _readVideoPosition(timeoutSeconds: 1);
+    if (!mounted || loadToken != _activeLoadToken) return;
+    if (_playbackStarted || _playbackStartInProgress) return;
+    if (pos != null && !pos.paused && pos.position > 0.25) {
+      // Actually playing; the bridge message was just late.
+      _playbackStartHandledKey = null;
+      _onPlaybackStarted();
+      return;
+    }
+    final nearPlay = pos != null &&
+        pos.duration > 240 &&
+        (pos.readyState >= 3 || pos.bufferedAhead >= 1.5);
+    if (nearPlay && !_nearPlayGraceUsed) {
+      // Buffered / canplay: give it one short grace to
+      // actually start instead of switching now and making
+      // the user wait through the next server's load too.
+      _nearPlayGraceUsed = true;
+      _watchdogDeadlineSeconds = _watchdogElapsedSeconds +
+          ResumeServerLogic.nearPlayGraceSeconds;
+      _armWatchdogTimer();
+      return;
+    }
+    final loading = pos != null &&
+        pos.duration > 240 &&
+        (pos.readyState >= 1 || pos.bufferedAhead > 0);
+    if (loading && _watchdogElapsedSeconds < _watchdogCapSeconds) {
+      // Metadata/buffering arrived after the last progress
+      // report: extend to the cap, no further.
+      _onLoadProgress(ResumeServerLogic.progressLoading);
+      if (_watchdogDeadlineSeconds > _watchdogElapsedSeconds) return;
+    }
+    // Playback-started watchdog: page-finished / container
+    // ready do not cancel it, only real playback does. A
+    // plain timeout can be the network, so auto-fallback
+    // remembers it for 1 day only; a user-pinned server shows
+    // the error and the timeout is not remembered at all
+    // (rememberDays 0), while a definite failure on a pinned
+    // server still remembers 7 days via the default.
+    _handleAutoFallback(
+      'Server jawab nahi de raha, agla server try kar raha hoon.',
+      allowWhenLoaded: true,
+      rememberDays: _userPinnedServer ? 0 : 1,
+    );
   }
 
   void _setupStreamingController() {
@@ -2479,6 +2596,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     _webController.runJavaScript('''
       try {
         (function() {
+        // Fresh load: progress memory resets so the new
+        // server reports its own buffering from zero.
+        window.__smProgressLevel = 0;
+        window.__smProgressAhead = 0;
         if (window.__smMonitor) return;
         window.__smMonitor = true;
         function kickstart() {
@@ -2548,6 +2669,36 @@ class _PlayerScreenState extends State<PlayerScreen>
                 window.StreamMaxBridge.postMessage('WRONG_MOVIE');
               }
             }
+            // Load progress for the watchdog: metadata known /
+            // buffering = level 1, canplay or >=2s buffered
+            // ahead = level 2 (near-play). Only a real title
+            // counts (duration > 240s), never a short ad.
+            // Report on level rise, and again when the buffer
+            // grows by >=2s, so a steadily buffering server
+            // earns time and a stalled one does not.
+            if (v.duration && isFinite(v.duration) && v.duration > 240) {
+              var ahead = 0;
+              try {
+                for (var bi = 0; bi < v.buffered.length; bi++) {
+                  if (v.buffered.start(bi) <= v.currentTime + 0.5 &&
+                      v.buffered.end(bi) > v.currentTime) {
+                    ahead = v.buffered.end(bi) - v.currentTime;
+                  }
+                }
+              } catch(e3) {}
+              var lvl = 0;
+              if (v.readyState >= 3 || ahead >= 2) lvl = 2;
+              else if (v.readyState >= 1 || ahead > 0) lvl = 1;
+              if (lvl > 0 && window.StreamMaxBridge &&
+                  (lvl > (window.__smProgressLevel || 0) ||
+                   ahead >= (window.__smProgressAhead || 0) + 2)) {
+                window.__smProgressLevel = Math.max(
+                    window.__smProgressLevel || 0, lvl);
+                window.__smProgressAhead = ahead;
+                window.StreamMaxBridge.postMessage(
+                    'LOAD_PROGRESS:' + lvl);
+              }
+            }
             if (!v.paused && v.currentTime > 0) {
               // Finding 152: unmute once for autoplay only; after
               // that the user's mute/volume choice is respected.
@@ -2563,7 +2714,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             }
           }
         }
-        setInterval(monitorPlay, 2000);
+        setInterval(monitorPlay, 1000);
 
         var contentTimer = null;
         window.__smIdentityRounds = 0;
