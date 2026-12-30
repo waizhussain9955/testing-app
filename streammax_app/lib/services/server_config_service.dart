@@ -166,7 +166,7 @@ class ServerConfigService {
       } catch (_) {}
       final res = await http
           .get(Uri.parse(url), headers: headers)
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 8)); // slow mobile data: 32KB config
       if (res.statusCode == 304) {
         debugPrint('[ServerConfig] $url unchanged (304), keeping cache');
         return _FetchOutcome.notModified;

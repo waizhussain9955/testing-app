@@ -307,7 +307,7 @@ class ServerConfig {
   /// Visible servers in display order for the mode.
   ///
   /// [adjustments] is the phone-local Phase 4 score (server id ->
-  /// -9..+9). Sorting is tier-first (visible 5 / backups / pool),
+  /// -25..+25). Sorting is tier-first (visible 5 / backups / pool),
   /// then order + health penalty + local score inside the tier:
   /// proven/failing evidence reorders servers the user sees, but
   /// no backup overtakes the visible 5 and the Hindi/English tail
@@ -319,7 +319,7 @@ class ServerConfig {
     final visible = servers.where((s) => s.isVisible).toList();
     int keyOf(ServerConfigEntry e) =>
         e.sortKey(hindi: hindi) +
-        (adjustments[e.id] ?? 0).clamp(-9, 9);
+        (adjustments[e.id] ?? 0).clamp(-25, 25);
     visible.sort((a, b) {
       final byTier = a.tier(hindi: hindi).compareTo(b.tier(hindi: hindi));
       if (byTier != 0) return byTier;

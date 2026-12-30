@@ -1294,6 +1294,36 @@ class DownloadService {
     return (directMediaUrl: null, htmlBody: null);
   }
 
+  /// Range-probes a resolved direct file before accepting it.
+  /// Dead provider files answer 403 (Drive quota exceeded,
+  /// cloud-verified 2026-12-30 on Endgame 720p) or 429; without
+  /// this check the download started on a dead file and failed
+  /// in front of the user instead of trying the next link.
+  /// Only a clear HTTP refusal rejects; a timeout/network error
+  /// accepts, so slow data never blocks a working source.
+  static Future<bool> _probeDirectMedia(String url) async {
+    if (isHlsPlaylistUrl(url)) return true;
+    final client = http.Client();
+    try {
+      final req = http.Request('GET', Uri.parse(url))
+        ..followRedirects = true;
+      req.headers.addAll(_webHeaders);
+      req.headers['Range'] = 'bytes=0-0';
+      final res =
+          await client.send(req).timeout(const Duration(seconds: 8));
+      unawaited(res.stream.listen((_) {}).cancel());
+      return res.statusCode != 403 &&
+          res.statusCode != 404 &&
+          res.statusCode != 410 &&
+          res.statusCode != 429 &&
+          res.statusCode < 500;
+    } catch (_) {
+      return true;
+    } finally {
+      client.close();
+    }
+  }
+
   /// Resolves intermediate host pages (hblinks, hubcdn, hubdrive, hubcloud, pixeldrain)
   /// into direct downloadable media URLs when authorized and available.
   static Future<String?> resolveDirectMediaUrl(
@@ -1465,6 +1495,22 @@ class DownloadService {
           final r = await tryMatches(pat);
           if (r != null) return r;
         }
+      }
+
+      // HubCDN redirect pages carry the real target in JS:
+      // var reurl = "https://inventoryidea.com/?r=<base64>"
+      // (cloud-verified 2026-12-30, Endgame 480p). The b64Match
+      // above needs the literal inventoryidea.com/?r= text, which
+      // this page has, but with escaped slashes in a second copy;
+      // catch the plain reurl assignment too.
+      final reurlMatch = RegExp(
+        r'reurl\s*=\s*["\x27](https?://[^"\x27]+)["\x27]',
+      ).firstMatch(body);
+      if (reurlMatch != null) {
+        final r = await resolveDirectMediaUrl(
+            reurlMatch.group(1)!.replaceAll(r'\/', '/'),
+            depth: depth + 1);
+        if (r != null) return r;
       }
 
       // Generic direct media / HLS fallback inside page (play4u
@@ -1931,10 +1977,14 @@ class DownloadService {
         }
       }
 
-      // HDHub4u Hindi dual-audio catalogue hai: sirf Hindi
-      // download mein use hoga. English mein khud Hindi file
-      // uthana language lock ke khilaf hai.
-      if (isHindiAudio && (videoSource == null || videoSource.isEmpty)) {
+      // HDHub4u dual-audio catalogue hai: file mein Hindi +
+      // English dono tracks hote hain (cloud-verified Endgame
+      // file name 'Hindi.5.1-English.5.1', 2026-12-30), is liye
+      // English download mein bhi yehi asal chalne wala route
+      // hai. Embed servers ke HTML mein stream nahi hota, wahan
+      // se download source kabhi nahi milta. Language lock
+      // phir bhi: sirf dual-audio listing, Hindi-only nahi.
+      if (videoSource == null || videoSource.isEmpty) {
         item.speed = 'Checking dual-audio providers...';
         _notify();
         try {
@@ -1944,16 +1994,46 @@ class DownloadService {
           if (hdhub != null && cleanTitle.isNotEmpty) {
             final listings = await hdhub
                 .search(cleanTitle)
-                .timeout(const Duration(seconds: 12));
+                .timeout(const Duration(seconds: 20));
             final abortedAfterSearch = await _abortIfRequested(item, task);
             if (abortedAfterSearch != null) return abortedAfterSearch;
-            final ranked = _rankListingsForMovie(listings, movie);
+            var ranked = _rankListingsForMovie(listings, movie);
+            if (!isHindiAudio) {
+              // English download: sirf dual-audio file, taake
+              // English track pakka ho. Hindi-only listing
+              // English ke naam par nahi chalegi.
+              ranked = ranked
+                  .where((l) =>
+                      l.isDualAudio ||
+                      l.title.toLowerCase().contains('english'))
+                  .toList();
+            }
+            final wantQuality =
+                (preferredQuality ?? item.preferredQuality ?? '')
+                    .toLowerCase();
+            int qualityRank(ProviderLink l) {
+              final label = l.label.toLowerCase();
+              if (wantQuality.isNotEmpty &&
+                  wantQuality != 'auto' &&
+                  label.contains(wantQuality)) {
+                return 0;
+              }
+              if (label.contains('720p')) return 1;
+              if (label.contains('1080p')) return 2;
+              if (label.contains('480p')) return 3;
+              return 4;
+            }
+
             for (final listing in ranked.take(3)) {
               final links = await hdhub
                   .fetchLinks(listing)
-                  .timeout(const Duration(seconds: 10));
+                  .timeout(const Duration(seconds: 15));
+              final downloadLinks =
+                  links.where((l) => l.kind == 'download').toList()
+                    ..sort((a, b) =>
+                        qualityRank(a).compareTo(qualityRank(b)));
               final sortedLinks = [
-                ...links.where((l) => l.kind == 'download'),
+                ...downloadLinks,
                 ...links.where((l) => l.kind != 'download'),
               ];
               for (final link in sortedLinks) {
@@ -1962,7 +2042,9 @@ class DownloadService {
                 if (abortedInLinks != null) return abortedInLinks;
                 if (resolved != null &&
                     !excludedSources.contains(resolved.split('#referer=').first) &&
-                    isValidHttpUrl(resolved.split('#referer=').first)) {
+                    isValidHttpUrl(resolved.split('#referer=').first) &&
+                    await _probeDirectMedia(
+                        resolved.split('#referer=').first)) {
                   videoSource = resolved;
                   item.size = link.label;
                   break;

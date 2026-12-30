@@ -76,7 +76,12 @@ class ServerScoreBucket {
 }
 
 class ServerScoreLogic {
-  static const int maxAdjustment = 9;
+  // Order gaps between ranked servers are 10 points, so a cap
+  // of 9 could NEVER demote a failing Server 1 below Server 2
+  // (Abdul, 2026-12-30: band wala bar bar Server 1 aa raha tha).
+  // 25 sinks a repeatedly failing server 2+ slots inside its
+  // tier; tier lock still stops backups jumping the visible 5.
+  static const int maxAdjustment = 25;
   static const double minSamples = 3;
   static const int decayHalfLifeDays = 30;
   static const int dropAfterDays = 90;
@@ -195,7 +200,7 @@ class ServerScoreLogic {
       // Even without enough samples, a fail in the last 6 hours
       // pushes the server a little back; it recovers on its own
       // after that window (dobara mauqa) or instantly on success.
-      return freshFail ? 3 : 0;
+      return freshFail ? 15 : 0; // fresh fail = peeche, foran
     }
     var adj = (weightedBad / weightedTotal * maxAdjustment).round();
     if (freshFail) adj += 3;

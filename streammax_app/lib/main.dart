@@ -14,6 +14,7 @@ import 'services/update_service.dart';
 import 'services/firebase_service.dart';
 import 'services/settings_service.dart';
 import 'services/server_config_service.dart';
+import 'services/server_failure_memory.dart';
 import 'services/server_score_service.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'services/ads_service.dart';
@@ -85,6 +86,7 @@ void main() async {
   // Phone-local server score (Phase 4). Fire-and-forget; ranking
   // uses it once loaded, defaults apply until then.
   ServerScoreService.ensureLoaded();
+  ServerFailureMemory.ensureLoaded();
   // AdMob (native + banner on home). Never blocks launch.
   // Finding 135: init/cap failure retries once; app-open only
   // after a successful init.

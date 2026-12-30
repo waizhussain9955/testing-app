@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 import 'hdhub_watch_logic.dart';
@@ -169,7 +171,17 @@ class HdHub4uProvider implements ContentProvider {
   Future<List<ProviderListing>> search(String query) async {
     final words = _normWords(query);
     if (words.isEmpty) return [];
-    // Primary path: match the query against every post-URL slug in the
+    // Primary path (2026-12-30, cloud-verified): WordPress REST
+    // search returns matching posts in ~3KB. The old sitemap path
+    // downloads ~2.3MB first, which on slow mobile data timed out
+    // inside the download flow and left downloads stuck on
+    // 'Checking dual-audio providers...'.
+    try {
+      final rest = await _searchWpRest(query, words)
+          .timeout(const Duration(seconds: 12));
+      if (rest.isNotEmpty) return rest;
+    } catch (_) {}
+    // Fallback: match the query against every post-URL slug in the
     // sitemap. This finds old titles (e.g. Game of Thrones) that the
     // Latest Releases list never shows.
     try {
@@ -182,6 +194,46 @@ class HdHub4uProvider implements ContentProvider {
       }
     } catch (_) {}
     return _searchLegacy(query);
+  }
+
+  /// WordPress REST search: GET /wp-json/wp/v2/search?search=<q>
+  /// returns [{title, url}] for matching posts (cloud-verified
+  /// 2026-12-30 on Avengers Endgame: 200, ~2.7KB, correct post in
+  /// results). Titles carry HTML entities; fromTitle decodes them.
+  /// Only listings whose title/slug contain every query word are
+  /// kept, so a loose REST hit can never become a wrong movie.
+  Future<List<ProviderListing>> _searchWpRest(
+      String query, List<String> words) async {
+    final uri = Uri.parse('$_base/wp-json/wp/v2/search').replace(
+      queryParameters: {
+        'search': query.trim(),
+        'per_page': '20',
+        'type': 'post',
+      },
+    );
+    final res = await http.get(uri, headers: _headers);
+    if (res.statusCode != 200) return [];
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return [];
+    final results = <ProviderListing>[];
+    final seen = <String>{};
+    for (final entry in decoded) {
+      if (entry is! Map) continue;
+      final title = entry['title'];
+      final url = entry['url'];
+      if (title is! String || url is! String) continue;
+      if (!url.startsWith(_base) || !seen.add(url)) continue;
+      final hayWords = _normWords('$title $url').toSet();
+      if (!words.every(hayWords.contains)) continue;
+      results.add(ProviderListing.fromTitle(
+        title: title,
+        postUrl: url,
+        providerId: id,
+        providerName: name,
+      ));
+      if (results.length >= 20) break;
+    }
+    return results;
   }
 
   /// Matches ALL query words against each post slug (hyphens = spaces)

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
 import 'server_config_service.dart';
+import 'server_failure_memory.dart';
 import 'server_score_service.dart';
 
 class ApiService {
@@ -1076,6 +1077,20 @@ class ApiService {
       final languageOrder =
           isHindiAudio ? entry.orderHindi : entry.orderEnglish;
       if (languageOrder >= 200 && entry.id != 'vidsrc-buzz') continue;
+      // Failure memory yahan bhi (2026-12-30): jo server is title
+      // par band/fail ho chuka hai wo details list mein dobara
+      // Server 1 ban kar na aye. Pehle ye filter sirf player
+      // resolver mein tha, details par band walay show hote thay.
+      if (ServerFailureMemory.isFailed(
+        mediaType: isTv ? 'tv' : 'movie',
+        tmdbId: id,
+        season: season,
+        episode: episode,
+        configId: entry.id,
+        scope: '${isHindiAudio ? 'hi' : 'en'}|v${config.version}',
+      )) {
+        continue;
+      }
       switch (entry.id) {
         case 'moviebox':
           // Direct MP4 (Hindi dub when resolved in Hindi mode). The
