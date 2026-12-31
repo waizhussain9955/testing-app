@@ -1,7 +1,7 @@
 {
-  "version": 7,
+  "version": 8,
   "updated": "2027-01-01",
-  "note": "StreamMax backend fixed lineup (Abdul 2026-12-31): Hindi aur English dono mein sirf 3 visible server, teeno same - 1 Play4u (order 10), 2 VidSrc.pk (20), 3 Vidrift (30). Play4u sirf tab jab title availability confirm ho; Vidrift series par skip (TV template nahi), tab backup slot bharta hai. Na chale/movie na ho to backup auto-fallback: English backup BingeAPI, StreamFlix, VidLink, XPass, BeamCube, VidFast, Hexa...; Hindi backup VUMETO, OllyEmbed, FlaxMovies, APIPlayer, Nxsha, ZxcStream... App mein naam chhupe, sirf Server 1-3; backup chale to label Backup Server. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
+  "note": "StreamMax backend lineup (Abdul 2027-01-01): English visible 1 VidLink (FETCHING, ONE MOMENT wala server, order 10), 2 VidSrc.pk (20), 3 Vidrift (30). Hindi visible 1 Play4u (10), 2 VidSrc.pk (20), 3 Vidrift (30). Play4u English pool se bahar (orderEnglish 210, Hindi server hai). Baki sab backup auto-fallback, naam app mein chhupe, backup label Backup Server. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
   "backend": {
     "workersUrl": "",
     "mirrorConfigUrl": "https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json",
@@ -573,7 +573,7 @@
       "consecutiveFast": 7,
       "consecutiveSlow": 0,
       "healthNote": "ok: HTTP 200 movie+tv",
-      "orderEnglish": 10,
+      "orderEnglish": 210,
       "orderHindi": 10,
       "quality": "1080p HD",
       "movieUrlTemplate": "https://play4u.org/{imdb}",
@@ -636,7 +636,7 @@
       "consecutiveFast": 7,
       "consecutiveSlow": 0,
       "healthNote": "ok: HTTP 200 movie+tv",
-      "orderEnglish": 60,
+      "orderEnglish": 10,
       "orderHindi": 220,
       "quality": "1080p HD",
       "movieUrlTemplate": "https://vidlink.pro/movie/{tmdb}?primaryColor=e50914",

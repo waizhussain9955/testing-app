@@ -1571,6 +1571,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           'PROVIDER_AD',
           'WRONG_MOVIE',
           'NOT_STREAMING_YET',
+          'FETCHING_ALIVE',
         };
         final isLoadProgress = msg.startsWith('LOAD_PROGRESS:');
         final isStreamError = msg.startsWith('STREAM_ERROR:');
@@ -1600,6 +1601,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           final level =
               int.tryParse(msg.substring('LOAD_PROGRESS:'.length)) ?? 0;
           _onLoadProgress(level);
+        } else if (msg == 'FETCHING_ALIVE') {
+          _onFetchingAlive();
         } else if (msg == 'PROVIDER_AD') {
           _onProviderAdDetected();
         } else if (msg == 'PLAYBACK_STARTED') {
@@ -2530,6 +2533,32 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// Abdul 2027-01-01: "FETCHING, ONE MOMENT..." / poster /
+  /// loading progress dikh raha hai to server zinda hai, usi
+  /// par ruko. Movie chalne wali ho to watchdog server change
+  /// na kare. Har fetching report deadline aage badhati hai,
+  /// lekin absolute cap 60s hai taake infinite hang na ho.
+  /// Black screen / retry-error / wrong movie / provider ad
+  /// jaisi definite fail par foran next server (purane raste).
+  void _onFetchingAlive() {
+    if (!mounted || _playbackStarted || _isOfflineMode) return;
+    if (_watchdogStartedAt == null) return;
+    const fetchingCapSeconds = 60;
+    if (_watchdogCapSeconds < fetchingCapSeconds) {
+      _watchdogCapSeconds = fetchingCapSeconds;
+    }
+    final extended = _watchdogElapsedSeconds + 15;
+    final next =
+        extended > fetchingCapSeconds ? fetchingCapSeconds.toDouble() : extended;
+    if (next > _watchdogDeadlineSeconds) {
+      _watchdogDeadlineSeconds = next;
+      _armWatchdogTimer();
+    }
+    if (_isLoading) {
+      setState(() => _isLoading = false);
+    }
+  }
+
   Future<void> _onWatchdogFired(int loadToken) async {
     if (!mounted || loadToken != _activeLoadToken) return;
     if (_playbackStarted) return;
@@ -2827,6 +2856,27 @@ class _PlayerScreenState extends State<PlayerScreen>
         setTimeout(kickstart, 2200);
 
         function monitorPlay() {
+          // FETCHING / getting-ready page = server alive and
+          // working (Abdul 2027-01-01): report it (throttled)
+          // so Dart holds this server instead of switching at
+          // the moment the movie was about to play.
+          try {
+            var nowMs = Date.now();
+            if (window.StreamMaxBridge &&
+                nowMs - (window.__smFetchingSentAt || 0) > 3000 &&
+                document.body) {
+              var txt = (document.body.textContent || '')
+                  .substring(0, 20000).toLowerCase();
+              if (txt.indexOf('fetching, one moment') !== -1 ||
+                  txt.indexOf('fetching one moment') !== -1 ||
+                  txt.indexOf('getting things ready') !== -1 ||
+                  txt.indexOf('fetching...') !== -1 ||
+                  txt.indexOf('fetching…') !== -1) {
+                window.__smFetchingSentAt = nowMs;
+                window.StreamMaxBridge.postMessage('FETCHING_ALIVE');
+              }
+            }
+          } catch(e4) {}
           var videos = document.querySelectorAll('video');
           for (var i = 0; i < videos.length; i++) {
             var v = videos[i];
@@ -3029,6 +3079,9 @@ class _PlayerScreenState extends State<PlayerScreen>
           // still trying its own mirrors gets its chance first,
           // but an 18+ card does not sit until the 9s watchdog.
           var deadEnd =
+              low.indexOf('no server could play this title') !== -1 ||
+              (low.indexOf('watch this') !== -1 &&
+                  low.indexOf('in your browser') !== -1) ||
               low.indexOf('playback unavailable') !== -1 ||
               low.indexOf('unavailable on every server') !== -1 ||
               low.indexOf('checking the security of connection') !== -1 ||

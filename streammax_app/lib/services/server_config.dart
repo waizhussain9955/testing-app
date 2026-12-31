@@ -100,9 +100,11 @@ class ServerConfigEntry {
   int sortKey({required bool hindi}) =>
       (hindi ? orderHindi : orderEnglish) + healthPenalty;
 
-  /// Ranking tier from the raw order (Abdul fixed lineup
-  /// 2026-12-31): Hindi aur English dono visible 3 (order 10/20/30 =
-  /// Play4u / VidSrc.pk / Vidrift, teeno same dono language mein). Everything after that is backup
+  /// Ranking tier from the raw order (Abdul 2027-01-01):
+  /// English visible 3 = VidLink (FETCHING wala, 10) /
+  /// VidSrc.pk (20) / Vidrift (30); Hindi visible 3 =
+  /// Play4u (10) / VidSrc.pk (20) / Vidrift (30).
+  /// Everything after that is backup
   /// (tier 1, order <= 100) then pool/tail (tier 2) — backup
   /// only auto-fallback mein aata hai, visible number nahi leta
   /// jab tak visible server title par available na ho.
@@ -432,9 +434,9 @@ class AdsConfig {
 }
 
 class ServerConfig {
-  /// Abdul fixed lineup (2026-12-31): Hindi aur English dono
-  /// sirf 3 visible, teeno same server (Play4u / VidSrc.pk /
-  /// Vidrift), baki sab backup auto-fallback.
+  /// Abdul lineup (2027-01-01): English 3 visible
+  /// (VidLink / VidSrc.pk / Vidrift), Hindi 3 visible
+  /// (Play4u / VidSrc.pk / Vidrift), baki backup.
   static int visibleCount({required bool hindi}) => 3;
 
   final int version;
@@ -497,7 +499,7 @@ class ServerConfig {
   /// Built-in defaults, identical to the shipped servers.json, so the
   /// app behaves the same offline / before the first fetch lands.
   static const ServerConfig defaults = ServerConfig(
-    version: 6,
+    version: 8,
     servers: [
       ServerConfigEntry(
         id: 'bingeapi',
@@ -514,7 +516,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 10,
+        orderEnglish: 210,
         orderHindi: 10,
         movieUrlTemplate: 'https://play4u.org/{imdb}',
         tvUrlTemplate: 'https://play4u.org/series/{imdb}/s-{season2}/ep-{episode2}',
@@ -544,7 +546,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 60,
+        orderEnglish: 10,
         orderHindi: 220,
         movieUrlTemplate: 'https://vidlink.pro/movie/{tmdb}?primaryColor=e50914',
         tvUrlTemplate: 'https://vidlink.pro/tv/{tmdb}/{season}/{episode}?primaryColor=e50914',

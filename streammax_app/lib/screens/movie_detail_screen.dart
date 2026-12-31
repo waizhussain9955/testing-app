@@ -509,121 +509,118 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     return index >= 0 ? index : 0;
   }
 
-  void _launchDetailServer(StreamServer server, {required bool hindi}) {
-    _setLanguagePreference(hindi);
-    final target = _serverTarget;
-    _launchPlayer(
-      season: target.season,
-      episode: target.episode,
-      episodeTitle: _resumeEntry?.episodeTitle,
-      hindiAudio: hindi,
-      preferredConfigId: server.configId,
-      useGeneratedServers: true,
-    );
-  }
-
-  Widget _buildDetailServerSection({
-    required String title,
-    required bool hindi,
-    required List<StreamServer> servers,
-  }) {
-    if (servers.isEmpty) return const SizedBox.shrink();
-    final target = _serverTarget;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
+  /// Abdul 2027-01-01: details page par Server 1/2/3 buttons
+  /// nahi, sirf ek saaf Hindi | English box. Language select
+  /// karo, WATCH NOW dabao, usi language ke server chalte hain
+  /// (player ke andar server change phir bhi hai). Hindi
+  /// unavailable ho to Hindi segment band + wahi purana
+  /// "Sorry, Hindi dubbed not available" popup, English chalta hai.
+  Widget _buildLanguageBox() {
+    final hindiState = _hindiAvailability;
+    final hindiEnabled = hindiState == _HindiAvailability.available;
+    final hindiChecking = hindiState == _HindiAvailability.checking;
+    final englishLabel = _currentMovie.isSouthIndian
+        ? switch (_currentMovie.originalLanguage) {
+            'ta' => 'Original (Tamil)',
+            'te' => 'Original (Telugu)',
+            'kn' => 'Original (Kannada)',
+            'ml' => 'Original (Malayalam)',
+            _ => 'Original Audio',
+          }
+        : 'English';
+    Widget segment({
+      required String label,
+      required bool selected,
+      required bool enabled,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            decoration: BoxDecoration(
+              color: selected
+                  ? const Color(0xFFE50914)
+                  : const Color(0xFF1B202B),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: selected
+                    ? const Color(0xFFE50914)
+                    : const Color(0xFF2B3244),
               ),
             ),
-            if (_currentMovie.mediaType == 'tv') ...[
-              const SizedBox(width: 8),
-              Text(
-                'S${target.season} E${target.episode}',
-                style: const TextStyle(
-                  color: Color(0xFF9EA3AE),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected
+                      ? Colors.white
+                      : enabled
+                          ? const Color(0xFF9EA3AE)
+                          : const Color(0xFF5B6270),
+                  fontSize: 12.5,
+                  fontWeight:
+                      selected ? FontWeight.bold : FontWeight.w500,
                 ),
               ),
-            ],
-          ],
+            ),
+          ),
         ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            for (var i = 0; i < servers.length; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _isUpcomingBlocked
-                      ? null
-                      : () => _launchDetailServer(servers[i], hindi: hindi),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(
-                      color: hindi == _isHindiAudio && i == 0
-                          ? const Color(0xFFE50914)
-                          : const Color(0xFF2B3244),
-                      width: hindi == _isHindiAudio && i == 0 ? 1.4 : 1,
-                    ),
-                    backgroundColor: hindi == _isHindiAudio && i == 0
-                        ? const Color(0xFFE50914).withValues(alpha: 0.16)
-                        : const Color(0xFF131720),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: Text(
-                    'Server ${i + 1}',
-                    maxLines: 1,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ],
-    );
-  }
+      );
+    }
 
-  Widget _buildHindiCheckingSection() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: const Color(0xFF131720),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFF202634)),
       ),
-      child: const Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: Color(0xFFE50914),
-            ),
+          const Row(
+            children: [
+              Icon(Icons.multitrack_audio_rounded,
+                  color: Color(0xFFE50914), size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Audio Language',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+            ],
           ),
-          SizedBox(width: 10),
-          Text(
-            'Hindi Dubbed checking...',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              segment(
+                label: englishLabel,
+                selected: !_isHindiAudio,
+                enabled: true,
+                onTap: () => _setLanguagePreference(false),
+              ),
+              const SizedBox(width: 8),
+              segment(
+                label: hindiChecking ? 'Hindi checking...' : 'Hindi Dubbed',
+                selected: _isHindiAudio && hindiEnabled,
+                enabled: hindiEnabled,
+                onTap: () {
+                  if (hindiEnabled) {
+                    _setLanguagePreference(true);
+                  } else if (!hindiChecking) {
+                    _hindiUnavailablePopupShown = false;
+                    _showHindiUnavailablePopupOnce();
+                  }
+                },
+              ),
+            ],
           ),
         ],
       ),
@@ -1509,106 +1506,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                           ],
                         ),
                       )
-                    else if ((_currentMovie.id == 71446 &&
-                            _currentMovie.mediaType == 'tv') ||
-                        _currentMovie.isSouthIndian ||
-                        _currentMovie.isHindiDubbed ||
-                        _currentMovie.prefersHindiDubByDefault ||
-                        _play4uHindiConfirmed ||
-                        _hindiAvailability ==
-                            _HindiAvailability.available ||
-                        widget.initialHindiAudio)
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF131720),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFF202634)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(Icons.multitrack_audio_rounded, color: Color(0xFFE50914), size: 18),
-                                SizedBox(width: 8),
-                                Text(
-                                  'Audio Track Preference:',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => _setLanguagePreference(false),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(vertical: 9),
-                                      decoration: BoxDecoration(
-                                        color: !_isHindiAudio ? const Color(0xFFE50914) : const Color(0xFF1B202B),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: !_isHindiAudio ? const Color(0xFFE50914) : const Color(0xFF2B3244),
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          _currentMovie.isSouthIndian
-                                              ? switch (_currentMovie.originalLanguage) {
-                                                  'ta' => 'Original (Tamil)',
-                                                  'te' => 'Original (Telugu)',
-                                                  'kn' => 'Original (Kannada)',
-                                                  'ml' => 'Original (Malayalam)',
-                                                  _ => 'Original Audio',
-                                                }
-                                              : 'English Audio',
-                                          style: TextStyle(
-                                            color: !_isHindiAudio ? Colors.white : const Color(0xFF9EA3AE),
-                                            fontSize: 12,
-                                            fontWeight: !_isHindiAudio ? FontWeight.bold : FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => _setLanguagePreference(true),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(vertical: 9),
-                                      decoration: BoxDecoration(
-                                        color: _isHindiAudio ? const Color(0xFFE50914) : const Color(0xFF1B202B),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: _isHindiAudio ? const Color(0xFFE50914) : const Color(0xFF2B3244),
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          'Hindi Dubbed',
-                                          style: TextStyle(
-                                            color: _isHindiAudio ? Colors.white : const Color(0xFF9EA3AE),
-                                            fontSize: 12,
-                                            fontWeight: _isHindiAudio ? FontWeight.bold : FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      )
                     else if (_currentMovie.originalLanguage == 'hi')
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1670,7 +1567,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             ),
                           ],
                         ),
-                      ),
+                      )
+                    else
+                      _buildLanguageBox(),
                     const SizedBox(height: 18),
 
                     const PublisherAdSlot(placement: 'details'),
@@ -1959,29 +1858,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                       ),
                     ],
                     const SizedBox(height: 18),
-
-                    // Backend Phase 2: language server sections.
-                    // Real server names stay hidden; buttons are
-                    // only Server 1-5 in backend ranking order.
-                    if (_hindiAvailability ==
-                        _HindiAvailability.checking) ...[
-                      _buildHindiCheckingSection(),
-                      const SizedBox(height: 16),
-                    ] else if (_hindiAvailability ==
-                        _HindiAvailability.available) ...[
-                      _buildDetailServerSection(
-                        title: 'Hindi Dubbed',
-                        hindi: true,
-                        servers: _detailServers(hindi: true),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    _buildDetailServerSection(
-                      title: 'English',
-                      hindi: false,
-                      servers: _detailServers(hindi: false),
-                    ),
-                    const SizedBox(height: 10),
 
                     // Providers entry point — dual-audio listings (MLSBD / HDHub4u).
                     // Opens ProviderSearchScreen pre-filled with this title.
