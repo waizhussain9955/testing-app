@@ -1,4 +1,5 @@
 import 'legal_screen.dart';
+import '../widgets/ads/publisher_ad_slot.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -529,6 +530,7 @@ class ProfileTab extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const PublisherAdSlot(placement: 'profile'),
           ValueListenableBuilder<String>(
             valueListenable: settings.profileNameNotifier,
             builder: (context, name, _) =>

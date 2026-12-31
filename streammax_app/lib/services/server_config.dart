@@ -233,6 +233,105 @@ class BackendConfig {
 /// or point them at a junk account. TV/web switches live in the
 /// same block for when those surfaces get ads; they have no ads
 /// code yet, so flipping them today changes nothing there.
+
+/// One placement of one publisher network, e.g. adsterra homeTop.
+/// Abdul picks placement + format in servers.json; the app only
+/// renders it when publisher AND placement are enabled and an
+/// https scriptUrl (or directLink) is filled. Empty = no ad.
+class PublisherPlacement {
+  final bool enabled;
+  final String format; // banner/native/sideBanner/sticky/popunder/push/interstitial/directLink
+  final int width;
+  final int height;
+  final String scriptUrl;
+  final String zoneId;
+  final String directLink;
+  final int cooldownMinutes;
+
+  const PublisherPlacement({
+    this.enabled = false,
+    this.format = 'banner',
+    this.width = 320,
+    this.height = 50,
+    this.scriptUrl = '',
+    this.zoneId = '',
+    this.directLink = '',
+    this.cooldownMinutes = 0,
+  });
+
+  bool get hasSource => scriptUrl.isNotEmpty || directLink.isNotEmpty;
+  bool get isOn => enabled && hasSource;
+
+  static String _https(Object? raw) {
+    if (raw is! String) return '';
+    final v = raw.trim();
+    final uri = Uri.tryParse(v);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      return '';
+    }
+    return v;
+  }
+
+  static int _int(Object? raw, int fallback, int min, int max) {
+    final v = raw is num ? raw.toInt() : fallback;
+    return v.clamp(min, max);
+  }
+
+  static PublisherPlacement tryParse(Object? raw) {
+    if (raw is! Map) return const PublisherPlacement();
+    final zone = raw['zoneId'];
+    return PublisherPlacement(
+      enabled: raw['enabled'] == true,
+      format: raw['format'] is String
+          ? (raw['format'] as String).trim()
+          : 'banner',
+      width: _int(raw['width'], 320, 1, 728),
+      height: _int(raw['height'], 50, 1, 600),
+      scriptUrl: _https(raw['scriptUrl']),
+      zoneId: zone is String &&
+              RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(zone.trim())
+          ? zone.trim()
+          : '',
+      directLink: _https(raw['directLink']),
+      cooldownMinutes: _int(raw['cooldownMinutes'], 0, 0, 1440),
+    );
+  }
+}
+
+class PublisherAdsConfig {
+  final bool enabled;
+  final Map<String, PublisherPlacement> placements;
+
+  const PublisherAdsConfig({
+    this.enabled = false,
+    this.placements = const {},
+  });
+
+  PublisherPlacement? placement(String name) {
+    if (!enabled) return null;
+    final p = placements[name];
+    return (p != null && p.isOn) ? p : null;
+  }
+
+  static PublisherAdsConfig tryParse(Object? raw) {
+    if (raw is! Map) return const PublisherAdsConfig();
+    final placements = <String, PublisherPlacement>{};
+    final rawPlacements = raw['placements'];
+    if (rawPlacements is Map) {
+      for (final e in rawPlacements.entries) {
+        if (e.key is String) {
+          placements[e.key as String] =
+              PublisherPlacement.tryParse(e.value);
+        }
+      }
+    }
+    return PublisherAdsConfig(
+      enabled: raw['enabled'] == true,
+      placements: placements,
+    );
+  }
+}
+
 class AdsConfig {
   final bool mobileEnabled;
   final bool banner;
@@ -244,6 +343,11 @@ class AdsConfig {
   final bool tvEnabled;
   final bool webEnabled;
 
+  /// Publisher ad networks (Adsterra / AdX / Admaven / Galaksion),
+  /// backend-controlled, every publisher OFF until Abdul enables
+  /// it and fills an https scriptUrl/directLink in servers.json.
+  final Map<String, PublisherAdsConfig> publishers;
+
   const AdsConfig({
     this.mobileEnabled = true,
     this.banner = true,
@@ -254,6 +358,7 @@ class AdsConfig {
     this.unitIds = const {},
     this.tvEnabled = false,
     this.webEnabled = false,
+    this.publishers = const {},
   });
 
   static const AdsConfig defaults = AdsConfig();
@@ -263,6 +368,16 @@ class AdsConfig {
   bool get rewardedOn => mobileEnabled && rewarded;
   bool get rewardedInterstitialOn => mobileEnabled && rewardedInterstitial;
   bool get appOpenOn => mobileEnabled && appOpen;
+
+  /// First enabled publisher placement for [name], in backend
+  /// order (adsterra, adx, admaven, galaksion as written).
+  PublisherPlacement? publisherPlacement(String name) {
+    for (final pub in publishers.values) {
+      final p = pub.placement(name);
+      if (p != null) return p;
+    }
+    return null;
+  }
 
   static final RegExp _unitIdPattern =
       RegExp(r'^ca-app-pub-\d{10,}/\d{6,}$');
@@ -291,7 +406,18 @@ class AdsConfig {
         }
       }
     }
+    final publishers = <String, PublisherAdsConfig>{};
+    final rawPublishers = raw['publishers'];
+    if (rawPublishers is Map) {
+      for (final e in rawPublishers.entries) {
+        if (e.key is String) {
+          publishers[e.key as String] =
+              PublisherAdsConfig.tryParse(e.value);
+        }
+      }
+    }
     return AdsConfig(
+      publishers: publishers,
       mobileEnabled: _flag(mobile['enabled'], true),
       banner: _flag(mobile['banner'], true),
       native: _flag(mobile['native'], true),

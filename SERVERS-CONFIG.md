@@ -166,3 +166,31 @@ No app update for switches or unit ids.
 
 Keep ids exact: a wrongly formatted unit id is ignored, so a
 typo cannot break the app or the site.
+
+## Publisher ads (Adsterra / AdX / Admaven / Galaksion — 2027-01-01)
+
+`ads.publishers` mein chaar publisher hain: `adsterra`, `adx`,
+`admaven`, `galaksion`. Sab default **OFF** hain aur koi ID/script
+nahi laga, is liye app mein kuch nahi dikhta.
+
+Lagana ho to backend mein sirf ye karo, app update nahi chahiye:
+
+1. Publisher ka `enabled: true` karo.
+2. Placement chuno aur us ka `enabled: true` karo. Placement:
+   `homeTop`, `homeMiddle`, `homeBottom`, `details`, `search`,
+   `profile` (app mein wired), `downloads`, `sideBanner`,
+   `stickyBottom` (backend option tayyar, slot lagana ho to bolo),
+   aur script format `popunder`, `push`, `interstitial`.
+3. Us placement mein publisher ka https `scriptUrl` likho, `zoneId`
+   ho to wo bhi, ya `directLink` likho. `format`, `width`, `height`
+   apne banner size ke hisab se rakho (masalan 320x50, 300x250,
+   side banner 120x600).
+4. Save/commit karo. App agli launch par khud le legi.
+
+Ek placement par pehla enabled publisher chalega (order: adsterra,
+adx, admaven, galaksion), is liye ek jagah ek hi publisher on rakho.
+Band karna ho to publisher ya placement ka `enabled: false` kar do.
+Sirf https script/link chalega; ghalat ya khali value ignore ho
+jayegi, app nahi toote gi. Web-push script in-app push notification
+nahi bhej sakta (us ke liye browser service worker chahiye); push
+slot in-page script ke liye hai.

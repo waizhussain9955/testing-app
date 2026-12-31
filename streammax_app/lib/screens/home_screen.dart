@@ -1,4 +1,5 @@
 import '../widgets/ads/ad_widgets.dart';
+import '../widgets/ads/publisher_ad_slot.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../main.dart';
@@ -606,6 +607,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
             // ── 5. All Tab — Horizontal Movie Sections ──────────────
             if (_selectedCategory == 'All') ...[
+              const SliverToBoxAdapter(child: PublisherAdSlot(placement: 'homeTop')),
+              const SliverToBoxAdapter(child: PublisherScriptLoader()),
               _buildSection(title: 'Trending Worldwide',           movies: _trendingMovies, category: 'Trending'),
               const SliverToBoxAdapter(child: NativeAdWidget()),
               if (_pakistaniDramas.isNotEmpty)
@@ -620,6 +623,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _buildSection(title: 'Critically Acclaimed',         movies: _topRated, category: 'Top Rated'),
             ],
 
+            const SliverToBoxAdapter(child: PublisherAdSlot(placement: 'homeBottom')),
             const SliverToBoxAdapter(child: BannerAdWidget()),
             const SliverToBoxAdapter(child: SizedBox(height: 36)),
           ],

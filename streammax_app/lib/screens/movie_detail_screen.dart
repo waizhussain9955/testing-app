@@ -1,4 +1,5 @@
 import '../services/ads_service.dart';
+import '../widgets/ads/publisher_ad_slot.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1672,6 +1673,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                       ),
                     const SizedBox(height: 18),
 
+                    const PublisherAdSlot(placement: 'details'),
+                    const SizedBox(height: 12),
                     // Primary CTA Buttons: [WATCH NOW] & [DOWNLOAD]
                     Row(
                       children: [

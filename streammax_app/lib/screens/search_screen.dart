@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/ads/publisher_ad_slot.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
@@ -363,6 +364,7 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
       body: Column(
         children: [
+          const PublisherAdSlot(placement: 'search'),
           // Filter Chips Row (All, In Hindi / Dubbed, Movies, TV Series)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
