@@ -2598,19 +2598,18 @@ class _PlayerScreenState extends State<PlayerScreen>
               (activeUri != null &&
                   reqUri.host == activeUri.host &&
                   reqUri.path == activeUri.path);
-          if (isPrimaryRequest &&
-              code >= 400 &&
-              !_playbackStarted &&
-              !_hasLoadedSuccessfully) {
-            _handleAutoFallback('Server returned HTTP $code');
+          if (isPrimaryRequest && code >= 400 && !_playbackStarted) {
+            // Page-finished ke baad bhi HTTP error aye to hang
+            // nahi: agla server khud lagega (2026-12-31).
+            _handleAutoFallback('Server returned HTTP $code',
+                allowWhenLoaded: true);
           }
         },
         onWebResourceError: (WebResourceError error) {
           if (!mounted) return;
-          if (error.isForMainFrame == true &&
-              !_playbackStarted &&
-              !_hasLoadedSuccessfully) {
-            _handleAutoFallback('Connection error (${error.description})');
+          if (error.isForMainFrame == true && !_playbackStarted) {
+            _handleAutoFallback('Connection error (${error.description})',
+                allowWhenLoaded: true);
           }
         },
         onNavigationRequest: (NavigationRequest request) {
@@ -3075,26 +3074,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_hasLoadedSuccessfully && !allowWhenLoaded) return;
     _rememberCurrentServerFailure(days: rememberDays);
 
-    // Abdul 2026-12-31: a selected series server is first on
-    // every episode, but if it fails the backup must play
-    // instead of an error screen. Movie manual pin unchanged.
-    if (EpisodeServerLogic.shouldFallbackDespitePin(
-      userPinned: _userPinnedServer,
-      isTv: widget.movie.mediaType == 'tv',
-    )) {
-      _userPinnedServer = false;
-    }
-    // Never auto-override a server the user explicitly selected.
+    // Abdul 2026-12-31: Hindi Server 1 select karne par wo
+    // hang ho jata tha aur Server 2 khud nahi lagta tha,
+    // app/movie dobara on karna parta tha. User ne server
+    // chuna tha, hang nahi: selected server ko us ka pura
+    // watchdog time milta hai, phir auto-fallback aglay
+    // server (Server 2, phir backup) par chala jata hai,
+    // movie ho ya series. _episodeServerConfigId waisa hi
+    // rehta hai, is liye agli episode par selected server
+    // phir pehle try hoga.
     if (_userPinnedServer) {
-      _loadWatchdogTimer?.cancel();
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _contentNotFound = true;
-          _lastErrorReason = reason;
-        });
-      }
-      return;
+      _userPinnedServer = false;
     }
 
     _lastErrorReason = reason;
@@ -3293,10 +3283,21 @@ class _PlayerScreenState extends State<PlayerScreen>
         episode: episode,
         isHindiAudio: _isHindiAudio,
         episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
-      );
+      ).timeout(const Duration(seconds: 12));
       if (!mounted) return;
       setState(() {
-        _currentServers = resolved.servers;
+        _currentServers = resolved.servers.isNotEmpty
+            ? resolved.servers
+            : ApiService.generateServers(
+                widget.movie.id,
+                isTv: widget.movie.mediaType == 'tv',
+                season: season,
+                episode: episode,
+                isHindiAudio: _isHindiAudio,
+                imdbId: widget.movie.imdbId,
+                originalLanguage: widget.movie.originalLanguage,
+                ignoreSoftFailureMemory: true,
+              );
         _ensureGotHindiServer(season);
         _selectedServerIndex = EpisodeServerLogic.startIndex(
           [for (final s in _currentServers) s.configId],
@@ -3400,24 +3401,53 @@ class _PlayerScreenState extends State<PlayerScreen>
       _lastErrorReason = null;
     });
 
-    final resolved = await StreamResolverService.resolveServers(
-      widget.movie,
-      isTv: true,
-      season: ep.seasonNumber,
-      episode: ep.episodeNumber,
-      isHindiAudio: _isHindiAudio,
-      episodeTitle: ep.name,
-    );
+    // Bounded + guarded (Abdul 2026-12-31): resolve atakay
+    // ya throw kare to episode loading phansi rehti thi.
+    // Khali/error par seedha config pool lag jata hai.
+    List<StreamServer> episodePool = const [];
+    String? episodeNetMirrorUrl;
+    String? episodeMovieBoxUrl;
+    try {
+      final resolved = await StreamResolverService.resolveServers(
+        widget.movie,
+        isTv: true,
+        season: ep.seasonNumber,
+        episode: ep.episodeNumber,
+        isHindiAudio: _isHindiAudio,
+        episodeTitle: ep.name,
+      ).timeout(const Duration(seconds: 12));
+      episodePool = resolved.servers;
+      episodeNetMirrorUrl = resolved.netMirrorUrl;
+      episodeMovieBoxUrl = resolved.movieBoxUrl;
+    } catch (_) {
+      episodePool = const [];
+    }
+    if (episodePool.isEmpty) {
+      episodePool = ApiService.generateServers(
+        widget.movie.id,
+        isTv: true,
+        season: ep.seasonNumber,
+        episode: ep.episodeNumber,
+        isHindiAudio: _isHindiAudio,
+        imdbId: widget.movie.imdbId,
+        originalLanguage: widget.movie.originalLanguage,
+        ignoreSoftFailureMemory: true,
+      )
+          .where((s) =>
+              StreamResolverService.detectMediaKind(s.url) !=
+              StreamMediaKind.invalid)
+          .toList();
+    }
 
     // A newer switch superseded this one: never apply its servers
     // under the newer episode's title/progress identity.
     if (!mounted || switchSeq != _episodeSwitchSeq) return;
     var startIndex = EpisodeServerLogic.startIndex(
-      [for (final s in resolved.servers) s.configId],
+      [for (final s in episodePool) s.configId],
       _episodeServerConfigId,
     );
     setState(() {
-      _currentServers = resolved.servers;
+      _currentServers = episodePool;
       _ensureGotHindiServer(ep.seasonNumber);
       // GOT Hindi pin may append a server; recompute on the
       // final pool so the selected server index stays exact.
@@ -3425,8 +3455,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         [for (final s in _currentServers) s.configId],
         _episodeServerConfigId,
       );
-      _netMirrorStreamUrl = resolved.netMirrorUrl;
-      _movieBoxStreamUrl = resolved.movieBoxUrl;
+      _netMirrorStreamUrl = episodeNetMirrorUrl;
+      _movieBoxStreamUrl = episodeMovieBoxUrl;
       if (hindiDownload) {
         final hindiIdx =
             _currentServers.indexWhere((s) => _isHindiWatchServer(s));
@@ -3448,7 +3478,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
     }
 
-    if (resolved.servers.isEmpty) {
+    if (_currentServers.isEmpty) {
       setState(() {
         _isLoading = false;
         _allMirrorsExhausted = true;
@@ -3557,27 +3587,29 @@ class _PlayerScreenState extends State<PlayerScreen>
         ok = raw == true || raw.toString() == 'true';
       } catch (_) {}
       if (!mounted || langSeq != _languageSwitchSeq) return;
-      // Finding 131: no track = revert state so retry is possible.
-      if (!ok) setState(() => _isHindiAudio = !isHindi);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xF0131720),
-          content: Text(
-            ok
-                ? (isHindi
-                    ? 'Hindi Dubbed track selected'
-                    : 'English Original Audio active')
-                : (isHindi
-                    ? 'Is server par Hindi track nahi hai'
-                    : 'Is server par English track nahi hai'),
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.w600),
+      if (ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: const Color(0xF0131720),
+            content: Text(
+              isHindi
+                  ? 'Hindi Dubbed track selected'
+                  : 'English Original Audio active',
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+            duration: const Duration(seconds: 2),
           ),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-      return;
+        );
+        return;
+      }
+      // Abdul 2026-12-31: is server par dusri language ka
+      // track na mile to wahin ruk kar "track nahi hai" kehna
+      // galat hai — user ko English/Hindi server hi nahi
+      // milta tha aur movie dobara on karni parti thi. Ab
+      // neeche wala full resolve chalega aur dusri language
+      // ka server pool lagega.
     }
 
     _clearEndScreenForNewPlayback();
@@ -3605,14 +3637,47 @@ class _PlayerScreenState extends State<PlayerScreen>
     final currentSeason = _progressSeason ?? widget.seasonNumber ?? 1;
     final currentEpisode =
         _currentEpisodeNumber ?? widget.episodeNumber ?? 1;
-    final resolved = await StreamResolverService.resolveServers(
-      widget.movie,
-      isTv: widget.movie.mediaType == 'tv',
-      season: currentSeason,
-      episode: currentEpisode,
-      isHindiAudio: isHindi,
-      episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
-    );
+    // Abdul 2026-12-31: resolve atak jaye ya throw kar de to
+    // _isLoading hamesha ke liye phans jata tha aur dusri
+    // language ka server kabhi nahi milta tha. Ab bounded
+    // time hai, aur khali/error par seedha config pool
+    // (generateServers) lag jata hai taake English/Hindi
+    // server milay hi milay; probes/watchdog baad mein
+    // band server ko khud aglay par le jayenge.
+    List<StreamServer> pool = const [];
+    try {
+      final resolved = await StreamResolverService.resolveServers(
+        widget.movie,
+        isTv: widget.movie.mediaType == 'tv',
+        season: currentSeason,
+        episode: currentEpisode,
+        isHindiAudio: isHindi,
+        episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
+      ).timeout(const Duration(seconds: 12));
+      pool = resolved.servers;
+      if (mounted && langSeq == _languageSwitchSeq) {
+        _netMirrorStreamUrl = resolved.netMirrorUrl ?? _netMirrorStreamUrl;
+        _movieBoxStreamUrl = resolved.movieBoxUrl ?? _movieBoxStreamUrl;
+      }
+    } catch (_) {
+      pool = const [];
+    }
+    if (pool.isEmpty) {
+      pool = ApiService.generateServers(
+        widget.movie.id,
+        isTv: widget.movie.mediaType == 'tv',
+        season: currentSeason,
+        episode: currentEpisode,
+        isHindiAudio: isHindi,
+        imdbId: widget.movie.imdbId,
+        originalLanguage: widget.movie.originalLanguage,
+        ignoreSoftFailureMemory: true,
+      )
+          .where((s) =>
+              StreamResolverService.detectMediaKind(s.url) !=
+              StreamMediaKind.invalid)
+          .toList();
+    }
 
     // Finding 183: stale language/episode resolve never applies.
     if (!mounted ||
@@ -3621,13 +3686,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     setState(() {
-      _netMirrorStreamUrl = resolved.netMirrorUrl ?? _netMirrorStreamUrl;
-      _movieBoxStreamUrl = resolved.movieBoxUrl ?? _movieBoxStreamUrl;
-      _currentServers = resolved.servers;
+      _currentServers = pool;
       _ensureGotHindiServer(currentSeason);
       _selectedServerIndex = 0;
       _episodeServerConfigId =
           _currentServers.isEmpty ? null : _currentServers.first.configId;
+      _visibleSelectedNotifier.value = _visibleSelectedIndex;
     });
 
     if (_currentServers.isNotEmpty) {
@@ -3637,7 +3701,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() {
         _isLoading = false;
         _allMirrorsExhausted = true;
-        _lastErrorReason = 'No streams resolved for selected language.';
+        _lastErrorReason =
+            'Is language ka server abhi nahi mila. Retry dabao.';
       });
     }
   }
