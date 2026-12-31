@@ -29,6 +29,16 @@ import 'update_service.dart';
 ///   newer config; the next source is tried instead. A failed
 ///   round keeps the previous config and retries next call
 ///   (throttled), instead of needing an app restart.
+/// - Finding 274: the mirror answer is HELD until the canonical
+///   GitHub raw answer settles, so a lagging same-version mirror
+///   copy can never win the parallel race and discard the correct
+///   raw answer (fresh install included, where no cached body
+///   hash exists yet). Defaults/cache stand meanwhile, so startup
+///   and playback never wait on this.
+/// - Finding 275: a mirror older than the built-in defaults is
+///   never applied, never cached and never session-locks the
+///   round: the fixed defaults lineup stands and the canonical
+///   source is retried (throttled) on a later call.
 class ServerConfigService {
   static const String configUrl =
       'https://raw.githubusercontent.com/waizhussain9955/testing-app/main/servers.json';
@@ -171,14 +181,15 @@ class ServerConfigService {
       }
 
       // 2. Fresh config: Workers first when deployed, then
-      // GitHub raw and the mirror race in parallel and the
-      // first usable answer wins. A lagging mirror older than
-      // the built-in defaults is held as a last resort and
-      // applied only if the canonical source fails, because
-      // its health/ads data still beats assuming every
-      // built-in server is alive (2026-12-31: mirror sat on
-      // v4 while defaults moved to v5, raw timed out on slow
-      // data, and the app got no backend response at all).
+      // GitHub raw (canonical) and the mirror race in parallel.
+      // Finding 274: the mirror answer is held until raw settles
+      // and only applied if raw fails/answers older, so a stale
+      // same-version mirror copy cannot beat the correct raw
+      // answer. Finding 275: a mirror older than the built-in
+      // defaults (e.g. v5 vs defaults v6 fixed lineup) is not
+      // applied at all; defaults stand, nothing is cached, and
+      // the round does not session-lock, so raw is retried
+      // (throttled) instead of the old lineup ruling the session.
       final urls = sourceUrls();
       final hasWorkers = _current.backend.workersUrl.isNotEmpty;
       var startIndex = 0;
@@ -216,22 +227,30 @@ class ServerConfigService {
     }
   }
 
-  /// Races the remaining sources in parallel. Returns true when
-  /// any source gave a real answer (accepted, unchanged, or a
-  /// valid older config), so the round settles for the session.
+  /// Races the remaining sources in parallel. The first source
+  /// is canonical (GitHub raw); every later source (mirror) is
+  /// held until the canonical answer settles (finding 274).
+  /// Returns true when the round settled on a real config
+  /// (accepted, unchanged, held mirror applied after canonical
+  /// failure, or a valid older-than-current canonical answer).
+  /// Returns false when only failures / an older-than-defaults
+  /// mirror arrived (finding 275), so the caller retries later
+  /// instead of session-locking on defaults or an old lineup.
   static Future<bool> _raceSources(List<String> urls,
       {required int firstSourceIndex}) async {
     if (urls.length == 1) {
       final outcome =
           await _fetchFrom(urls[0], sourceIndex: firstSourceIndex);
-      return outcome != _FetchOutcome.failed;
+      return outcome != _FetchOutcome.failed &&
+          outcome != _FetchOutcome.heldOlder;
     }
     final generation = ++_fetchGeneration;
+    _heldMirror = null;
     final pending = <int, Future<_FetchOutcome>>{
       for (var i = 0; i < urls.length; i++)
         i: _fetchFrom(urls[i],
             sourceIndex: firstSourceIndex + i,
-            holdOlderThanDefaults: i > 0,
+            holdForCanonical: i > 0,
             generation: generation),
     };
     var gotRealAnswer = false;
@@ -244,35 +263,47 @@ class ServerConfigService {
       pending.remove(done.index);
       if (done.outcome == _FetchOutcome.accepted ||
           done.outcome == _FetchOutcome.notModified) {
-        // Invalidate the still-running sources: a late answer
-        // must not swap the config under a playing title.
+        // Canonical (or an already-applied) answer won: discard
+        // any held mirror and invalidate still-running sources,
+        // so a late answer cannot swap the config under a
+        // playing title.
         _fetchGeneration++;
-        _heldOlder = null;
+        _heldMirror = null;
         return true;
       }
       if (done.outcome == _FetchOutcome.settledOlder) {
         gotRealAnswer = true;
       }
-      // A held older mirror is applied inside _fetchFrom only
-      // once every newer source has failed; see _heldOlder.
-      if (pending.isEmpty && _heldOlder != null) {
-        final held = _heldOlder!;
-        _heldOlder = null;
+      // held: mirror answer waiting on canonical. heldOlder:
+      // mirror older than defaults, deliberately not applied
+      // and not a settled round (finding 275). Either way, keep
+      // waiting while another source is still pending.
+      if (pending.isEmpty && _heldMirror != null) {
+        // Canonical failed or answered older than current, so
+        // the held mirror is the best real answer: apply it now.
+        final held = _heldMirror!;
+        _heldMirror = null;
         await _applyFetched(held.url, held.config, held.body, held.etag);
         return true;
       }
     }
-    _heldOlder = null;
+    _heldMirror = null;
     return gotRealAnswer;
   }
 
   static ({String url, ServerConfig config, String body, String? etag})?
-      _heldOlder;
+      _heldMirror;
   static int _fetchGeneration = 0;
 
   static Future<void> _applyFetched(
       String url, ServerConfig parsed, String body, String? etag) async {
     _setCurrent(parsed, body);
+    // Finding 275: never cache a body older than the built-in
+    // defaults with a fresh timestamp; the next launch would
+    // reject it as stale anyway, and writing it only risks the
+    // old lineup being re-applied. (Held older mirrors are not
+    // applied at all now; this guards any future caller.)
+    if (parsed.version < ServerConfig.defaults.version) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_cacheKey, body);
@@ -300,7 +331,7 @@ class ServerConfigService {
 
   static Future<_FetchOutcome> _fetchFrom(String url,
       {required int sourceIndex,
-      bool holdOlderThanDefaults = false,
+      bool holdForCanonical = false,
       int? generation}) async {
     try {
       final headers = <String, String>{};
@@ -333,27 +364,18 @@ class ServerConfigService {
         return _FetchOutcome.failed;
       }
       if (parsed.version < ServerConfig.defaults.version) {
-        // Lagging mirror (jsDelivr caches @main): hold it as a
-        // last resort instead of rejecting the only backend
-        // answer slow data managed to fetch. _raceSources
-        // applies it only if every newer source fails, and
-        // never over a config we already hold that is newer
-        // than the defaults.
-        if (holdOlderThanDefaults &&
-            (generation == null || generation == _fetchGeneration) &&
-            _current.version <= ServerConfig.defaults.version) {
-          _heldOlder = (
-            url: url,
-            config: parsed,
-            body: res.body,
-            etag: res.headers['etag'],
-          );
-          debugPrint('[ServerConfig] $url v${parsed.version} older '
-              'than defaults v${ServerConfig.defaults.version}, held');
-          return _FetchOutcome.settledOlder;
-        }
-        debugPrint('[ServerConfig] $url old, trying next source');
-        return _FetchOutcome.failed;
+        // Finding 275: lagging mirror (jsDelivr caches @main)
+        // older than the built-in defaults carries an OLD
+        // lineup/order (v5 vs defaults v6 fixed Server 1-3).
+        // Never apply it, never cache it, and do not let it
+        // settle/session-lock the round: defaults stand and
+        // the canonical source is retried (throttled) later.
+        debugPrint('[ServerConfig] $url v${parsed.version} older '
+            'than defaults v${ServerConfig.defaults.version}, '
+            'not applied');
+        return holdForCanonical
+            ? _FetchOutcome.heldOlder
+            : _FetchOutcome.failed;
       }
       if (parsed.version < _current.version) {
         debugPrint(
@@ -362,11 +384,13 @@ class ServerConfigService {
         );
         return _FetchOutcome.settledOlder;
       }
-      // Finding 227: a lagging mirror (any non-canonical source)
+      // Finding 227: a lagging mirror (non-canonical source)
       // must not overwrite a same-version config we already hold
-      // with different content; only the canonical first source
-      // may replace same-version content (ads switch edits).
-      if (sourceIndex > 0 &&
+      // with different content; only the canonical source may
+      // replace same-version content (ads switch edits). Keyed
+      // on holdForCanonical, not sourceIndex, so canonical raw
+      // still counts as canonical when Workers sits before it.
+      if (holdForCanonical &&
           parsed.version == _current.version &&
           _currentBodyHash != null &&
           _hash(res.body) != _currentBodyHash) {
@@ -377,6 +401,25 @@ class ServerConfigService {
       if (generation != null && generation != _fetchGeneration) {
         return _FetchOutcome.settledOlder;
       }
+      // Finding 274: a non-canonical (mirror) answer must not
+      // win the race before the canonical raw answer settles.
+      // This covers fresh install too: _current is then the
+      // built-in defaults with no body hash, so the finding-227
+      // same-version guard above cannot tell a stale mirror
+      // copy from the correct one. Hold it; _raceSources
+      // applies it only if canonical fails/answers older, and
+      // discards it if canonical accepts or is unchanged (304).
+      if (holdForCanonical) {
+        _heldMirror = (
+          url: url,
+          config: parsed,
+          body: res.body,
+          etag: res.headers['etag'],
+        );
+        debugPrint('[ServerConfig] $url v${parsed.version} held '
+            'until canonical source settles');
+        return _FetchOutcome.held;
+      }
       await _applyFetched(url, parsed, res.body, res.headers['etag']);
       return _FetchOutcome.accepted;
     } catch (e) {
@@ -386,4 +429,4 @@ class ServerConfigService {
   }
 }
 
-enum _FetchOutcome { accepted, notModified, settledOlder, failed }
+enum _FetchOutcome { accepted, notModified, settledOlder, held, heldOlder, failed }

@@ -83,10 +83,15 @@ class StreamResolverService {
         .catchError((_) {});
     final config = ServerConfigService.current;
 
-    // HD Hindi (Play4u) availability runs in parallel with the Hindi
-    // providers below (3s bounded, session-cached), so the server list
-    // is not slowed and HD Hindi only shows when the title is there.
-    final hdHindiFuture = !isHindiAudio || !config.isVisible('play4u')
+    // Finding 273: Play4u is Server 1 in BOTH languages (fixed
+    // lineup 2026-12-31), so availability must be checked in
+    // English re-resolve too (episode/language switch, retry),
+    // not only Hindi. Details page already confirms it in both
+    // languages and the check is session-cached, so this normally
+    // reuses that result. Play4u still only enters the pool when
+    // availability is confirmed (generateServers gate unchanged).
+    // Runs in parallel (3s bounded), so the list is not slowed.
+    final hdHindiFuture = !config.isVisible('play4u')
         ? Future<bool>.value(false)
         : ApiService.checkHdHindiAvailable(
       imdbId: movie.imdbId,

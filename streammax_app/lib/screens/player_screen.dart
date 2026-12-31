@@ -1547,7 +1547,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _initPlayer() {
-    _armConnectingOverlayTimeout();
+    // Finding 276: do NOT arm the 6s Connecting dismissal here.
+    // Player creation can precede the actual stream load by more
+    // than 6s on slow setup, which dismissed the overlay for
+    // token 0 and left a blank screen when the load finally
+    // started. The timer is armed in _loadActiveStream, when a
+    // load actually begins; _isLoading starts true, so
+    // Connecting still shows during setup.
     _webController = WebViewPlayerService.createController(
       onBridgeMessage: (msg) {
         if (!mounted) return;
@@ -3081,6 +3087,15 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _loadActiveStream(String url) {
     _bridgeAwaitingPageStart = true; // Finding 202
+    // Finding 276: a load is actually starting now, so Connecting
+    // must show for THIS load even if an earlier timer dismissed
+    // it during slow setup. Reset the dismissed token and show
+    // the overlay (unless playback already started), then arm
+    // the usual 6s dismissal for this load.
+    _connectingDismissedToken = -1;
+    if (mounted && !_playbackStarted && !_isLoading) {
+      setState(() => _isLoading = true);
+    }
     _armConnectingOverlayTimeout();
     // loadHtmlString (HLS/MP4/iframe wrapper) can report
     // about:blank on page-started, which never clears the
