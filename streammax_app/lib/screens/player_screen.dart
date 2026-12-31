@@ -151,6 +151,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   Orientation? _lastBuiltOrientation;
   bool _isHindiAudio = false;
   int _fallbackAttempts = 0;
+  // Provider page says the title is still in cinemas / not
+  // streaming anywhere yet (Between 2 Families, 2027-01-01).
+  // Count distinct loads reporting it: one more server gets a
+  // chance to prove the title is online, a second report ends
+  // the chain with a clear message instead of trying the whole
+  // backup pool against a title that is not online yet.
+  int _notStreamingYetCount = 0;
+  int _notStreamingYetToken = -1;
 
   /// Config ids already tried in this auto-fallback chain, so
   /// fallback walks the hidden pool once instead of wrapping
@@ -1226,6 +1234,59 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  /// Provider page itself says this title is still in cinemas
+  /// and not streaming anywhere yet (Between 2 Families,
+  /// 2027-01-01: Server 1 black, then "In cinemas now... not
+  /// streaming anywhere yet", then a long Connecting chain).
+  /// No server can play a title that is not online, so do not
+  /// blame/ban the server (it should work once the title
+  /// releases) and do not walk the whole backup pool: one more
+  /// server may prove the title IS online somewhere, a second
+  /// report ends the chain with a clear message.
+  void _onNotStreamingYet() {
+    if (_isOfflineMode || _playbackStarted) return;
+    if (_notStreamingYetToken == _activeLoadToken) return;
+    _notStreamingYetToken = _activeLoadToken;
+    _notStreamingYetCount++;
+    _playbackStartInProgress = false;
+    _hasLoadedSuccessfully = false;
+    const clearReason =
+        'Ye movie abhi cinema mein hai, online streaming par '
+        'nahi ayi. Kuch hafton baad dobara check karo.';
+    if (_notStreamingYetCount < 2 &&
+        _selectedServerIndex >= 0 &&
+        _selectedServerIndex < _currentServers.length) {
+      String triedKey(StreamServer srv) => srv.configId ?? srv.url;
+      _triedConfigIds.add(triedKey(_currentServers[_selectedServerIndex]));
+      var nextIndex = -1;
+      for (var step = 1; step <= _currentServers.length; step++) {
+        final idx = (_selectedServerIndex + step) % _currentServers.length;
+        if (!_triedConfigIds.contains(triedKey(_currentServers[idx]))) {
+          nextIndex = idx;
+          break;
+        }
+      }
+      if (nextIndex >= 0) {
+        _userPinnedServer = false;
+        _fallbackAttempts++;
+        _switchServer(nextIndex, auto: true);
+        return;
+      }
+    }
+    _loadWatchdogTimer?.cancel();
+    // Clear the provider cinema page (its Try again / Discord
+    // buttons are not StreamMax UI) under the message view.
+    _webController.loadRequest(Uri.parse('about:blank')).catchError((_) {});
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _contentNotFound = true;
+        _allMirrorsExhausted = true;
+        _lastErrorReason = clearReason;
+      });
+    }
+  }
+
   /// First open goes through widget.servers, not the resolver, so
   /// apply the same server-list honesty filter here before loading:
   /// remembered per-title failures and definite not-found embeds are
@@ -1503,6 +1564,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           'EXIT_FULLSCREEN',
           'PROVIDER_AD',
           'WRONG_MOVIE',
+          'NOT_STREAMING_YET',
         };
         final isLoadProgress = msg.startsWith('LOAD_PROGRESS:');
         final isStreamError = msg.startsWith('STREAM_ERROR:');
@@ -1608,6 +1670,8 @@ class _PlayerScreenState extends State<PlayerScreen>
               _lastErrorReason = reason;
             });
           }
+        } else if (msg == 'NOT_STREAMING_YET') {
+          _onNotStreamingYet();
         } else if (msg == 'WRONG_MOVIE') {
           // JS saw a clearly vertical long stream: short-form
           // content under a movie name, not this title.
@@ -2862,9 +2926,13 @@ class _PlayerScreenState extends State<PlayerScreen>
           // Identity checks continue a few rounds AFTER playback
           // starts: stream metadata often appears late, and a
           // wrong movie must still be caught (2026-12-31).
-          // Bounded: 8 rounds, then stop for good.
+          // Identity titles: 8 rounds. The not-found / cinema
+          // text scan keeps going to 25 rounds (~50s): the
+          // "In cinemas now" page can arrive late, after a long
+          // black screen (Between 2 Families, 2027-01-01), and
+          // stopping at 8 left it sitting there undetected.
           window.__smIdentityRounds = (window.__smIdentityRounds || 0) + 1;
-          if (window.__smIdentityRounds > 8) {
+          if (window.__smIdentityRounds > 25) {
             if (contentTimer) { clearInterval(contentTimer); contentTimer = null; }
             return;
           }
@@ -2879,7 +2947,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           try {
             var h1 = document.querySelector('h1');
             var heading = h1 ? (h1.innerText || '') : '';
-            if (window.StreamMaxBridge && (t || heading)) {
+            if (window.__smIdentityRounds <= 8 &&
+                window.StreamMaxBridge && (t || heading)) {
               window.StreamMaxBridge.postMessage(
                   'PAGE_TITLE:' + encodeURIComponent(t + ' | ' + heading));
             }
@@ -2912,12 +2981,30 @@ class _PlayerScreenState extends State<PlayerScreen>
                 }
               } catch(e2) {}
             }
-            if (window.StreamMaxBridge && strong.length) {
+            if (window.__smIdentityRounds <= 8 &&
+                window.StreamMaxBridge && strong.length) {
               window.StreamMaxBridge.postMessage(
                   'STREAM_TITLE:' + encodeURIComponent(strong.join(' | ')));
             }
           } catch(e) {}
           if (playing) return;
+          // Title still in cinemas / not online yet: strong
+          // phrases only, so a normal player page mentioning
+          // cinemas in a sidebar cannot trigger this.
+          var notStreamingYet =
+              low.indexOf('not streaming anywhere') !== -1 ||
+              low.indexOf('in cinemas now') !== -1 ||
+              (low.indexOf('in cinemas since') !== -1 &&
+                  low.indexOf('not streaming') !== -1) ||
+              low.indexOf('not yet available for streaming') !== -1;
+          if (notStreamingYet) {
+            if (window.StreamMaxBridge && !window.__smNotStreamingSent) {
+              window.__smNotStreamingSent = true;
+              window.StreamMaxBridge.postMessage('NOT_STREAMING_YET');
+            }
+            if (contentTimer) { clearInterval(contentTimer); contentTimer = null; }
+            return;
+          }
           var hasCaptcha = !!document.querySelector('.captcha-button, .g-recaptcha, .h-captcha');
           var browserBlocked =
               low.indexOf('open in chrome') !== -1 ||
@@ -3214,6 +3301,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _episodeServerUserSelected = true;
         _fallbackAttempts = 0;
         _triedConfigIds.clear();
+        _notStreamingYetCount = 0;
       }
       final switched = _currentServers[index];
       _triedConfigIds.add(switched.configId ?? switched.url);
@@ -3274,6 +3362,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     _fallbackAttempts = 0;
     _triedConfigIds.clear();
+    _notStreamingYetCount = 0;
     if (_currentServers.isEmpty) {
       // Finding 132: Retry with no servers re-resolves instead
       // of silently doing nothing.
@@ -3412,6 +3501,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _userPinnedServer = _episodeServerUserSelected;
       _fallbackAttempts = 0;
       _triedConfigIds.clear();
+      _notStreamingYetCount = 0;
       _contentNotFound = false;
       _failoverBannerDismissed = false;
       _allMirrorsExhausted = false;
@@ -3643,6 +3733,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _episodeServerUserSelected = false;
       _fallbackAttempts = 0;
       _triedConfigIds.clear();
+      _notStreamingYetCount = 0;
       _contentNotFound = false;
       _allMirrorsExhausted = false;
       _lastErrorReason = null;
