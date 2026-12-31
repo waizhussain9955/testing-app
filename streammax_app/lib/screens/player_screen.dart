@@ -1418,7 +1418,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (!mounted ||
           _activeLoadToken != setupLoadToken ||
           _playbackStarted ||
-          _playbackStartInProgress) {
+          _playbackStartInProgress ||
+          // Hang guard (Abdul 2027-01-01): race chal raha ho to
+          // availability probes band. Race khud hi asal playback
+          // test hai; probes + 4 WebView ek sath TECNO par ANR
+          // ka bojh ban sakte hain, faida koi nahi.
+          _raceActive) {
         return;
       }
       final filtered = await StreamResolverService.filterServersForTitle(
@@ -2875,6 +2880,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!attempt.completer.isCompleted) {
       attempt.completer.completeError(StateError(reason));
     }
+    // Hang guard: settled hidden attempt ka 1x1 WebView build
+    // se foran hatao taake platform view dispose ho, race ke
+    // aakhir tak zinda na rahe.
+    if (mounted) setState(() {});
   }
 
   void _armRaceAttemptTimer(_RaceAttempt attempt, Duration duration) {
@@ -2979,9 +2988,20 @@ class _PlayerScreenState extends State<PlayerScreen>
                 attempt, PlaybackAttemptState.failed, 'Provider ad page');
             return;
           }
+          // Hang guard: hidden race attempt par poori ad-block
+          // script nahi. Us ki cleanup scan + MutationObserver
+          // teeno hidden pages par ek sath main thread ko bojh
+          // deti thi. Hidden page user ko dikhti hi nahi aur
+          // navigation delegate escapes pehle hi rokta hai, is
+          // liye sirf popup/dialog lock kaafi hai. Winner bante
+          // hi poori ad script lagti hai (swap path).
           attempt.controller
-              .runJavaScript(AdBlockerService.buildAdBlockScript(
-                  preferHindiAudio: _isHindiAudio))
+              .runJavaScript(
+                "try{window.open=function(){return null};"
+                "window.alert=function(){};"
+                "window.confirm=function(){return false};"
+                "window.prompt=function(){return null};}catch(e){}",
+              )
               .catchError((_) {});
           _injectVideoMonitor(controller: attempt.controller, raceMuted: true);
         },
@@ -3126,6 +3146,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         completer: Completer<int>(),
         startedAt: DateTime.now(),
         isVisible: slot == 0,
+        slot: slot,
       );
       attempts.add(attempt);
       _setAttemptState(index, PlaybackAttemptState.fetching);
@@ -3155,13 +3176,47 @@ class _PlayerScreenState extends State<PlayerScreen>
             }
           });
           if (attempt.isVisible) {
+            attempt.started = true;
             _loadActiveStream(_currentServers[attempt.index].url);
-          } else {
+            return attempt.completer.future;
+          }
+          // Hang guard (Abdul: app hung nahi honi chahiye):
+          // visible server foran, hidden attempts 350ms ke
+          // waqfay se. Chaaron WebView ek hi frame mein load
+          // hon to TECNO par ANR risk hai; waqfa itna chhota
+          // hai ke race ki speed par farq nahi padta, aur koi
+          // attempt fail ho jaye to agla hidden waqfa khatam
+          // kiye baghair foran shuru ho jata hai.
+          return () async {
+            final waitUntil = DateTime.now()
+                .add(Duration(milliseconds: 350 * attempt.slot));
+            while (DateTime.now().isBefore(waitUntil)) {
+              if (token.isCancelled ||
+                  generation != _raceGeneration ||
+                  attempt.settled ||
+                  _raceWinnerDeclared) {
+                return attempt.completer.future;
+              }
+              if (attempts.any((a) => a.settled)) break;
+              await Future<void>.delayed(
+                  const Duration(milliseconds: 100));
+            }
+            if (token.isCancelled ||
+                generation != _raceGeneration ||
+                attempt.settled ||
+                _raceWinnerDeclared ||
+                !mounted) {
+              return attempt.completer.future;
+            }
+            attempt.started = true;
+            // Hidden 1x1 WebView abhi build hoga, pehle nahi:
+            // platform view creation bhi waqfay se hoti hai.
+            setState(() {});
             _attachRaceDelegate(attempt);
             _armRaceAttemptTimer(attempt, _raceConfig.blackScreenTimeout);
             _loadRaceAttempt(attempt);
-          }
-          return attempt.completer.future;
+            return attempt.completer.future;
+          }();
         },
     ]);
     if (!mounted || generation != _raceGeneration) return;
@@ -3202,6 +3257,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
     _visibleSelectedNotifier.value = _visibleSelectedIndex;
     _attachMainDelegate(_webController);
+    // Winner hidden tha, us par sirf halki script thi. Poori
+    // ad script lazmi lage, is liye duplicate-injection guard
+    // reset karo warna 3s window mein script skip ho sakti hai.
+    _lastAdInjectToken = -1;
+    _lastAdInjectAt = null;
     _serverLoadStartedAt = winningAttempt.startedAt;
     _activeStreamCleanUrl =
         _currentServers[winningAttempt.index].url.split('#').first.trim();
@@ -3449,7 +3509,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 nowMs - (window.__smFetchingSentAt || 0) > 3000 &&
                 document.body) {
               var txt = (document.body.textContent || '')
-                  .substring(0, 20000).toLowerCase();
+                  .substring(0, ${raceMuted ? 8000 : 20000}).toLowerCase();
               if (txt.indexOf('fetching, one moment') !== -1 ||
                   txt.indexOf('fetching one moment') !== -1 ||
                   txt.indexOf('getting things ready') !== -1 ||
@@ -3559,7 +3619,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             }
           }
         }
-        setInterval(monitorPlay, 1000);
+        setInterval(monitorPlay, ${raceMuted ? 1500 : 1000});
 
         var contentTimer = null;
         window.__smIdentityRounds = 0;
@@ -3582,7 +3642,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           for (var vi = 0; vi < vids.length; vi++) {
             if (!vids[vi].paused && vids[vi].currentTime > 0.5) playing = true;
           }
-          var b = (!playing && document.body) ? (document.body.textContent || '') : '';
+          var b = (!playing && document.body) ? (document.body.textContent || '').substring(0, ${raceMuted ? 12000 : 60000}) : '';
           var t = document.title || '';
           var low = (b + ' ' + t).toLowerCase().replace(/’/g, "'");
           try {
@@ -3717,7 +3777,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         // Browser-block / not-found pages can appear late; keep
         // checking on the 2s monitor cadence until playback starts
         // (checkContent clears this itself once a video is playing).
-        contentTimer = setInterval(checkContent, 2000);
+        contentTimer = setInterval(checkContent, ${raceMuted ? 3000 : 2000});
         })();
       } catch(e) {}
     ''').catchError((_) {});
@@ -4873,7 +4933,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ),
                   ),
                   for (final attempt in _raceAttempts)
-                    if (!attempt.isVisible)
+                    if (!attempt.isVisible &&
+                        attempt.started &&
+                        !attempt.settled)
                       Positioned(
                         left: 0,
                         top: 0,
@@ -5156,8 +5218,10 @@ class _RaceAttempt {
   final Completer<int> completer;
   final DateTime startedAt;
   final bool isVisible;
+  final int slot;
   Timer? timer;
   bool settled = false;
+  bool started = false;
 
   _RaceAttempt({
     required this.index,
@@ -5165,5 +5229,6 @@ class _RaceAttempt {
     required this.completer,
     required this.startedAt,
     required this.isVisible,
+    required this.slot,
   });
 }
