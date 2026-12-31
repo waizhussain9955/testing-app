@@ -2552,7 +2552,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_adEscapeHandledToken == _activeLoadToken) return true;
     _adEscapeHandledToken = _activeLoadToken;
     _adsBlockedThisLoad++;
-    _webController.stopLoading().catchError((_) {});
+    // webview_flutter 4.14.1 has no stopLoading(); loading
+    // about:blank clears the landed ad page before fallback
+    // loads the next server (same pattern as dispose()).
+    _webController.loadRequest(Uri.parse('about:blank')).catchError((_) {});
     _handleAutoFallback(
       'Provider ad page aa gaya, agla server try kar raha hoon.',
       allowWhenLoaded: true,
