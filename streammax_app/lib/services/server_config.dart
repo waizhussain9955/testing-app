@@ -101,15 +101,14 @@ class ServerConfigEntry {
       (hindi ? orderHindi : orderEnglish) + healthPenalty;
 
   /// Ranking tier from the raw order (Abdul fixed lineup
-  /// 2026-12-31): Hindi visible 3 (order 10/20/30 = Play4u /
-  /// VUMETO / Vidrift), English visible 2 (order 10/20 =
-  /// BingeAPI / StreamFlix). Everything after that is backup
+  /// 2026-12-31): Hindi aur English dono visible 3 (order 10/20/30 =
+  /// Play4u / VidSrc.pk / Vidrift, teeno same dono language mein). Everything after that is backup
   /// (tier 1, order <= 100) then pool/tail (tier 2) — backup
   /// only auto-fallback mein aata hai, visible number nahi leta
   /// jab tak visible server title par available na ho.
   int tier({required bool hindi}) {
     final order = hindi ? orderHindi : orderEnglish;
-    if (order <= (hindi ? 30 : 20)) return 0;
+    if (order <= 30) return 0;
     if (order <= 100) return 1;
     return 2;
   }
@@ -307,9 +306,10 @@ class AdsConfig {
 }
 
 class ServerConfig {
-  /// Abdul fixed lineup (2026-12-31): Hindi sirf 3 visible,
-  /// English sirf 2 visible, baki sab backup auto-fallback.
-  static int visibleCount({required bool hindi}) => hindi ? 3 : 2;
+  /// Abdul fixed lineup (2026-12-31): Hindi aur English dono
+  /// sirf 3 visible, teeno same server (Play4u / VidSrc.pk /
+  /// Vidrift), baki sab backup auto-fallback.
+  static int visibleCount({required bool hindi}) => 3;
 
   final int version;
   final List<ServerConfigEntry> servers;
@@ -336,8 +336,8 @@ class ServerConfig {
   ///
   /// [adjustments] is the phone-local Phase 4 score (server id ->
   /// -25..+25). Sorting is tier-first (fixed visible / backups /
-  /// pool). Visible tier ka number FIXED hai (Hindi 1 Play4u,
-  /// 2 VUMETO, 3 Vidrift; English 1 BingeAPI, 2 StreamFlix):
+  /// pool). Visible tier ka number FIXED hai (dono language
+  /// 1 Play4u, 2 VidSrc.pk, 3 Vidrift):
   /// health/score visible number nahi badalta, sirf backup/pool
   /// ke andar order badalta hai. Dead/unavailable visible server
   /// hide ho to agla backup us slot mein aa kar auto-fallback
@@ -371,14 +371,14 @@ class ServerConfig {
   /// Built-in defaults, identical to the shipped servers.json, so the
   /// app behaves the same offline / before the first fetch lands.
   static const ServerConfig defaults = ServerConfig(
-    version: 5,
+    version: 6,
     servers: [
       ServerConfigEntry(
         id: 'bingeapi',
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 10,
+        orderEnglish: 40,
         orderHindi: 200,
         movieUrlTemplate: 'https://bingeapi.st/embed/movie/{tmdb}',
         tvUrlTemplate: 'https://bingeapi.st/embed/tv/{tmdb}/{season}/{episode}',
@@ -388,7 +388,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 200,
+        orderEnglish: 10,
         orderHindi: 10,
         movieUrlTemplate: 'https://play4u.org/{imdb}',
         tvUrlTemplate: 'https://play4u.org/series/{imdb}/s-{season2}/ep-{episode2}',
@@ -398,7 +398,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 20,
+        orderEnglish: 50,
         orderHindi: 210,
         movieUrlTemplate: 'https://embed.streamflix.one/embed/movie/{tmdb}',
         tvUrlTemplate: 'https://embed.streamflix.one/embed/tv/{tmdb}/{season}/{episode}',
@@ -409,7 +409,7 @@ class ServerConfig {
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
         orderEnglish: 210,
-        orderHindi: 20,
+        orderHindi: 40,
         movieUrlTemplate: 'https://player.vumeto.live/embed/movie/{tmdb}',
         tvUrlTemplate: 'https://player.vumeto.live/embed/tv/{tmdb}/{season}/{episode}',
       ),
@@ -418,7 +418,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 30,
+        orderEnglish: 60,
         orderHindi: 220,
         movieUrlTemplate: 'https://vidlink.pro/movie/{tmdb}?primaryColor=e50914',
         tvUrlTemplate: 'https://vidlink.pro/tv/{tmdb}/{season}/{episode}?primaryColor=e50914',
@@ -428,7 +428,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 220,
+        orderEnglish: 30,
         orderHindi: 30,
         movieUrlTemplate: 'https://embed.vidrift.net/embed/movie/{tmdb}',
       ),
@@ -438,7 +438,7 @@ class ServerConfig {
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
         orderEnglish: 230,
-        orderHindi: 40,
+        orderHindi: 45,
         movieUrlTemplate: 'https://ollyembed.pages.dev/movie/{tmdb}?server=06',
         tvUrlTemplate: 'https://ollyembed.pages.dev/tv/{tmdb}/{season}/{episode}?server=06',
       ),
@@ -447,7 +447,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 40,
+        orderEnglish: 70,
         orderHindi: 230,
         movieUrlTemplate: 'https://play.xpass.top/e/movie/{tmdb}',
         tvUrlTemplate: 'https://play.xpass.top/e/tv/{tmdb}/{season}/{episode}',
@@ -457,7 +457,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 50,
+        orderEnglish: 80,
         orderHindi: 240,
         movieUrlTemplate: 'https://embed.beamcube.top/embed/movie/{tmdb}',
         tvUrlTemplate: 'https://embed.beamcube.top/embed/tv/{tmdb}/{season}/{episode}',
@@ -467,8 +467,8 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 240,
-        orderHindi: 50,
+        orderEnglish: 20,
+        orderHindi: 20,
         movieUrlTemplate: 'https://embed.vidsrc.pk/movies/{tmdb}',
         tvUrlTemplate: 'https://embed.vidsrc.pk/tv/{tmdb}/{season}/{episode}',
       ),
@@ -487,7 +487,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 60,
+        orderEnglish: 90,
         orderHindi: 250,
         movieUrlTemplate: 'https://player.vidfast.vc/movie/{tmdb}',
         tvUrlTemplate: 'https://player.vidfast.vc/tv/{tmdb}/{season}/{episode}',
@@ -507,7 +507,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 70,
+        orderEnglish: 100,
         orderHindi: 260,
         movieUrlTemplate: 'https://hexa.su/watch/movie/{tmdb}',
         tvUrlTemplate: 'https://hexa.su/watch/tv/{tmdb}/{season}/{episode}',
@@ -517,7 +517,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 80,
+        orderEnglish: 110,
         orderHindi: 270,
         movieUrlTemplate: 'https://cinemaos.tech/player/{tmdb}',
         tvUrlTemplate: 'https://cinemaos.tech/player/{tmdb}/{season}/{episode}',
@@ -537,7 +537,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 90,
+        orderEnglish: 120,
         orderHindi: 280,
         movieUrlTemplate: 'https://vidmeth.pro/embed/movie/{tmdb}',
         tvUrlTemplate: 'https://vidmeth.pro/embed/tv/{tmdb}/{season}/{episode}',
@@ -557,7 +557,7 @@ class ServerConfig {
         label: 'HD Server',
         labelHindi: 'HD Hindi Server',
         kind: 'embed',
-        orderEnglish: 100,
+        orderEnglish: 130,
         orderHindi: 290,
         movieUrlTemplate: 'https://vidly.pro/movie/{tmdb}',
         tvUrlTemplate: 'https://vidly.pro/tv/{tmdb}/{season}/{episode}',

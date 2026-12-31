@@ -27,34 +27,34 @@ void main() {
   check(parsed != null, 'shipped servers.json parses');
   check(
     ids(parsed!.ordered(hindi: false)) ==
-        'bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,vidmeth,vidly,embedmaster,moviebox,vidcore,videasy,vidsrc-sh,vidup,play4u,vidrift,vidsrc-pk,apiplayer,nxsha,hdhub4u,netmirror,screenscape',
-    'english fixed visible2 bingeapi,streamflix then backup, disabled hidden',
+        'play4u,vidsrc-pk,vidrift,bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,vidmeth,embedmaster,moviebox,vidly,vidcore,videasy,vidsrc-sh,vidup,apiplayer,nxsha,hdhub4u,netmirror,screenscape',
+    'english fixed visible3 play4u,vidsrc-pk,vidrift then backup bingeapi,streamflix, disabled hidden',
   );
   check(
     ids(parsed.ordered(hindi: true)) ==
-        'play4u,vidrift,vidsrc-pk,apiplayer,nxsha,hdhub4u,embedmaster,moviebox,netmirror,screenscape,vidcore,vidup,bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,vidmeth,vidly,videasy,vidsrc-sh',
-    'hindi fixed visible play4u,vidrift (vumeto dead hidden, backup fills), english tail last',
+        'play4u,vidsrc-pk,vidrift,apiplayer,nxsha,hdhub4u,embedmaster,moviebox,netmirror,screenscape,vidcore,vidup,bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,vidmeth,vidly,videasy,vidsrc-sh',
+    'hindi fixed visible3 play4u,vidsrc-pk,vidrift then backup, english tail last',
   );
   // Built-in defaults are the offline fallback list; the shipped
   // config may hide dead servers the defaults still carry, so
   // only the visible-5 head must agree.
   check(ServerConfig.visibleCount(hindi: true) == 3, 'hindi visible 3');
-  check(ServerConfig.visibleCount(hindi: false) == 2, 'english visible 2');
+  check(ServerConfig.visibleCount(hindi: false) == 3, 'english visible 3');
   check(
     ids(ServerConfig.defaults
             .ordered(hindi: true)
             .take(ServerConfig.visibleCount(hindi: true))
             .toList()) ==
-        'play4u,vumeto,vidrift',
-    'defaults hindi fixed 1 play4u 2 vumeto 3 vidrift',
+        'play4u,vidsrc-pk,vidrift',
+    'defaults hindi fixed 1 play4u 2 vidsrc-pk 3 vidrift',
   );
   check(
     ids(ServerConfig.defaults
             .ordered(hindi: false)
             .take(ServerConfig.visibleCount(hindi: false))
             .toList()) ==
-        'bingeapi,streamflix',
-    'defaults english fixed 1 bingeapi 2 streamflix',
+        'play4u,vidsrc-pk,vidrift',
+    'defaults english fixed 1 play4u 2 vidsrc-pk 3 vidrift (same teeno)',
   );
   check(
     parsed.byId('vidrift')!.healthStatusText ==
@@ -320,7 +320,7 @@ void main() {
 
   // Phase 3: backend block parses; empty workersUrl = GitHub-only,
   // mirror is the second source; junk URLs fall back safely.
-  check(parsed.version == 5, 'shipped config version 5');
+  check(parsed.version == 6, 'shipped config version 6');
   check(parsed.backend.workersUrl.isEmpty, 'workersUrl empty = not deployed');
   check(
     parsed.backend.mirrorConfigUrl.contains('cdn.jsdelivr.net'),
@@ -364,7 +364,7 @@ void main() {
   check(health!.byId('bingeapi')!.healthPenalty == 12,
       'health penalty from failures + latency');
   check(
-    health.ordered(hindi: false).first.id == 'bingeapi',
+    health.ordered(hindi: false).first.id == 'play4u',
     'fixed visible number health se nahi badalta',
   );
 
@@ -375,12 +375,15 @@ void main() {
     adjustments: const {
       'beamcube': 9,
       'vidfast': -9,
-      'bingeapi': 9,
-      'streamflix': -9,
+      'play4u': 9,
+      'vidsrc-pk': -9,
     },
   );
-  check(scored.first.id == 'bingeapi' && scored[1].id == 'streamflix',
-      'fixed visible 1-2 score se nahi badaltay');
+  check(
+      scored.first.id == 'play4u' &&
+          scored[1].id == 'vidsrc-pk' &&
+          scored[2].id == 'vidrift',
+      'fixed visible 1-3 score se nahi badaltay');
   check(
     ids(scored).indexOf('vidfast') > ids(scored).indexOf('beamcube'),
     'proven backup stays behind fixed visible (tier lock)',

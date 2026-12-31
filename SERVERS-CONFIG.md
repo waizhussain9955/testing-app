@@ -64,20 +64,21 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
 Mobile visible servers are fixed by order; health/score cannot
 renumber them. A dead/unavailable visible server hides and the
 next backup fills the slot / auto-fallback takes over. Real names
-are config notes only — mobile shows Server 1-3 (Hindi) and
-Server 1-2 (English); a playing backup is labelled Backup Server.
+are config notes only — mobile shows Server 1-3 in both Hindi
+and English (the same three servers); a playing backup is
+labelled Backup Server.
 
 | Mode | 1 | 2 | 3 |
 |---|---|---|---|
-| Hindi | Play4u (availability-checked) | VUMETO | Vidrift (movies) |
-| English | BingeAPI | StreamFlix | — (backup only) |
+| Hindi | Play4u (availability-checked) | VidSrc.pk | Vidrift (movies) |
+| English | Play4u (availability-checked) | VidSrc.pk | Vidrift (movies) |
 
 Backup pool, in order:
 
-- Hindi: OllyEmbed, VidSrc.pk, FlaxMovies, APIPlayer, Nxsha,
+- Hindi: VUMETO, OllyEmbed, FlaxMovies, APIPlayer, Nxsha,
   ZxcStream, then the older pool below them in the file.
-- English: VidLink, XPass, BeamCube, VidFast, Hexa, CinemaOS,
-  VidMeth, Vidly, then the older pool below them in the file.
+- English: BingeAPI, StreamFlix, VidLink, XPass, BeamCube,
+  VidFast, Hexa, CinemaOS, VidMeth, Vidly, then the older pool.
 
 TV and website still show their own best-5 lists from this file.
 

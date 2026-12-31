@@ -482,10 +482,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       isHindiAudio: hindi,
       originalLanguage: _currentMovie.originalLanguage,
       imdbId: _currentMovie.imdbId,
-      hdHindiAvailable: hindi && _play4uHindiConfirmed,
+      hdHindiAvailable: _play4uHindiConfirmed,
     );
-    // Abdul fixed lineup: Hindi 3 visible, English 2 visible,
-    // baki backup sirf player auto-fallback mein.
+    // Abdul fixed lineup: Hindi aur English dono 3 visible
+    // (teeno same server), baki backup sirf player
+    // auto-fallback mein. Play4u availability-confirm par hi
+    // dono language mein aata hai.
     return servers
         .take(ServerConfig.visibleCount(hindi: hindi))
         .toList();
@@ -816,7 +818,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         isHindiAudio: languageHindi,
         originalLanguage: _currentMovie.originalLanguage,
         imdbId: _currentMovie.imdbId,
-        hdHindiAvailable: languageHindi && _play4uHindiConfirmed,
+        hdHindiAvailable: _play4uHindiConfirmed,
       );
       playerServers = generated;
       initialServerIndex =
@@ -839,7 +841,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         isHindiAudio: languageHindi,
         originalLanguage: _currentMovie.originalLanguage,
         imdbId: _currentMovie.imdbId,
-        hdHindiAvailable: languageHindi && _play4uHindiConfirmed,
+        hdHindiAvailable: _play4uHindiConfirmed,
       );
       final defaultConfigId = preferredConfigId ??
           resumeServerConfigId ??

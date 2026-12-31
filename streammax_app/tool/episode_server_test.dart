@@ -7,7 +7,7 @@ void check(bool ok, String label) {
 
 void main() {
   check(ServerConfig.visibleCount(hindi: true) == 3, 'Hindi visible 3');
-  check(ServerConfig.visibleCount(hindi: false) == 2, 'English visible 2');
+  check(ServerConfig.visibleCount(hindi: false) == 3, 'English visible 3');
 
   const pool = ['play4u', 'vumeto', 'vidrift', 'ollyembed'];
   check(
