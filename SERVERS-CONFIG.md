@@ -10,8 +10,9 @@ built-in defaults, so a bad edit cannot empty the server list.
 
 How each client shows the list:
 
-- **Mobile:** Hindi Dubbed Server 1-5 and English Server 1-5 on
-  the details page; real names hidden.
+- **Mobile (fixed lineup 2026-12-31):** Hindi Dubbed Server 1-3
+  and English Server 1-2 only on the details page; real names
+  hidden. Everything else is backup auto-fallback.
 - **TV:** English Server 1-5, then HD Hindi Server 1-5 (once the
   title's IMDb id is known), same remote/focus buttons as before.
 - **Website:** English Server 1-5 first, HD Hindi Server 1-5
@@ -30,8 +31,8 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
 - **Server is slow/lagging:** `"status": "slow"` (pushed further back)
 - **Change order:** smaller number = earlier.
   `orderEnglish` is for English mode, `orderHindi` for Hindi mode.
-  Only the **best 5** servers show in the app (server sheet,
-  download sheet, failover banner); the rest of the pool stays
+  On mobile only Hindi **3** / English **2** servers show
+  (server sheet, download sheet, failover banner); the rest stays
   hidden and is used by auto-fallback when a visible server
   fails. The playing server and the Game of Thrones Hindi pin
   always stay visible even beyond the cap.
@@ -58,24 +59,27 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
 - Keep the JSON valid: commas between blocks, quotes around text.
   If in doubt, change one thing at a time and open the app to check.
 
-## Lineup (Backend Phase 1 ranking, 2026-12-29)
+## Mobile fixed lineup (Abdul, 2026-12-31)
 
-Visible best 5 (when buildable for the title; backups fill a slot
-when a server has no template for that title type, e.g. the
-movie-only Hindi Server 3 on a series episode). Real names are
-config notes only — clients show Server 1-5 / HD Hindi Server 1-5.
+Mobile visible servers are fixed by order; health/score cannot
+renumber them. A dead/unavailable visible server hides and the
+next backup fills the slot / auto-fallback takes over. Real names
+are config notes only — mobile shows Server 1-3 (Hindi) and
+Server 1-2 (English); a playing backup is labelled Backup Server.
 
-| Mode | 1 | 2 | 3 | 4 | 5 |
-|---|---|---|---|---|---|
-| English | BingeAPI | StreamFlix | VidLink | XPass | BeamCube |
-| Hindi | Play4u (availability-checked on mobile/web) | VUMETO | Vidrift (movies) | OllyEmbed | VidSrc.pk |
+| Mode | 1 | 2 | 3 |
+|---|---|---|---|
+| Hindi | Play4u (availability-checked) | VUMETO | Vidrift (movies) |
+| English | BingeAPI | StreamFlix | — (backup only) |
 
 Backup pool, in order:
 
-- English: VidFast, Hexa, CinemaOS, VidMeth, Vidly, then the
-  older pool below them in the file.
-- Hindi: FlaxMovies, APIPlayer, Nxsha, ZxcStream, then the older
-  pool below them in the file.
+- Hindi: OllyEmbed, VidSrc.pk, FlaxMovies, APIPlayer, Nxsha,
+  ZxcStream, then the older pool below them in the file.
+- English: VidLink, XPass, BeamCube, VidFast, Hexa, CinemaOS,
+  VidMeth, Vidly, then the older pool below them in the file.
+
+TV and website still show their own best-5 lists from this file.
 
 Disabled / dead entries stay in the file so they can be revived
 by config alone (`enabled: true` / `status: "alive"`); the health

@@ -118,18 +118,23 @@ bool isHindiWatchServer(StreamServer server) =>
 /// "Backup Server" hai, provider naam sath taake do extra rows
 /// alag pehchani ja saken. Ad-hoc naam (Hindi pin) pehle hi
 /// number nahi dikhata, wo waisa hi rehta hai.
-String serverDisplayName(StreamServer server, int visibleIndex) {
+String serverDisplayName(StreamServer server, int visibleIndex,
+    {int visibleCap = 3}) {
   final match = RegExp(r'^Server \d+ \((.+)\)$').firstMatch(server.name);
   if (match == null) return server.name;
-  if (visibleIndex >= 5) return 'Backup Server (${match.group(1)})';
+  if (visibleIndex >= visibleCap) {
+    return 'Backup Server (${match.group(1)})';
+  }
   return 'Server ${visibleIndex + 1} (${match.group(1)})';
 }
 
 /// Short label for a VISIBLE position (snackbar, failover banner):
 /// "Server 1".."Server 5", extra/backup position par hamesha
 /// "Backup Server" — kabhi "Server 6" nahi (finding 240).
-String serverShortLabel(int visibleIndex) =>
-    visibleIndex >= 5 ? 'Backup Server' : 'Server ${visibleIndex + 1}';
+String serverShortLabel(int visibleIndex, {int visibleCap = 3}) =>
+    visibleIndex >= visibleCap
+        ? 'Backup Server'
+        : 'Server ${visibleIndex + 1}';
 
 /// Safe scalar parsers (finding 89): one malformed field (string
 /// rating, double runtime, numeric title...) must degrade to a

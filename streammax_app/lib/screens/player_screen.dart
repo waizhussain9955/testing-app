@@ -12,6 +12,7 @@ import '../services/firebase_service.dart';
 import '../services/moviebox_service.dart';
 import '../services/netmirror_service.dart';
 import '../services/resume_server_logic.dart';
+import '../services/server_config.dart';
 import '../services/server_config_service.dart';
 import '../services/server_failure_memory.dart';
 import '../services/server_score_logic.dart';
@@ -1882,12 +1883,14 @@ class _PlayerScreenState extends State<PlayerScreen>
       _selectedServerIndex < _currentServers.length &&
       _isHindiWatchServer(_currentServers[_selectedServerIndex]);
 
-  /// Visible server cap: only the best 5 servers are shown in the
-  /// server sheet, download sheet and failover banner. The full
-  /// pool stays in [_currentServers] for auto-fallback. The
-  /// active server is always shown even when fallback reached it
-  /// beyond the cap, and the GOT Hindi pin stays visible too.
-  static const int _visibleServerCap = 5;
+  /// Visible server cap (Abdul fixed lineup 2026-12-31): Hindi
+  /// sirf 3, English sirf 2 server sheet/download sheet/banner
+  /// mein dikhte hain. Full pool [_currentServers] mein backup
+  /// auto-fallback ke liye rehta hai. Active backup server extra
+  /// row mein "Backup Server" label ke sath dikhta hai, visible
+  /// number kabhi nahi leta.
+  int get _visibleServerCap =>
+      ServerConfig.visibleCount(hindi: _isHindiAudio);
 
   List<int> get _visibleServerIndices {
     final indices = <int>[];
@@ -1935,6 +1938,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       // + GOT Hindi pin); the sheet must not cap it a second time
       // and drop the pin.
       alreadyCapped: true,
+      visibleCap: _visibleServerCap,
       servers: [for (final i in indices) _currentServers[i]],
       selectedIndex: _visibleSelectedIndex,
       selectedListenable: _visibleSelectedNotifier,
@@ -2190,6 +2194,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     await showDownloadServerSheet(
       context: context,
       servers: [for (final i in visibleIndices) _currentServers[i]],
+      visibleCap: _visibleServerCap,
       currentServerIndex: _visibleSelectedIndex,
       extraRowTitle: widget.movie.id == 1399
           ? 'Hindi — All Seasons Full Episodes'
@@ -3116,7 +3121,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     // the same as the sheet, the landscape chip and the failover
     // banner. Backup (extra row) par label "Backup Server" hai,
     // kabhi "Server 6" nahi; Server 5 apni jagah bacha rehta hai.
-    final visibleLabel = serverShortLabel(_visibleSelectedIndex);
+    final visibleLabel = serverShortLabel(_visibleSelectedIndex,
+        visibleCap: _visibleServerCap);
 
     if (mounted) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -3548,7 +3554,8 @@ class _PlayerScreenState extends State<PlayerScreen>
             _selectedServerIndex >= 0 &&
             _selectedServerIndex < _currentServers.length
         ? serverDisplayName(
-            _currentServers[_selectedServerIndex], _visibleSelectedIndex)
+            _currentServers[_selectedServerIndex], _visibleSelectedIndex,
+            visibleCap: _visibleServerCap)
         : 'Mirror 1';
 
     final showTvControls = !_isOfflineMode &&

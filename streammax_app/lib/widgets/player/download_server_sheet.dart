@@ -16,6 +16,7 @@ Future<void> showDownloadServerSheet({
   required BuildContext context,
   required List<StreamServer> servers,
   int currentServerIndex = -1,
+  int visibleCap = 3,
   required void Function(StreamServer? server, int index) onSelectServer,
   String? extraRowTitle,
   String? extraRowSubtitle,
@@ -35,9 +36,9 @@ Future<void> showDownloadServerSheet({
   // Hindi Watch server beyond the cap. The index handed back is
   // the original pool index.
   final visibleIndices = <int>[
-    for (var i = 0; i < servers.length && i < 5; i++) i,
+    for (var i = 0; i < servers.length && i < visibleCap; i++) i,
   ];
-  for (var i = 5; i < servers.length; i++) {
+  for (var i = visibleCap; i < servers.length; i++) {
     final s = servers[i];
     // Finding 99: shared Hindi Watch check (configId hdhub4u /
     // play4u or any watch host incl. hdplay4u.net, playdrive.vip,
@@ -141,7 +142,8 @@ Future<void> showDownloadServerSheet({
                           // pool number; extra row "Backup
                           // Server (...)", kabhi "Server 6" nahi.
                           title: serverDisplayName(
-                              s, visibleIndices.indexOf(idx)),
+                              s, visibleIndices.indexOf(idx),
+                              visibleCap: visibleCap),
                           subtitle: isWatchOnly
                               ? (watchOnlyDownloadsDirectly
                                   ? 'Tap karo — yehi Hindi episode direct download hoga (video + audio)'

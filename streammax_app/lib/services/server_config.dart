@@ -100,12 +100,17 @@ class ServerConfigEntry {
   int sortKey({required bool hindi}) =>
       (hindi ? orderHindi : orderEnglish) + healthPenalty;
 
-  /// Ranking tier from the raw order (mirrors the player probe
-  /// tier lock): visible 5, named backups, then the pool/tail.
+  /// Ranking tier from the raw order (Abdul fixed lineup
+  /// 2026-12-31): Hindi visible 3 (order 10/20/30 = Play4u /
+  /// VUMETO / Vidrift), English visible 2 (order 10/20 =
+  /// BingeAPI / StreamFlix). Everything after that is backup
+  /// (tier 1, order <= 100) then pool/tail (tier 2) — backup
+  /// only auto-fallback mein aata hai, visible number nahi leta
+  /// jab tak visible server title par available na ho.
   int tier({required bool hindi}) {
     final order = hindi ? orderHindi : orderEnglish;
-    if (order <= 50) return 0;
-    if (order <= (hindi ? 90 : 100)) return 1;
+    if (order <= (hindi ? 30 : 20)) return 0;
+    if (order <= 100) return 1;
     return 2;
   }
 
@@ -302,6 +307,10 @@ class AdsConfig {
 }
 
 class ServerConfig {
+  /// Abdul fixed lineup (2026-12-31): Hindi sirf 3 visible,
+  /// English sirf 2 visible, baki sab backup auto-fallback.
+  static int visibleCount({required bool hindi}) => hindi ? 3 : 2;
+
   final int version;
   final List<ServerConfigEntry> servers;
   final BackendConfig backend;
@@ -326,11 +335,13 @@ class ServerConfig {
   /// Visible servers in display order for the mode.
   ///
   /// [adjustments] is the phone-local Phase 4 score (server id ->
-  /// -25..+25). Sorting is tier-first (visible 5 / backups / pool),
-  /// then order + health penalty + local score inside the tier:
-  /// proven/failing evidence reorders servers the user sees, but
-  /// no backup overtakes the visible 5 and the Hindi/English tail
-  /// stays last, exactly like the probe tier lock.
+  /// -25..+25). Sorting is tier-first (fixed visible / backups /
+  /// pool). Visible tier ka number FIXED hai (Hindi 1 Play4u,
+  /// 2 VUMETO, 3 Vidrift; English 1 BingeAPI, 2 StreamFlix):
+  /// health/score visible number nahi badalta, sirf backup/pool
+  /// ke andar order badalta hai. Dead/unavailable visible server
+  /// hide ho to agla backup us slot mein aa kar auto-fallback
+  /// deta hai, lekin fixed priority kabhi nahi badalti.
   List<ServerConfigEntry> ordered({
     required bool hindi,
     Map<String, int> adjustments = const {},
@@ -342,6 +353,14 @@ class ServerConfig {
     visible.sort((a, b) {
       final byTier = a.tier(hindi: hindi).compareTo(b.tier(hindi: hindi));
       if (byTier != 0) return byTier;
+      // Fixed visible lineup: raw order hi number hai.
+      if (a.tier(hindi: hindi) == 0) {
+        final rawA = hindi ? a.orderHindi : a.orderEnglish;
+        final rawB = hindi ? b.orderHindi : b.orderEnglish;
+        final byRaw = rawA.compareTo(rawB);
+        if (byRaw != 0) return byRaw;
+        return a.id.compareTo(b.id);
+      }
       final cmp = keyOf(a).compareTo(keyOf(b));
       if (cmp != 0) return cmp;
       return a.id.compareTo(b.id);
@@ -352,7 +371,7 @@ class ServerConfig {
   /// Built-in defaults, identical to the shipped servers.json, so the
   /// app behaves the same offline / before the first fetch lands.
   static const ServerConfig defaults = ServerConfig(
-    version: 4,
+    version: 5,
     servers: [
       ServerConfigEntry(
         id: 'bingeapi',

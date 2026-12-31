@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
+import '../services/server_config.dart';
 import '../services/server_config_service.dart';
 import '../services/server_failure_memory.dart';
 import '../services/server_score_service.dart';
@@ -483,7 +484,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       imdbId: _currentMovie.imdbId,
       hdHindiAvailable: hindi && _play4uHindiConfirmed,
     );
-    return servers.take(5).toList();
+    // Abdul fixed lineup: Hindi 3 visible, English 2 visible,
+    // baki backup sirf player auto-fallback mein.
+    return servers
+        .take(ServerConfig.visibleCount(hindi: hindi))
+        .toList();
   }
 
   /// Index of the tapped/default server inside the ranked pool.
@@ -1089,6 +1094,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     await showDownloadServerSheet(
       context: context,
       servers: servers,
+      visibleCap: ServerConfig.visibleCount(hindi: hindiAudio),
       currentServerIndex: -1,
       extraRowTitle:
           _isGameOfThrones ? 'Hindi — All Seasons Full Episodes' : null,
@@ -1238,6 +1244,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     await showDownloadServerSheet(
       context: context,
       servers: servers,
+      visibleCap: ServerConfig.visibleCount(hindi: hindiAudio),
       currentServerIndex: -1,
       extraRowTitle:
           _isGameOfThrones ? 'Hindi — All Seasons Full Episodes' : null,

@@ -28,20 +28,33 @@ void main() {
   check(
     ids(parsed!.ordered(hindi: false)) ==
         'bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,vidmeth,vidly,embedmaster,moviebox,vidcore,videasy,vidsrc-sh,vidup,play4u,vidrift,vidsrc-pk,apiplayer,nxsha,hdhub4u,netmirror,screenscape',
-    'english visible5 bingeapi..beamcube, hindi tail last, disabled hidden',
+    'english fixed visible2 bingeapi,streamflix then backup, disabled hidden',
   );
   check(
     ids(parsed.ordered(hindi: true)) ==
         'play4u,vidrift,vidsrc-pk,apiplayer,nxsha,hdhub4u,embedmaster,moviebox,netmirror,screenscape,vidcore,vidup,bingeapi,streamflix,vidlink,xpass,beamcube,vidfast,vidmeth,vidly,videasy,vidsrc-sh',
-    'hindi visible5 play4u..vidsrc-pk, english tail last',
+    'hindi fixed visible play4u,vidrift (vumeto dead hidden, backup fills), english tail last',
   );
   // Built-in defaults are the offline fallback list; the shipped
   // config may hide dead servers the defaults still carry, so
   // only the visible-5 head must agree.
+  check(ServerConfig.visibleCount(hindi: true) == 3, 'hindi visible 3');
+  check(ServerConfig.visibleCount(hindi: false) == 2, 'english visible 2');
   check(
-    ids(ServerConfig.defaults.ordered(hindi: false).take(5).toList()) ==
-        'bingeapi,streamflix,vidlink,xpass,beamcube',
-    'defaults english visible5 head',
+    ids(ServerConfig.defaults
+            .ordered(hindi: true)
+            .take(ServerConfig.visibleCount(hindi: true))
+            .toList()) ==
+        'play4u,vumeto,vidrift',
+    'defaults hindi fixed 1 play4u 2 vumeto 3 vidrift',
+  );
+  check(
+    ids(ServerConfig.defaults
+            .ordered(hindi: false)
+            .take(ServerConfig.visibleCount(hindi: false))
+            .toList()) ==
+        'bingeapi,streamflix',
+    'defaults english fixed 1 bingeapi 2 streamflix',
   );
   check(
     parsed.byId('vidrift')!.healthStatusText ==
@@ -307,7 +320,7 @@ void main() {
 
   // Phase 3: backend block parses; empty workersUrl = GitHub-only,
   // mirror is the second source; junk URLs fall back safely.
-  check(parsed.version == 4, 'shipped config version 4');
+  check(parsed.version == 5, 'shipped config version 5');
   check(parsed.backend.workersUrl.isEmpty, 'workersUrl empty = not deployed');
   check(
     parsed.backend.mirrorConfigUrl.contains('cdn.jsdelivr.net'),
@@ -351,9 +364,8 @@ void main() {
   check(health!.byId('bingeapi')!.healthPenalty == 12,
       'health penalty from failures + latency');
   check(
-    ids(health.ordered(hindi: false)).indexOf('streamflix') <
-        ids(health.ordered(hindi: false)).indexOf('bingeapi'),
-    'unhealthy visible server sinks below healthy next server',
+    health.ordered(hindi: false).first.id == 'bingeapi',
+    'fixed visible number health se nahi badalta',
   );
 
   // Phase 4: local score reorders inside tier, tier lock holds:
@@ -367,11 +379,11 @@ void main() {
       'streamflix': -9,
     },
   );
-  check(scored.first.id == 'streamflix',
-      'score demotes failing visible server inside tier');
+  check(scored.first.id == 'bingeapi' && scored[1].id == 'streamflix',
+      'fixed visible 1-2 score se nahi badaltay');
   check(
     ids(scored).indexOf('vidfast') > ids(scored).indexOf('beamcube'),
-    'proven backup stays behind visible 5 (tier lock)',
+    'proven backup stays behind fixed visible (tier lock)',
   );
 
   stdout.writeln('ALL $_checks CHECKS PASSED');

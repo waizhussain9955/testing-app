@@ -1,7 +1,7 @@
 {
-  "version": 4,
-  "updated": "2026-12-30",
-  "note": "StreamMax backend Phase 1 (2026-12-29): Hindi visible Play4u,VUMETO,Vidrift,OllyEmbed,VidSrc.pk; Hindi backup FlaxMovies,APIPlayer,Nxsha,ZxcStream. English visible BingeAPI,StreamFlix,VidLink,XPass,BeamCube; English backup VidFast,Hexa,CinemaOS,VidMeth,Vidly. App mein naam chhupe, sirf Server 1-5; asal naam notes mein. Fail server disabled. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}. Phase 3/4 (2026-12-29): backend block (workersUrl khali = GitHub-only mode, mirror = jsDelivr dusra source), health fields app ranking mein use, phone local score.",
+  "version": 5,
+  "updated": "2026-12-31",
+  "note": "StreamMax backend fixed lineup (Abdul 2026-12-31): Hindi visible sirf 3 - 1 Play4u (orderHindi 10), 2 VUMETO (20), 3 Vidrift (30); baki sab Hindi backup auto-fallback (OllyEmbed, VidSrc.pk, FlaxMovies, APIPlayer, Nxsha, ZxcStream, phir pool). English visible sirf 2 - 1 BingeAPI (orderEnglish 10), 2 StreamFlix (20); baki sab English backup (VidLink, XPass, BeamCube, VidFast, Hexa, CinemaOS, VidMeth, Vidly, phir pool). App mein naam chhupe, sirf Server number; backup chalta ho to label Backup Server. Dead/unavailable visible server hide ho to agla backup slot mein aa jata hai. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
   "backend": {
     "workersUrl": "",
     "mirrorConfigUrl": "https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json",

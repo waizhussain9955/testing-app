@@ -12,6 +12,7 @@ void showServerSelectionSheet({
   /// selected + GOT Hindi pin). Capping again here dropped the
   /// play4u.org pin, so an already-capped list is shown as-is.
   bool alreadyCapped = false,
+  int visibleCap = 3,
 
   /// Finding 133: live visible-selection; auto-fallback behind
   /// an open sheet updates the check-mark instead of leaving it
@@ -26,14 +27,14 @@ void showServerSelectionSheet({
   final visibleIndices = alreadyCapped
       ? <int>[for (var i = 0; i < servers.length; i++) i]
       : <int>[
-          for (var i = 0; i < servers.length && i < 5; i++) i,
+          for (var i = 0; i < servers.length && i < visibleCap; i++) i,
         ];
   if (!alreadyCapped) {
     // Finding 240: backup selected ya Hindi pin extra row mein
     // aaye; aakhri slot (Server 5) badalna use sheet se ghayab
     // kar deta tha. Dono extra hon to dono dikhein, ek dusre
     // ko na kaate.
-    for (var i = 5; i < servers.length; i++) {
+    for (var i = visibleCap; i < servers.length; i++) {
       final s = servers[i];
       if ((i == selectedIndex || isHindiWatchServer(s)) &&
           !visibleIndices.contains(i)) {
@@ -137,7 +138,7 @@ void showServerSelectionSheet({
                                     ? const Color(0xFFE50914)
                                     : const Color(0xFF2B3244),
                                 child: Text(
-                                  visiblePos >= 5
+                                  visiblePos >= visibleCap
                                       ? 'B'
                                       : '${visiblePos + 1}',
                                   style: TextStyle(
@@ -153,7 +154,8 @@ void showServerSelectionSheet({
                                 // Finding 98/240: visible position
                                 // matches the circle; extra row
                                 // "Backup Server (...)" hai.
-                                serverDisplayName(s, visiblePos),
+                                serverDisplayName(s, visiblePos,
+                                    visibleCap: visibleCap),
                                 style: TextStyle(
                                   color: isSelected
                                       ? Colors.white
