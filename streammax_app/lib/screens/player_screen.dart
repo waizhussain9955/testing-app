@@ -117,6 +117,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   int _pendingDownloadToken = -1;
   int _languageSwitchSeq = 0; // Finding 183.
   bool _bridgeAwaitingPageStart = false; // Finding 202
+  Timer? _connectingOverlayTimer;
+  Timer? _bridgeAwaitTimer;
+  int _connectingDismissedToken = -1;
   late List<StreamServer> _currentServers;
   late final WebViewController _webController;
   final WebViewPlayerService _webPlayerService = WebViewPlayerService();
@@ -936,6 +939,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _providerAdTimer?.cancel();
     _inactivityTimer?.cancel();
     _loadWatchdogTimer?.cancel();
+    _connectingOverlayTimer?.cancel();
+    _bridgeAwaitTimer?.cancel();
     _volumeHudTimer?.cancel();
     _brightnessHudTimer?.cancel();
     _visibleSelectedNotifier.dispose();
@@ -1256,7 +1261,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         probeEmbeds: false,
         isHindiAudio: _isHindiAudio,
         episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
-      );
+      ).timeout(const Duration(seconds: 3),
+          onTimeout: () => List<StreamServer>.from(_currentServers));
       // Speed (2026-12-29): do not hold the player hostage to the
       // embed probe pass. Start loading the tapped server from the
       // memory-filtered list now; probes finish in the background
@@ -1460,7 +1466,26 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
 
+  /// Connecting overlay must never become the movie: embed
+  /// pages often never fire onPageFinished (ads/analytics keep
+  /// loading) while the poster/video is already underneath the
+  /// opaque black overlay, so every title sat on "Connecting
+  /// to Server..." (Abdul 2026-12-31). Hide the overlay after
+  /// 6s for this load; the watchdog/fallback keeps running and
+  /// still switches a truly dead server.
+  void _armConnectingOverlayTimeout() {
+    _connectingOverlayTimer?.cancel();
+    final token = _activeLoadToken;
+    _connectingOverlayTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted || token != _activeLoadToken) return;
+      if (_playbackStarted || _allMirrorsExhausted || !_isLoading) return;
+      _connectingDismissedToken = token;
+      setState(() => _isLoading = false);
+    });
+  }
+
   void _initPlayer() {
+    _armConnectingOverlayTimeout();
     _webController = WebViewPlayerService.createController(
       onBridgeMessage: (msg) {
         if (!mounted) return;
@@ -2542,7 +2567,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         onPageStarted: (url) {
           if (!mounted || url == 'about:blank') return;
           _bridgeAwaitingPageStart = false;
-          if (!_playbackStarted && !_hasLoadedSuccessfully) {
+          if (!_playbackStarted &&
+              !_hasLoadedSuccessfully &&
+              _connectingDismissedToken != _activeLoadToken) {
             setState(() => _isLoading = true);
           }
           _injectAdBlocker();
@@ -2941,6 +2968,19 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _loadActiveStream(String url) {
     _bridgeAwaitingPageStart = true; // Finding 202
+    _armConnectingOverlayTimeout();
+    // loadHtmlString (HLS/MP4/iframe wrapper) can report
+    // about:blank on page-started, which never clears the
+    // Finding-202 gate, so PLAYBACK_STARTED was dropped and
+    // Connecting stuck. Clear the gate after 4s for this load;
+    // stale-page protection still covers the switch window.
+    _bridgeAwaitTimer?.cancel();
+    final bridgeToken = _activeLoadToken;
+    _bridgeAwaitTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && bridgeToken == _activeLoadToken) {
+        _bridgeAwaitingPageStart = false;
+      }
+    });
     _activeUsesIframeWrapper = false;
     _activeStreamCleanUrl = url.split('#').first.trim();
     final kind = StreamResolverService.detectMediaKind(url);
@@ -3058,6 +3098,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     _lastErrorReason = reason;
+
+    // Bounded chain: fixed visible 3/2 + backups must not cycle
+    // through the whole pool on Connecting for minutes. After
+    // 8 auto tries show the unavailable view (Retry / Choose
+    // Server) instead of another Connecting screen.
+    if (_fallbackAttempts >= 8) {
+      _loadWatchdogTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _contentNotFound = true;
+          _allMirrorsExhausted = true;
+        });
+      }
+      return;
+    }
 
     // Mark the failed server tried and walk to the next untried
     // one (forward first, then wrap to untried earlier entries).
