@@ -110,14 +110,15 @@ class ServerConfigService {
   }
 
   /// Finding 238: how long ads may wait for the config round to
-  /// settle. The source chain is sequential and each source gets
-  /// an 8s fetch timeout (GitHub raw, then the mirror = up to
-  /// 16s; +Workers = 24s), so a flat 10s ads wait expired
-  /// mid-chain and preloaded with built-in defaults (ads ON)
-  /// before a backend ads-OFF in the mirror could land. Wait
-  /// for the whole chain, plus slack for the cache read.
+  /// settle. GitHub raw and the mirror now race in parallel
+  /// (2026-12-31: sequential 8s + 8s on slow 4G meant the
+  /// backend answer arrived after the user had already given
+  /// up, and a lagging mirror older than the built-in defaults
+  /// was rejected outright, so no backend response landed at
+  /// all). One parallel round is bounded by a single 10s fetch
+  /// timeout; Workers, when deployed, gets its own round first.
   static Duration get settledWaitTimeout =>
-      Duration(seconds: sourceUrls().length * 8 + 2);
+      Duration(seconds: _current.backend.workersUrl.isEmpty ? 12 : 22);
 
   /// Waits until the current config round settles (or the whole
   /// source chain has had its chance), whichever comes first.
@@ -169,23 +170,37 @@ class ServerConfigService {
         debugPrint('[ServerConfig] cache read error: $e');
       }
 
-      // 2. Fresh config from the source chain, short timeout each.
+      // 2. Fresh config: Workers first when deployed, then
+      // GitHub raw and the mirror race in parallel and the
+      // first usable answer wins. A lagging mirror older than
+      // the built-in defaults is held as a last resort and
+      // applied only if the canonical source fails, because
+      // its health/ads data still beats assuming every
+      // built-in server is alive (2026-12-31: mirror sat on
+      // v4 while defaults moved to v5, raw timed out on slow
+      // data, and the app got no backend response at all).
       final urls = sourceUrls();
-      for (var i = 0; i < urls.length; i++) {
-        final outcome = await _fetchFrom(urls[i], sourceIndex: i);
+      final hasWorkers = _current.backend.workersUrl.isNotEmpty;
+      var startIndex = 0;
+      if (hasWorkers && urls.isNotEmpty) {
+        final outcome = await _fetchFrom(urls[0], sourceIndex: 0);
+        startIndex = 1;
         if (outcome == _FetchOutcome.accepted ||
             outcome == _FetchOutcome.notModified) {
           fetchSucceeded = true;
-          break;
-        }
-        if (outcome == _FetchOutcome.settledOlder) {
-          // A valid config exists but is older than what we hold
-          // (e.g. mirror lagging behind GitHub). Keep trying the
-          // next source for a newer one, but remember this round
-          // got a real answer so we do not retry all session.
+        } else if (outcome == _FetchOutcome.settledOlder) {
+          // Real but older answer: still race GitHub/mirror
+          // for a newer config, but settle the round either way.
           fetchSucceeded = true;
+          if (startIndex < urls.length) {
+            await _raceSources(urls.sublist(startIndex),
+                firstSourceIndex: startIndex);
+          }
         }
-        // failed / settledOlder: fall through to the next source.
+      }
+      if (!fetchSucceeded && startIndex < urls.length) {
+        fetchSucceeded = await _raceSources(urls.sublist(startIndex),
+            firstSourceIndex: startIndex);
       }
     } finally {
       // Only a settled round ends loading for the session; total
@@ -201,8 +216,92 @@ class ServerConfigService {
     }
   }
 
+  /// Races the remaining sources in parallel. Returns true when
+  /// any source gave a real answer (accepted, unchanged, or a
+  /// valid older config), so the round settles for the session.
+  static Future<bool> _raceSources(List<String> urls,
+      {required int firstSourceIndex}) async {
+    if (urls.length == 1) {
+      final outcome =
+          await _fetchFrom(urls[0], sourceIndex: firstSourceIndex);
+      return outcome != _FetchOutcome.failed;
+    }
+    final generation = ++_fetchGeneration;
+    final pending = <int, Future<_FetchOutcome>>{
+      for (var i = 0; i < urls.length; i++)
+        i: _fetchFrom(urls[i],
+            sourceIndex: firstSourceIndex + i,
+            holdOlderThanDefaults: i > 0,
+            generation: generation),
+    };
+    var gotRealAnswer = false;
+    while (pending.isNotEmpty) {
+      final done = await Future.any(
+        pending.entries.map(
+          (e) => e.value.then((outcome) => (index: e.key, outcome: outcome)),
+        ),
+      );
+      pending.remove(done.index);
+      if (done.outcome == _FetchOutcome.accepted ||
+          done.outcome == _FetchOutcome.notModified) {
+        // Invalidate the still-running sources: a late answer
+        // must not swap the config under a playing title.
+        _fetchGeneration++;
+        _heldOlder = null;
+        return true;
+      }
+      if (done.outcome == _FetchOutcome.settledOlder) {
+        gotRealAnswer = true;
+      }
+      // A held older mirror is applied inside _fetchFrom only
+      // once every newer source has failed; see _heldOlder.
+      if (pending.isEmpty && _heldOlder != null) {
+        final held = _heldOlder!;
+        _heldOlder = null;
+        await _applyFetched(held.url, held.config, held.body, held.etag);
+        return true;
+      }
+    }
+    _heldOlder = null;
+    return gotRealAnswer;
+  }
+
+  static ({String url, ServerConfig config, String body, String? etag})?
+      _heldOlder;
+  static int _fetchGeneration = 0;
+
+  static Future<void> _applyFetched(
+      String url, ServerConfig parsed, String body, String? etag) async {
+    _setCurrent(parsed, body);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_cacheKey, body);
+      await prefs.setInt(
+        _cacheAtKey,
+        DateTime.now().millisecondsSinceEpoch,
+      );
+      await prefs.setInt(
+        _cacheAppVersionKey,
+        UpdateService.currentVersionCode,
+      );
+      if (etag != null && etag.isNotEmpty) {
+        await prefs.setString(_etagKey, etag);
+        await prefs.setString(_etagUrlKey, url);
+      } else {
+        await prefs.remove(_etagKey);
+        await prefs.remove(_etagUrlKey);
+      }
+    } catch (_) {}
+    debugPrint(
+      '[ServerConfig] loaded v${parsed.version} '
+      '(${parsed.servers.length} servers) from $url',
+    );
+  }
+
   static Future<_FetchOutcome> _fetchFrom(String url,
-      {required int sourceIndex}) async {
+      {required int sourceIndex,
+      bool holdOlderThanDefaults = false,
+      int? generation}) async {
     try {
       final headers = <String, String>{};
       // Conditional request: only reuse an ETag for the exact URL
@@ -219,7 +318,7 @@ class ServerConfigService {
       } catch (_) {}
       final res = await http
           .get(Uri.parse(url), headers: headers)
-          .timeout(const Duration(seconds: 8)); // slow mobile data: 32KB config
+          .timeout(const Duration(seconds: 10)); // slow mobile data: 32KB config
       if (res.statusCode == 304) {
         debugPrint('[ServerConfig] $url unchanged (304), keeping cache');
         return _FetchOutcome.notModified;
@@ -229,8 +328,31 @@ class ServerConfigService {
         return _FetchOutcome.failed;
       }
       final parsed = ServerConfig.tryParse(res.body);
-      if (parsed == null || parsed.version < ServerConfig.defaults.version) {
-        debugPrint('[ServerConfig] $url invalid/old, trying next source');
+      if (parsed == null) {
+        debugPrint('[ServerConfig] $url invalid, trying next source');
+        return _FetchOutcome.failed;
+      }
+      if (parsed.version < ServerConfig.defaults.version) {
+        // Lagging mirror (jsDelivr caches @main): hold it as a
+        // last resort instead of rejecting the only backend
+        // answer slow data managed to fetch. _raceSources
+        // applies it only if every newer source fails, and
+        // never over a config we already hold that is newer
+        // than the defaults.
+        if (holdOlderThanDefaults &&
+            (generation == null || generation == _fetchGeneration) &&
+            _current.version <= ServerConfig.defaults.version) {
+          _heldOlder = (
+            url: url,
+            config: parsed,
+            body: res.body,
+            etag: res.headers['etag'],
+          );
+          debugPrint('[ServerConfig] $url v${parsed.version} older '
+              'than defaults v${ServerConfig.defaults.version}, held');
+          return _FetchOutcome.settledOlder;
+        }
+        debugPrint('[ServerConfig] $url old, trying next source');
         return _FetchOutcome.failed;
       }
       if (parsed.version < _current.version) {
@@ -252,31 +374,10 @@ class ServerConfigService {
             'differs, keeping current');
         return _FetchOutcome.settledOlder;
       }
-      _setCurrent(parsed, res.body);
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_cacheKey, res.body);
-        await prefs.setInt(
-          _cacheAtKey,
-          DateTime.now().millisecondsSinceEpoch,
-        );
-        await prefs.setInt(
-          _cacheAppVersionKey,
-          UpdateService.currentVersionCode,
-        );
-        final etag = res.headers['etag'];
-        if (etag != null && etag.isNotEmpty) {
-          await prefs.setString(_etagKey, etag);
-          await prefs.setString(_etagUrlKey, url);
-        } else {
-          await prefs.remove(_etagKey);
-          await prefs.remove(_etagUrlKey);
-        }
-      } catch (_) {}
-      debugPrint(
-        '[ServerConfig] loaded v${parsed.version} '
-        '(${parsed.servers.length} servers) from $url',
-      );
+      if (generation != null && generation != _fetchGeneration) {
+        return _FetchOutcome.settledOlder;
+      }
+      await _applyFetched(url, parsed, res.body, res.headers['etag']);
       return _FetchOutcome.accepted;
     } catch (e) {
       debugPrint('[ServerConfig] fetch error $url: $e');
