@@ -105,6 +105,21 @@ void main() {
           capSeconds: 12),
       7.0);
   check('near-play grace is 4s', ResumeServerLogic.nearPlayGraceSeconds, 4);
+  check(
+      'video-ready normal cap is 18s',
+      ResumeServerLogic.capForVideoReady(
+          isResumeServer: false, resumeAttempt: 1),
+      18);
+  check(
+      'video-ready first resume keeps 20s',
+      ResumeServerLogic.capForVideoReady(
+          isResumeServer: true, resumeAttempt: 1),
+      20);
+  check(
+      'video-ready second resume keeps 10s rule',
+      ResumeServerLogic.capForVideoReady(
+          isResumeServer: true, resumeAttempt: 2),
+      10);
 
   if (_failures > 0) {
     throw StateError('$_failures resume-server checks failed');

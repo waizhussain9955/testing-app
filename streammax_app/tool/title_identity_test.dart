@@ -202,6 +202,14 @@ void main() {
     false,
   );
 
+  check(
+    'episode name as stream title is a match for FROM',
+    TitleIdentityLogic.verdictForPage('FROM',
+        strongCandidates: ['Long Day\'s Journey Into Night'],
+        alsoExpectedTitles: ['Long Day\'s Journey Into Night']),
+    TitleVerdict.match,
+  );
+
   if (_failures > 0) {
     throw StateError('$_failures title identity checks failed');
   }

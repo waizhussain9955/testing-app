@@ -103,6 +103,37 @@ class ServerFailureMemoryLogic {
     return expiry != null && expiry > nowMs;
   }
 
+  /// Soft failure: expiry within ~25h. Plain watchdog timeouts
+  /// were recorded for 1 day; definite failures (wrong movie,
+  /// not-found, audio-only) for 7-14 days. A soft entry is
+  /// most likely "slow network that day", so when EVERY
+  /// server for an episode is soft-banned the pool must not
+  /// go empty (FROM S1E1 Hindi unavailable, 2026-12-31):
+  /// soft servers return as last resort, definite bans stay.
+  static bool isFailedSoft(
+    Map<String, int> entries, {
+    required String mediaType,
+    required int tmdbId,
+    required int season,
+    required int episode,
+    required String? configId,
+    required int nowMs,
+    String scope = '',
+  }) {
+    if (configId == null || configId.isEmpty) return false;
+    final expiry = entries[key(
+      mediaType: mediaType,
+      tmdbId: tmdbId,
+      season: season,
+      episode: episode,
+      configId: configId,
+      scope: scope,
+    )];
+    return expiry != null &&
+        expiry > nowMs &&
+        expiry - nowMs <= 25 * 60 * 60 * 1000;
+  }
+
   static void record(
     Map<String, int> entries, {
     required String mediaType,

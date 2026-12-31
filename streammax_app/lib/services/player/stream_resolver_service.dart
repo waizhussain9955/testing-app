@@ -69,6 +69,7 @@ class StreamResolverService {
     int season = 1,
     int episode = 1,
     required bool isHindiAudio,
+    String? episodeTitle,
   }) async {
     String? movieBoxUrl;
     String? netMirrorUrl;
@@ -113,7 +114,7 @@ class StreamResolverService {
           title: movie.title,
           year: movie.year,
           expectedRuntimeMinutes: movie.runtime ?? (isTv ? 20 : 40),
-        ).timeout(const Duration(seconds: 4), onTimeout: () => null).catchError((_) => null),
+        ).timeout(const Duration(seconds: 6), onTimeout: () => null).catchError((_) => null),
         !config.isVisible('netmirror')
             ? Future<String?>.value(null)
             : NetMirrorService.resolveStream(
@@ -123,7 +124,7 @@ class StreamResolverService {
           episode: episode,
           tmdbId: movie.id,
           year: movie.year,
-        ).timeout(const Duration(seconds: 4), onTimeout: () => null).catchError((_) => null),
+        ).timeout(const Duration(seconds: 6), onTimeout: () => null).catchError((_) => null),
         // HDHub4u Watch Online, availability-gated: only a resolved
         // watch player URL adds the server. Sitemap cache is warmed
         // on Home, so this is normally fast; 6s bound on a cold cache.
@@ -184,14 +185,47 @@ class StreamResolverService {
 
     // Server-list honesty: hide servers that already failed for this
     // title, and embed servers whose page definitely says not-found.
-    final honestServers = await filterServersForTitle(
+    var honestServers = await filterServersForTitle(
       movie: movie,
       servers: validServers,
       isTv: isTv,
       season: season,
       episode: episode,
       isHindiAudio: isHindiAudio,
+      episodeTitle: episodeTitle,
     );
+    if (honestServers.isEmpty) {
+      // Last-resort recovery: every server soft-banned by
+      // slow-network timeouts must not leave the episode with
+      // no Hindi pool at all. Definite bans (wrong movie /
+      // not-found, 7-14d) stay hidden; probes still run.
+      final retryRaw = ApiService.generateServers(
+        movie.id,
+        isTv: isTv,
+        season: season,
+        episode: episode,
+        isHindiAudio: isHindiAudio,
+        netMirrorStreamUrl: netMirrorUrl,
+        movieBoxStreamUrl: movieBoxUrl,
+        hdHubWatchUrl: hdHubWatchUrl,
+        originalLanguage: movie.originalLanguage,
+        imdbId: movie.imdbId,
+        hdHindiAvailable: hdHindiAvailable,
+        ignoreSoftFailureMemory: true,
+      );
+      honestServers = await filterServersForTitle(
+        movie: movie,
+        servers: retryRaw
+            .where((s) => detectMediaKind(s.url) != StreamMediaKind.invalid)
+            .toList(),
+        isTv: isTv,
+        season: season,
+        episode: episode,
+        isHindiAudio: isHindiAudio,
+        episodeTitle: episodeTitle,
+        ignoreSoftFailureMemory: true,
+      );
+    }
 
     return (
       servers: honestServers,
@@ -239,6 +273,8 @@ class StreamResolverService {
     int episode = 1,
     bool probeEmbeds = true,
     bool isHindiAudio = false,
+    String? episodeTitle,
+    bool ignoreSoftFailureMemory = false,
   }) async {
     if (servers.isEmpty) return servers;
     // Finding 206: kill-switch re-check against current config.
@@ -263,16 +299,40 @@ class StreamResolverService {
     // per-title bans.
     final failureScope =
         '${isHindiAudio ? 'hi' : 'en'}|v${ServerConfigService.current.version}';
-    var kept = servers
-        .where((s) => !ServerFailureMemory.isFailed(
+    bool memoryBanned(StreamServer s) =>
+        ServerFailureMemory.isFailed(
+          mediaType: mediaType,
+          tmdbId: movie.id,
+          season: season,
+          episode: episode,
+          configId: s.configId,
+          scope: failureScope,
+        ) &&
+        !(ignoreSoftFailureMemory &&
+            ServerFailureMemory.isFailedSoft(
               mediaType: mediaType,
               tmdbId: movie.id,
               season: season,
               episode: episode,
               configId: s.configId,
               scope: failureScope,
-            ))
-        .toList();
+            ));
+    var kept = servers.where((s) => !memoryBanned(s)).toList();
+    if (kept.isEmpty && !ignoreSoftFailureMemory) {
+      // Pool emptied only by soft (timeout) bans: bring those
+      // back as last resort instead of Stream Unavailable.
+      // Definite 7-14d bans remain hidden.
+      kept = servers
+          .where((s) => ServerFailureMemory.isFailedSoft(
+                mediaType: mediaType,
+                tmdbId: movie.id,
+                season: season,
+                episode: episode,
+                configId: s.configId,
+                scope: failureScope,
+              ))
+          .toList();
+    }
 
     if (probeEmbeds && kept.length > 1) {
       final config = ServerConfigService.current;
@@ -297,12 +357,15 @@ class StreamResolverService {
         _probeCache.removeWhere((_, v) => v.expiryMs <= nowMs);
         Future<_ProbeVerdict> probeCached(StreamServer server) async {
           final configId = server.configId;
-          if (configId == null) return _embedProbe(server.url, movie);
+          if (configId == null) {
+            return _embedProbe(server.url, movie, episodeTitle: episodeTitle);
+          }
           final cacheKey =
               _probeCacheKey(movie, isTv, season, episode, configId);
           final hit = _probeCache[cacheKey];
           if (hit != null && hit.expiryMs > nowMs) return hit.verdict;
-          final verdict = await _embedProbe(server.url, movie);
+          final verdict =
+              await _embedProbe(server.url, movie, episodeTitle: episodeTitle);
           if (verdict == _ProbeVerdict.ok ||
               verdict == _ProbeVerdict.inconclusive) {
             _probeCache[cacheKey] = (
@@ -380,8 +443,8 @@ class StreamResolverService {
   /// markers: script/style payloads are stripped first, because
   /// some players (Nxsha) carry a hidden "PAGE NOT FOUND" boundary
   /// in their JS bundle even when the player page itself is fine.
-  static Future<_ProbeVerdict> _embedProbe(
-      String rawUrl, Movie movie) async {
+  static Future<_ProbeVerdict> _embedProbe(String rawUrl, Movie movie,
+      {String? episodeTitle}) async {
     final client = http.Client();
     try {
       // Finding 126: stream at most 128 KB, then close.
@@ -410,7 +473,11 @@ class StreamResolverService {
         candidates: candidates,
         strongCandidates:
             TitleIdentityLogic.extractStrongCandidates(bodyText),
-        alsoExpectedTitles: [movie.originalTitle],
+        // Episode's own name is a legitimate stream title:
+        // JSON-LD naming the episode (not the show) must not
+        // read as wrong-movie and ban the server 7 days for
+        // that episode only (Hindi ek episode ati, dusri nahi).
+        alsoExpectedTitles: [movie.originalTitle, episodeTitle],
       );
       if (identity == TitleVerdict.mismatch) {
         return _ProbeVerdict.rejectTitle;

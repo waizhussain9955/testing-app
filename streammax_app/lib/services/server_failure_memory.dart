@@ -71,6 +71,25 @@ class ServerFailureMemory {
     _queue = _queue.then((_) => task()).catchError((_) {});
   }
 
+  static bool isFailedSoft({
+    required String mediaType,
+    required int tmdbId,
+    required int season,
+    required int episode,
+    required String? configId,
+    String scope = '',
+  }) =>
+      ServerFailureMemoryLogic.isFailedSoft(
+        _entries,
+        mediaType: mediaType,
+        tmdbId: tmdbId,
+        season: season,
+        episode: episode,
+        configId: configId,
+        nowMs: _nowMs,
+        scope: scope,
+      );
+
   static void recordFailure({
     required String mediaType,
     required int tmdbId,

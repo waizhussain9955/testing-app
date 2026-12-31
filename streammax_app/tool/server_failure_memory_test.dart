@@ -178,5 +178,23 @@ void main() {
   }
   check(many.length == ServerFailureMemoryLogic.maxEntries,
       'record caps entries');
+  // Soft (1-day timeout) vs definite (7-day) bans.
+  final softEntries = <String, int>{};
+  ServerFailureMemoryLogic.record(softEntries,
+      mediaType: 'tv', tmdbId: 124364, season: 1, episode: 1,
+      configId: 'vidsrc-pk', nowMs: now, days: 1, scope: 'hi|v4');
+  ServerFailureMemoryLogic.record(softEntries,
+      mediaType: 'tv', tmdbId: 124364, season: 1, episode: 1,
+      configId: 'nxsha', nowMs: now, days: 7, scope: 'hi|v4');
+  check(
+      ServerFailureMemoryLogic.isFailedSoft(softEntries,
+          mediaType: 'tv', tmdbId: 124364, season: 1, episode: 1,
+          configId: 'vidsrc-pk', nowMs: now, scope: 'hi|v4'),
+      '1-day timeout ban is soft');
+  check(
+      !ServerFailureMemoryLogic.isFailedSoft(softEntries,
+          mediaType: 'tv', tmdbId: 124364, season: 1, episode: 1,
+          configId: 'nxsha', nowMs: now, scope: 'hi|v4'),
+      '7-day definite ban is not soft');
   stdout.writeln('$_checks checks passed');
 }

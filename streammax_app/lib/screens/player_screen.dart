@@ -205,6 +205,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   int _watchdogCapSeconds = ResumeServerLogic.normalWatchdogSeconds;
   int _bestLoadProgressLevel = ResumeServerLogic.progressNone;
   bool _nearPlayGraceUsed = false;
+  // Visible video element (poster/controls) seen this load:
+  // alive evidence even when metadata is not readable yet.
+  bool _videoElementReady = false;
 
   // ── Resume / watch history (local only, no server changes) ──────────
   Timer? _progressTimer;
@@ -1228,6 +1231,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         episode: _progressEpisode ?? widget.episodeNumber ?? 1,
         probeEmbeds: false,
         isHindiAudio: _isHindiAudio,
+        episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
       );
       // Speed (2026-12-29): do not hold the player hostage to the
       // embed probe pass. Start loading the tapped server from the
@@ -1284,6 +1288,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         season: _progressSeason ?? widget.seasonNumber ?? 1,
         episode: _progressEpisode ?? widget.episodeNumber ?? 1,
         isHindiAudio: _isHindiAudio,
+        episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
       ).timeout(const Duration(seconds: 2),
           onTimeout: () => memoryFiltered);
       if (!mounted) return;
@@ -1442,6 +1447,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         const knownExact = {
           'PLAYBACK_STARTED',
           'EMBED_CONTAINER_READY',
+          'VIDEO_ELEMENT_READY',
           'CONTENT_NOT_FOUND',
           'ENTER_FULLSCREEN',
           'EXIT_FULLSCREEN',
@@ -1480,6 +1486,28 @@ class _PlayerScreenState extends State<PlayerScreen>
           _onProviderAdDetected();
         } else if (msg == 'PLAYBACK_STARTED') {
           _onPlaybackStarted();
+        } else if (msg == 'VIDEO_ELEMENT_READY') {
+          // Poster/controls on screen = server alive and video
+          // loading, even if duration/buffering is invisible
+          // (iframe or slow metadata). Earn the alive cap so
+          // the watchdog does not switch at the moment the
+          // video was about to play (Server 3 screenshot).
+          _videoElementReady = true;
+          final aliveCap = ResumeServerLogic.capForVideoReady(
+            isResumeServer: _isResumeServerLoading,
+            resumeAttempt: widget.resumeAttempt,
+          );
+          if (aliveCap > _watchdogCapSeconds) {
+            _watchdogCapSeconds = aliveCap;
+          }
+          if (_watchdogDeadlineSeconds < _watchdogCapSeconds) {
+            _watchdogDeadlineSeconds = _watchdogCapSeconds.toDouble();
+            _armWatchdogTimer();
+          }
+          setState(() {
+            _hasLoadedSuccessfully = true;
+            _isLoading = false;
+          });
         } else if (msg == 'EMBED_CONTAINER_READY') {
           // Container ready is not playback: the watchdog
           // keeps running until PLAYBACK_STARTED, a switch,
@@ -2329,6 +2357,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _watchdogStartedAt = DateTime.now();
     _bestLoadProgressLevel = ResumeServerLogic.progressNone;
     _nearPlayGraceUsed = false;
+    _videoElementReady = false;
     _watchdogCapSeconds = ResumeServerLogic.watchdogSeconds(
       isResumeServer: _isResumeServerLoading,
       resumeAttempt: widget.resumeAttempt,
@@ -2409,7 +2438,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     final nearPlay = pos != null &&
-        pos.duration > 240 &&
+        (pos.duration > 240 || pos.duration == 0) &&
         (pos.readyState >= 3 || pos.bufferedAhead >= 1.5);
     if (nearPlay && !_nearPlayGraceUsed) {
       // Buffered / canplay: give it one short grace to
@@ -2422,7 +2451,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     final loading = pos != null &&
-        pos.duration > 240 &&
+        (pos.duration > 240 || pos.duration == 0) &&
         (pos.readyState >= 1 || pos.bufferedAhead > 0);
     if (loading && _watchdogElapsedSeconds < _watchdogCapSeconds) {
       // Metadata/buffering arrived after the last progress
@@ -2430,17 +2459,29 @@ class _PlayerScreenState extends State<PlayerScreen>
       _onLoadProgress(ResumeServerLogic.progressLoading);
       if (_watchdogDeadlineSeconds > _watchdogElapsedSeconds) return;
     }
+    if ((_videoElementReady || loading) && !_nearPlayGraceUsed) {
+      // Alive video at the deadline (poster/controls/metadata
+      // present, just slow to start on this network): one
+      // alive grace instead of switching to a fresh load
+      // that restarts the whole wait.
+      _nearPlayGraceUsed = true;
+      _watchdogDeadlineSeconds = _watchdogElapsedSeconds +
+          ResumeServerLogic.aliveGraceSeconds;
+      _armWatchdogTimer();
+      return;
+    }
     // Playback-started watchdog: page-finished / container
     // ready do not cancel it, only real playback does. A
-    // plain timeout can be the network, so auto-fallback
-    // remembers it for 1 day only; a user-pinned server shows
-    // the error and the timeout is not remembered at all
-    // (rememberDays 0), while a definite failure on a pinned
-    // server still remembers 7 days via the default.
+    // plain timeout is NOT remembered as a per-title ban at
+    // all now: on slow 4G every server timed out in turn,
+    // each earned a 1-day ban for that episode, and the
+    // Hindi pool emptied episode by episode until Stream
+    // Unavailable (FROM S1E1, 2026-12-31). Score still notes
+    // it slow; definite failures keep their 7-14d bans.
     _handleAutoFallback(
       'Server jawab nahi de raha, agla server try kar raha hoon.',
       allowWhenLoaded: true,
-      rememberDays: _userPinnedServer ? 0 : 1,
+      rememberDays: 0,
     );
   }
 
@@ -2608,6 +2649,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         // server reports its own buffering from zero.
         window.__smProgressLevel = 0;
         window.__smProgressAhead = 0;
+        window.__smVideoReadySent = false;
         if (window.__smMonitor) return;
         window.__smMonitor = true;
         function kickstart() {
@@ -2675,6 +2717,15 @@ class _PlayerScreenState extends State<PlayerScreen>
               v._smWrongMovieSent = true;
               if (window.StreamMaxBridge) {
                 window.StreamMaxBridge.postMessage('WRONG_MOVIE');
+              }
+            }
+            // Visible video element = alive (poster/controls),
+            // even before duration metadata arrives.
+            if (!window.__smVideoReadySent && window.StreamMaxBridge) {
+              var vr = v.getBoundingClientRect ? v.getBoundingClientRect() : {width:0,height:0};
+              if (vr.width >= 200 && vr.height >= 100) {
+                window.__smVideoReadySent = true;
+                window.StreamMaxBridge.postMessage('VIDEO_ELEMENT_READY');
               }
             }
             // Load progress for the watchdog: metadata known /
@@ -3138,6 +3189,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         season: season,
         episode: episode,
         isHindiAudio: _isHindiAudio,
+        episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
       );
       if (!mounted) return;
       setState(() {
@@ -3246,6 +3298,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       season: ep.seasonNumber,
       episode: ep.episodeNumber,
       isHindiAudio: _isHindiAudio,
+      episodeTitle: ep.name,
     );
 
     // A newer switch superseded this one: never apply its servers
@@ -3439,6 +3492,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       season: currentSeason,
       episode: currentEpisode,
       isHindiAudio: isHindi,
+      episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
     );
 
     // Finding 183: stale language/episode resolve never applies.

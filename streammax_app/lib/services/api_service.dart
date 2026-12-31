@@ -1061,9 +1061,16 @@ class ApiService {
               body.contains('<video') ||
               body.contains('iframe') ||
               body.contains('player'));
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
-      _hdHindiAvailabilityCache[key] = (value: available, atMs: nowMs);
-      _pruneHdHindiCache(nowMs);
+      // Only a confirmed-available page is cached. A 200 page
+      // without player markers can be a partial/slow answer;
+      // caching that false for 30 minutes made Hindi vanish
+      // for one episode and appear for the next (2026-12-31).
+      // Definite 404 above stays cached.
+      if (available) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        _hdHindiAvailabilityCache[key] = (value: true, atMs: nowMs);
+        _pruneHdHindiCache(nowMs);
+      }
       return available;
     } catch (_) {
       return false;
@@ -1097,6 +1104,7 @@ class ApiService {
   /// the dummy-notice guard still rejects the ~23s legacy notice.
   static List<StreamServer> generateServers(
     int id, {
+    bool ignoreSoftFailureMemory = false,
     bool isTv = false,
     int season = 1,
     int episode = 1,
@@ -1150,14 +1158,25 @@ class ApiService {
       // par band/fail ho chuka hai wo details list mein dobara
       // Server 1 ban kar na aye. Pehle ye filter sirf player
       // resolver mein tha, details par band walay show hote thay.
+      final failedScope =
+          '${isHindiAudio ? 'hi' : 'en'}|v${config.version}';
       if (ServerFailureMemory.isFailed(
-        mediaType: isTv ? 'tv' : 'movie',
-        tmdbId: id,
-        season: season,
-        episode: episode,
-        configId: entry.id,
-        scope: '${isHindiAudio ? 'hi' : 'en'}|v${config.version}',
-      )) {
+            mediaType: isTv ? 'tv' : 'movie',
+            tmdbId: id,
+            season: season,
+            episode: episode,
+            configId: entry.id,
+            scope: failedScope,
+          ) &&
+          !(ignoreSoftFailureMemory &&
+              ServerFailureMemory.isFailedSoft(
+                mediaType: isTv ? 'tv' : 'movie',
+                tmdbId: id,
+                season: season,
+                episode: episode,
+                configId: entry.id,
+                scope: failedScope,
+              ))) {
         continue;
       }
       switch (entry.id) {
@@ -1245,7 +1264,30 @@ class ApiService {
     // auto-played the very server that was turned off. With no
     // visible fallback the list stays empty and the player
     // shows its unavailable view instead.
-    if (list.isEmpty && config.isVisible('vidlink')) {
+    if (list.isEmpty && !ignoreSoftFailureMemory) {
+      // Soft timeout bans emptied the pool: retry allowing
+      // those servers back (definite bans stay hidden), so
+      // details still shows Hindi buttons and the player
+      // still has a pool instead of Stream Unavailable.
+      return generateServers(
+        id,
+        ignoreSoftFailureMemory: true,
+        isTv: isTv,
+        season: season,
+        episode: episode,
+        imdbId: imdbId,
+        isHindiAudio: isHindiAudio,
+        netMirrorStreamUrl: netMirrorStreamUrl,
+        movieBoxStreamUrl: movieBoxStreamUrl,
+        hdHubWatchUrl: hdHubWatchUrl,
+        originalLanguage: originalLanguage,
+        hdHindiAvailable: hdHindiAvailable,
+      );
+    }
+    // Hindi pool empty must never fall back to the English
+    // VidLink embed under a Hindi header (FROM S1E1 showed
+    // Mirror 1 / unavailable after that embed was rejected).
+    if (list.isEmpty && !isHindiAudio && config.isVisible('vidlink')) {
       addServer(
         'vidlink',
         'VidLink HD',

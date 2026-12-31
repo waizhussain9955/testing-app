@@ -59,6 +59,26 @@ class ResumeServerLogic {
   /// at the moment it was about to start.
   static const int nearPlayGraceSeconds = 4;
 
+  /// A visible video element (poster + controls on screen,
+  /// screenshot Server 3 2026-12-31) is alive evidence even
+  /// before metadata/buffering is readable: on slow 4G the
+  /// metadata can take longer than the normal 12s cap, and
+  /// switching then is exactly "chalne wali thi, server
+  /// change ho gaya". Such a load earns an 18s cap. The
+  /// second-resume 10s rule Abdul set is unchanged.
+  static const int videoReadyCapSeconds = 18;
+  static const int aliveGraceSeconds = 6;
+
+  static int capForVideoReady({
+    required bool isResumeServer,
+    required int resumeAttempt,
+  }) {
+    final cap = watchdogSeconds(
+        isResumeServer: isResumeServer, resumeAttempt: resumeAttempt);
+    if (isResumeServer && resumeAttempt > 1) return cap;
+    return cap > videoReadyCapSeconds ? cap : videoReadyCapSeconds;
+  }
+
   /// Load-progress levels reported by the player monitor.
   static const int progressNone = 0;
   static const int progressLoading = 1;
