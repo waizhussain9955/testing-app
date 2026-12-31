@@ -18,6 +18,15 @@ void showServerSelectionSheet({
   /// an open sheet updates the check-mark instead of leaving it
   /// on the failed server.
   ValueListenable<int>? selectedListenable,
+
+  /// Smart playback state per row position:
+  /// Working / Slow / Failed / Unverified. Working means
+  /// actual video progress was observed; a poster or embed
+  /// page loading is never Working.
+  Map<int, String> stateLabels = const {},
+
+  /// Row positions with a verified Hindi source.
+  Set<int> hindiFlagIndices = const {},
 }) {
   final effectiveListenable =
       selectedListenable ?? ValueNotifier<int>(selectedIndex);
@@ -154,8 +163,14 @@ void showServerSelectionSheet({
                                 // Finding 98/240: visible position
                                 // matches the circle; extra row
                                 // "Backup Server (...)" hai.
-                                serverDisplayName(s, visiblePos,
-                                    visibleCap: visibleCap),
+                                // Hindi flag sirf verified Hindi
+                                // source par (actual Hindi playback
+                                // ya known Hindi-only server).
+                                (hindiFlagIndices.contains(idx)
+                                        ? '🇮🇳 '
+                                        : '') +
+                                    serverDisplayName(s, visiblePos,
+                                        visibleCap: visibleCap),
                                 style: TextStyle(
                                   color: isSelected
                                       ? Colors.white
@@ -167,7 +182,11 @@ void showServerSelectionSheet({
                                 ),
                               ),
                               subtitle: Text(
-                                s.status != 'active' ? s.status : 'Quality: ${s.quality}',
+                                stateLabels[idx] != null
+                                    ? '${stateLabels[idx]} • Quality: ${s.quality}'
+                                    : (s.status != 'active'
+                                        ? s.status
+                                        : 'Unverified • Quality: ${s.quality}'),
                                 style: const TextStyle(
                                   color: Color(0xFF9EA3AE),
                                   fontSize: 10.5,

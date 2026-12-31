@@ -20,6 +20,7 @@ import '../services/server_score_logic.dart';
 import '../services/server_score_service.dart';
 import '../services/watch_history_service.dart';
 import '../services/player/ad_blocker_service.dart';
+import '../services/player/smart_playback_logic.dart';
 import '../services/player/stream_resolver_service.dart';
 import '../services/player/title_identity_logic.dart';
 import '../services/player/webview_player_service.dart';
@@ -122,7 +123,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   int _connectingDismissedToken = -1;
   int _adEscapeHandledToken = -1;
   late List<StreamServer> _currentServers;
-  late final WebViewController _webController;
+  late WebViewController _webController;
   final WebViewPlayerService _webPlayerService = WebViewPlayerService();
 
   bool _isLoading = true;
@@ -245,6 +246,22 @@ class _PlayerScreenState extends State<PlayerScreen>
   // Visible video element (poster/controls) seen this load:
   // alive evidence even when metadata is not readable yet.
   bool _videoElementReady = false;
+
+  // Smart parallel playback (Abdul spec 2027-01-01): up to 4
+  // server attempts race concurrently (visible + hidden muted
+  // WebViews); first ACTUAL playback (progress observed) wins,
+  // losers are cancelled/disposed. Poster/fetching is alive
+  // evidence only, never a win. After 4 automatic attempts
+  // fail, Movie Currently Unavailable + manual sheet.
+  static const SmartPlaybackConfig _raceConfig = SmartPlaybackConfig();
+  final Map<String, PlaybackAttemptState> _attemptStates = {};
+  final Set<String> _verifiedHindiKeys = {};
+  final List<_RaceAttempt> _raceAttempts = [];
+  PlaybackRaceCoordinator<int>? _raceCoordinator;
+  int _raceGeneration = 0;
+  bool _raceActive = false;
+  bool _raceWinnerDeclared = false;
+  int _automaticAttempts = 0;
 
   // ── Resume / watch history (local only, no server changes) ──────────
   Timer? _progressTimer;
@@ -956,6 +973,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _hideControlsTimer?.cancel();
     _providerAdTimer?.cancel();
     _inactivityTimer?.cancel();
+    _cancelRace();
     _loadWatchdogTimer?.cancel();
     _connectingOverlayTimer?.cancel();
     _bridgeAwaitTimer?.cancel();
@@ -1149,6 +1167,20 @@ class _PlayerScreenState extends State<PlayerScreen>
     // and the next progress save records this server as the
     // last-played one with a clean streak.
     _resumeFailStreak = 0;
+    _setAttemptState(serverIndex, PlaybackAttemptState.playing);
+    if (_isHindiAudio &&
+        serverIndex >= 0 &&
+        serverIndex < _currentServers.length) {
+      _verifiedHindiKeys.add(_serverKey(_currentServers[serverIndex]));
+    }
+    for (final attempt in _raceAttempts) {
+      if (attempt.isVisible && !attempt.completer.isCompleted) {
+        _raceWinnerDeclared = true;
+        attempt.settled = true;
+        attempt.timer?.cancel();
+        attempt.completer.complete(attempt.index);
+      }
+    }
     _maybeApplyResumeSeek();
     _playbackStartInProgress = false;
     setState(() {
@@ -1267,7 +1299,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         _selectedServerIndex < _currentServers.length) {
       String triedKey(StreamServer srv) => srv.configId ?? srv.url;
       _triedConfigIds.add(triedKey(_currentServers[_selectedServerIndex]));
-      var nextIndex = -1;
+      if (_automaticAttempts >= _raceConfig.maxParallel) {
+      _showMovieUnavailable();
+      return;
+    }
+    var nextIndex = -1;
       for (var step = 1; step <= _currentServers.length; step++) {
         final idx = (_selectedServerIndex + step) % _currentServers.length;
         if (!_triedConfigIds.contains(triedKey(_currentServers[idx]))) {
@@ -1402,7 +1438,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       // fallback already moved us: the probe result is stale for
       // the server now loading, and applying it would reset the
       // selection/header to a server that is not on screen.
-      if (_playbackStarted || _playbackStartInProgress) return;
+      if (_playbackStarted ||
+          _playbackStartInProgress ||
+          _raceActive ||
+          _allMirrorsExhausted) {
+        return;
+      }
       final currentKey = _selectedServerIndex >= 0 &&
               _selectedServerIndex < _currentServers.length
           ? (_currentServers[_selectedServerIndex].configId ??
@@ -1571,6 +1612,195 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
   }
 
+  void _onMainBridgeMessage(String msg) {
+      if (!mounted) return;
+      // Finding 80: the bridge is reachable from every page and
+      // iframe in this WebView, so only the exact messages the
+      // player itself sends are honoured, with bounded payloads.
+      // Anything else (unknown verb, oversized text) is dropped.
+      const knownExact = {
+        'PLAYBACK_STARTED',
+        'EMBED_CONTAINER_READY',
+        'VIDEO_ELEMENT_READY',
+        'CONTENT_NOT_FOUND',
+        'ENTER_FULLSCREEN',
+        'EXIT_FULLSCREEN',
+        'PROVIDER_AD',
+        'WRONG_MOVIE',
+        'NOT_STREAMING_YET',
+        'FETCHING_ALIVE',
+      };
+      final isLoadProgress = msg.startsWith('LOAD_PROGRESS:');
+      final isStreamError = msg.startsWith('STREAM_ERROR:');
+      final isPageTitle = msg.startsWith('PAGE_TITLE:');
+      final isStreamTitle = msg.startsWith('STREAM_TITLE:');
+      if (!knownExact.contains(msg) &&
+          !isLoadProgress &&
+          !isStreamError &&
+          !isPageTitle &&
+          !isStreamTitle) {
+        return;
+      }
+      // Finding 202: stale old-page messages after a switch are
+      // dropped until the new page starts.
+      if (_bridgeAwaitingPageStart &&
+          msg != 'ENTER_FULLSCREEN' &&
+          msg != 'EXIT_FULLSCREEN') {
+        return;
+      }
+      if (isStreamError && msg.length > 300) {
+        msg = msg.substring(0, 300);
+      }
+      if ((isPageTitle || isStreamTitle) && msg.length > 600) {
+        msg = msg.substring(0, 600);
+      }
+      if (isLoadProgress) {
+        final level =
+            int.tryParse(msg.substring('LOAD_PROGRESS:'.length)) ?? 0;
+        _onLoadProgress(level);
+      } else if (msg == 'FETCHING_ALIVE') {
+        _setAttemptState(_selectedServerIndex, PlaybackAttemptState.fetching);
+        _onFetchingAlive();
+      } else if (msg == 'PROVIDER_AD') {
+        _onProviderAdDetected();
+      } else if (msg == 'PLAYBACK_STARTED') {
+        _onPlaybackStarted();
+      } else if (msg == 'VIDEO_ELEMENT_READY') {
+        // Poster/controls on screen = server alive and video
+        // loading, even if duration/buffering is invisible
+        // (iframe or slow metadata). Earn the alive cap so
+        // the watchdog does not switch at the moment the
+        // video was about to play (Server 3 screenshot).
+        _videoElementReady = true;
+        _setAttemptState(
+              _selectedServerIndex, PlaybackAttemptState.posterVisible);
+        final aliveCap = ResumeServerLogic.capForVideoReady(
+          isResumeServer: _isResumeServerLoading,
+          resumeAttempt: widget.resumeAttempt,
+        );
+        if (aliveCap > _watchdogCapSeconds) {
+          _watchdogCapSeconds = aliveCap;
+        }
+        if (_watchdogDeadlineSeconds < _watchdogCapSeconds) {
+          _watchdogDeadlineSeconds = _watchdogCapSeconds.toDouble();
+          _armWatchdogTimer();
+        }
+        setState(() {
+          _hasLoadedSuccessfully = true;
+          _isLoading = false;
+        });
+      } else if (msg == 'EMBED_CONTAINER_READY') {
+        // Container ready is not playback: the watchdog
+        // keeps running until PLAYBACK_STARTED, a switch,
+        // or dispose. It is weak loading progress, so it
+        // may push the deadline a little (capped), never
+        // stand the watchdog down.
+        _onLoadProgress(ResumeServerLogic.progressLoading);
+        if (_watchdogDeadlineSeconds <
+            ResumeServerLogic.containerReadyMinSeconds &&
+            _watchdogCapSeconds >=
+                ResumeServerLogic.containerReadyMinSeconds) {
+          _watchdogDeadlineSeconds =
+              ResumeServerLogic.containerReadyMinSeconds.toDouble();
+          _armWatchdogTimer();
+        }
+        setState(() {
+          _hasLoadedSuccessfully = true;
+          _contentNotFound = false;
+          _allMirrorsExhausted = false;
+          _lastErrorReason = null;
+          _isLoading = false;
+        });
+      } else if (msg == 'CONTENT_NOT_FOUND' || msg.startsWith('STREAM_ERROR:')) {
+        final reason = msg.startsWith('STREAM_ERROR:')
+            ? msg.substring('STREAM_ERROR:'.length)
+            : 'Content not found on server';
+        if (_isOfflineMode) {
+          // Finding 90: offline has no next server. A decode /
+          // HLS failure must show the error view with Retry,
+          // even if page-finished already marked playback
+          // started; the failover banner is hidden offline, so
+          // the old contentNotFound-only branch left a black
+          // screen with no explanation.
+          _handleAutoFallback(reason, allowWhenLoaded: true);
+        } else if (!_playbackStarted) {
+          _handleAutoFallback(reason, allowWhenLoaded: true);
+        } else if (reason.contains('sirf awaz')) {
+          // Audio-only stream: treat as failure and move on, even
+          // though playback technically started.
+          _rememberCurrentServerFailure();
+          _playbackStarted = false;
+          _hasLoadedSuccessfully = false;
+          _handleAutoFallback(reason, allowWhenLoaded: true);
+        } else {
+          _rememberCurrentServerFailure();
+          setState(() {
+            _contentNotFound = true;
+            _lastErrorReason = reason;
+          });
+        }
+      } else if (msg == 'NOT_STREAMING_YET') {
+        _onNotStreamingYet();
+      } else if (msg == 'WRONG_MOVIE') {
+        // JS saw a clearly vertical long stream: short-form
+        // content under a movie name, not this title.
+        if (!_isOfflineMode) _rejectWrongMovie();
+      } else if (msg.startsWith('STREAM_TITLE:')) {
+        if (!_isOfflineMode) {
+          String streamTitle;
+          try {
+            streamTitle = Uri.decodeComponent(
+                msg.substring('STREAM_TITLE:'.length));
+          } catch (_) {
+            return;
+          }
+          // Stream's own name alone decides: a matching page
+          // heading cannot outvote it (Inherit case).
+          final verdict = TitleIdentityLogic.verdictForCandidates(
+            widget.movie.title,
+            streamTitle.split(' | '),
+            alsoExpectedTitles: [
+              widget.movie.originalTitle,
+              _progressEpisodeTitle,
+            ],
+          );
+          if (verdict == TitleVerdict.mismatch) {
+            _rejectWrongMovie();
+          }
+        }
+      } else if (msg.startsWith('PAGE_TITLE:')) {
+        if (!_isOfflineMode) {
+          // A crafted title can carry malformed % escapes;
+          // decodeComponent would throw inside the bridge.
+          String pageTitle;
+          try {
+            pageTitle =
+                Uri.decodeComponent(msg.substring('PAGE_TITLE:'.length));
+          } catch (_) {
+            return;
+          }
+          final verdict = TitleIdentityLogic.verdictForCandidates(
+            widget.movie.title,
+            pageTitle.split(' | '),
+            // Original/localized title and the episode's own
+            // name are the same title, not a wrong movie
+            // (Finding 41).
+            alsoExpectedTitles: [
+              widget.movie.originalTitle,
+              _progressEpisodeTitle,
+            ],
+          );
+          if (verdict == TitleVerdict.mismatch) {
+            _rejectWrongMovie();
+          }
+        }
+      } else if (msg == 'ENTER_FULLSCREEN' && !_isLandscape) {
+          _setOrientation(true);
+        } else if (msg == 'EXIT_FULLSCREEN' && _isLandscape) {
+          _setOrientation(false);
+        }
+  }
+
   void _initPlayer() {
     // Finding 276: do NOT arm the 6s Connecting dismissal here.
     // Player creation can precede the actual stream load by more
@@ -1580,191 +1810,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     // load actually begins; _isLoading starts true, so
     // Connecting still shows during setup.
     _webController = WebViewPlayerService.createController(
-      onBridgeMessage: (msg) {
-        if (!mounted) return;
-        // Finding 80: the bridge is reachable from every page and
-        // iframe in this WebView, so only the exact messages the
-        // player itself sends are honoured, with bounded payloads.
-        // Anything else (unknown verb, oversized text) is dropped.
-        const knownExact = {
-          'PLAYBACK_STARTED',
-          'EMBED_CONTAINER_READY',
-          'VIDEO_ELEMENT_READY',
-          'CONTENT_NOT_FOUND',
-          'ENTER_FULLSCREEN',
-          'EXIT_FULLSCREEN',
-          'PROVIDER_AD',
-          'WRONG_MOVIE',
-          'NOT_STREAMING_YET',
-          'FETCHING_ALIVE',
-        };
-        final isLoadProgress = msg.startsWith('LOAD_PROGRESS:');
-        final isStreamError = msg.startsWith('STREAM_ERROR:');
-        final isPageTitle = msg.startsWith('PAGE_TITLE:');
-        final isStreamTitle = msg.startsWith('STREAM_TITLE:');
-        if (!knownExact.contains(msg) &&
-            !isLoadProgress &&
-            !isStreamError &&
-            !isPageTitle &&
-            !isStreamTitle) {
-          return;
-        }
-        // Finding 202: stale old-page messages after a switch are
-        // dropped until the new page starts.
-        if (_bridgeAwaitingPageStart &&
-            msg != 'ENTER_FULLSCREEN' &&
-            msg != 'EXIT_FULLSCREEN') {
-          return;
-        }
-        if (isStreamError && msg.length > 300) {
-          msg = msg.substring(0, 300);
-        }
-        if ((isPageTitle || isStreamTitle) && msg.length > 600) {
-          msg = msg.substring(0, 600);
-        }
-        if (isLoadProgress) {
-          final level =
-              int.tryParse(msg.substring('LOAD_PROGRESS:'.length)) ?? 0;
-          _onLoadProgress(level);
-        } else if (msg == 'FETCHING_ALIVE') {
-          _onFetchingAlive();
-        } else if (msg == 'PROVIDER_AD') {
-          _onProviderAdDetected();
-        } else if (msg == 'PLAYBACK_STARTED') {
-          _onPlaybackStarted();
-        } else if (msg == 'VIDEO_ELEMENT_READY') {
-          // Poster/controls on screen = server alive and video
-          // loading, even if duration/buffering is invisible
-          // (iframe or slow metadata). Earn the alive cap so
-          // the watchdog does not switch at the moment the
-          // video was about to play (Server 3 screenshot).
-          _videoElementReady = true;
-          final aliveCap = ResumeServerLogic.capForVideoReady(
-            isResumeServer: _isResumeServerLoading,
-            resumeAttempt: widget.resumeAttempt,
-          );
-          if (aliveCap > _watchdogCapSeconds) {
-            _watchdogCapSeconds = aliveCap;
-          }
-          if (_watchdogDeadlineSeconds < _watchdogCapSeconds) {
-            _watchdogDeadlineSeconds = _watchdogCapSeconds.toDouble();
-            _armWatchdogTimer();
-          }
-          setState(() {
-            _hasLoadedSuccessfully = true;
-            _isLoading = false;
-          });
-        } else if (msg == 'EMBED_CONTAINER_READY') {
-          // Container ready is not playback: the watchdog
-          // keeps running until PLAYBACK_STARTED, a switch,
-          // or dispose. It is weak loading progress, so it
-          // may push the deadline a little (capped), never
-          // stand the watchdog down.
-          _onLoadProgress(ResumeServerLogic.progressLoading);
-          if (_watchdogDeadlineSeconds <
-              ResumeServerLogic.containerReadyMinSeconds &&
-              _watchdogCapSeconds >=
-                  ResumeServerLogic.containerReadyMinSeconds) {
-            _watchdogDeadlineSeconds =
-                ResumeServerLogic.containerReadyMinSeconds.toDouble();
-            _armWatchdogTimer();
-          }
-          setState(() {
-            _hasLoadedSuccessfully = true;
-            _contentNotFound = false;
-            _allMirrorsExhausted = false;
-            _lastErrorReason = null;
-            _isLoading = false;
-          });
-        } else if (msg == 'CONTENT_NOT_FOUND' || msg.startsWith('STREAM_ERROR:')) {
-          final reason = msg.startsWith('STREAM_ERROR:')
-              ? msg.substring('STREAM_ERROR:'.length)
-              : 'Content not found on server';
-          if (_isOfflineMode) {
-            // Finding 90: offline has no next server. A decode /
-            // HLS failure must show the error view with Retry,
-            // even if page-finished already marked playback
-            // started; the failover banner is hidden offline, so
-            // the old contentNotFound-only branch left a black
-            // screen with no explanation.
-            _handleAutoFallback(reason, allowWhenLoaded: true);
-          } else if (!_playbackStarted) {
-            _handleAutoFallback(reason, allowWhenLoaded: true);
-          } else if (reason.contains('sirf awaz')) {
-            // Audio-only stream: treat as failure and move on, even
-            // though playback technically started.
-            _rememberCurrentServerFailure();
-            _playbackStarted = false;
-            _hasLoadedSuccessfully = false;
-            _handleAutoFallback(reason, allowWhenLoaded: true);
-          } else {
-            _rememberCurrentServerFailure();
-            setState(() {
-              _contentNotFound = true;
-              _lastErrorReason = reason;
-            });
-          }
-        } else if (msg == 'NOT_STREAMING_YET') {
-          _onNotStreamingYet();
-        } else if (msg == 'WRONG_MOVIE') {
-          // JS saw a clearly vertical long stream: short-form
-          // content under a movie name, not this title.
-          if (!_isOfflineMode) _rejectWrongMovie();
-        } else if (msg.startsWith('STREAM_TITLE:')) {
-          if (!_isOfflineMode) {
-            String streamTitle;
-            try {
-              streamTitle = Uri.decodeComponent(
-                  msg.substring('STREAM_TITLE:'.length));
-            } catch (_) {
-              return;
-            }
-            // Stream's own name alone decides: a matching page
-            // heading cannot outvote it (Inherit case).
-            final verdict = TitleIdentityLogic.verdictForCandidates(
-              widget.movie.title,
-              streamTitle.split(' | '),
-              alsoExpectedTitles: [
-                widget.movie.originalTitle,
-                _progressEpisodeTitle,
-              ],
-            );
-            if (verdict == TitleVerdict.mismatch) {
-              _rejectWrongMovie();
-            }
-          }
-        } else if (msg.startsWith('PAGE_TITLE:')) {
-          if (!_isOfflineMode) {
-            // A crafted title can carry malformed % escapes;
-            // decodeComponent would throw inside the bridge.
-            String pageTitle;
-            try {
-              pageTitle =
-                  Uri.decodeComponent(msg.substring('PAGE_TITLE:'.length));
-            } catch (_) {
-              return;
-            }
-            final verdict = TitleIdentityLogic.verdictForCandidates(
-              widget.movie.title,
-              pageTitle.split(' | '),
-              // Original/localized title and the episode's own
-              // name are the same title, not a wrong movie
-              // (Finding 41).
-              alsoExpectedTitles: [
-                widget.movie.originalTitle,
-                _progressEpisodeTitle,
-              ],
-            );
-            if (verdict == TitleVerdict.mismatch) {
-              _rejectWrongMovie();
-            }
-          }
-        } else if (msg == 'ENTER_FULLSCREEN' && !_isLandscape) {
-          _setOrientation(true);
-        } else if (msg == 'EXIT_FULLSCREEN' && _isLandscape) {
-          _setOrientation(false);
-        }
-      },
+      onBridgeMessage: _onMainBridgeMessage,
     );
 
     if (_isOfflineMode) {
@@ -2077,18 +2123,25 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _openServerSheet() {
-    _visibleSelectedNotifier.value = _visibleSelectedIndex;
-    final indices = _visibleServerIndices;
+    final indices = _manualServerIndices();
+    final selectedPos = indices.indexOf(_selectedServerIndex);
+    _visibleSelectedNotifier.value = selectedPos < 0 ? 0 : selectedPos;
     showServerSelectionSheet(
       context: context,
-      // Finding 92: this list is already capped (best 5 + selected
-      // + GOT Hindi pin); the sheet must not cap it a second time
-      // and drop the pin.
       alreadyCapped: true,
-      visibleCap: _visibleServerCap,
+      visibleCap: 10,
       servers: [for (final i in indices) _currentServers[i]],
-      selectedIndex: _visibleSelectedIndex,
+      selectedIndex: selectedPos < 0 ? 0 : selectedPos,
       selectedListenable: _visibleSelectedNotifier,
+      // Sheet keys are row positions in the passed list.
+      stateLabels: {
+        for (var pos = 0; pos < indices.length; pos++)
+          pos: _manualStateLabel(indices[pos]),
+      },
+      hindiFlagIndices: {
+        for (var pos = 0; pos < indices.length; pos++)
+          if (_isVerifiedHindiServer(indices[pos])) pos,
+      },
       onSelectServer: (visibleIdx) {
         if (visibleIdx >= 0 && visibleIdx < indices.length) {
           _switchServer(indices[visibleIdx]);
@@ -2687,31 +2740,487 @@ class _PlayerScreenState extends State<PlayerScreen>
     return true;
   }
 
-  void _setupStreamingController() {
-    if (_streamingSetupDone) return;
-    _streamingSetupDone = true;
-    _serverLoadStartedAt = DateTime.now();
-    _adsBlockedThisLoad = 0;
-    _providerAdThisLoad = false;
-    _contentNotFound = false;
-    _allMirrorsExhausted = false;
-    _playbackStarted = false;
-    _playbackStartInProgress = false;
-    _hasLoadedSuccessfully = false;
-    _lastErrorReason = null;
+  String _serverKey(StreamServer server) => server.configId ?? server.url;
 
-    if (_currentServers.isEmpty) {
-      setState(() {
-        _isLoading = false;
-        _allMirrorsExhausted = true;
-        _lastErrorReason = 'No playable streaming servers found for this title.';
-      });
-      return;
+  void _setAttemptState(int index, PlaybackAttemptState state) {
+    if (index < 0 || index >= _currentServers.length) return;
+    _attemptStates[_serverKey(_currentServers[index])] = state;
+  }
+
+  PlaybackAttemptState _attemptStateFor(int index) {
+    if (index < 0 || index >= _currentServers.length) {
+      return PlaybackAttemptState.idle;
+    }
+    return _attemptStates[_serverKey(_currentServers[index])] ??
+        PlaybackAttemptState.idle;
+  }
+
+  String _manualStateLabel(int index) {
+    switch (_attemptStateFor(index)) {
+      case PlaybackAttemptState.playing:
+        return 'Working';
+      case PlaybackAttemptState.fetching:
+      case PlaybackAttemptState.posterVisible:
+      case PlaybackAttemptState.buffering:
+        return 'Slow';
+      case PlaybackAttemptState.failed:
+      case PlaybackAttemptState.timeout:
+        return 'Failed';
+      case PlaybackAttemptState.idle:
+        return _currentServers[index].status == 'slow'
+            ? 'Slow'
+            : 'Unverified';
+    }
+  }
+
+  bool _isVerifiedHindiServer(int index) {
+    if (index < 0 || index >= _currentServers.length) return false;
+    final server = _currentServers[index];
+    if (_verifiedHindiKeys.contains(_serverKey(server))) return true;
+    // Known Hindi-only sources: availability-gated Hindi
+    // providers, never a generic embed that merely loaded.
+    return const {'play4u', 'hdhub4u', 'netmirror'}
+        .contains(server.configId);
+  }
+
+  /// Manual sheet order: Working first, then Slow, then
+  /// Unverified, Failed last; ranked order inside each group.
+  /// At most 10 rows, selected server always included.
+  List<int> _manualServerIndices() {
+    final pool = <int>[
+      for (var i = 0; i < _currentServers.length && i < 10; i++) i,
+    ];
+    if (_selectedServerIndex >= 0 &&
+        _selectedServerIndex < _currentServers.length &&
+        !pool.contains(_selectedServerIndex)) {
+      pool.add(_selectedServerIndex);
+    }
+    int group(int index) {
+      switch (_manualStateLabel(index)) {
+        case 'Working':
+          return 0;
+        case 'Slow':
+          return 1;
+        case 'Unverified':
+          return 2;
+        default:
+          return 3;
+      }
     }
 
-    _startWatchdogTimer();
+    pool.sort((a, b) {
+      final byGroup = group(a).compareTo(group(b));
+      return byGroup != 0 ? byGroup : a.compareTo(b);
+    });
+    if (pool.length > 10) {
+      final capped = pool.take(10).toList();
+      if (!capped.contains(_selectedServerIndex) &&
+          pool.contains(_selectedServerIndex)) {
+        capped[9] = _selectedServerIndex;
+      }
+      return capped;
+    }
+    return pool;
+  }
 
-    _webController.setNavigationDelegate(
+  void _showMovieUnavailable() {
+    _loadWatchdogTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _contentNotFound = true;
+      _allMirrorsExhausted = true;
+      _lastErrorReason =
+          'This movie is not available on our servers right now. '
+          "If it's a newly released movie, please try again later.";
+    });
+  }
+
+  void _cancelRace({bool keepWinner = false}) {
+    _raceGeneration++;
+    _raceActive = false;
+    _raceCoordinator?.cancelAll();
+    _raceCoordinator = null;
+    for (final attempt in _raceAttempts) {
+      attempt.timer?.cancel();
+      if (!keepWinner || attempt.controller != _webController) {
+        attempt.controller
+            .loadRequest(Uri.parse('about:blank'))
+            .catchError((_) {});
+      }
+    }
+    _raceAttempts.clear();
+  }
+
+  void _failRaceAttempt(
+    _RaceAttempt attempt,
+    PlaybackAttemptState state,
+    String reason,
+  ) {
+    if (attempt.settled) return;
+    attempt.settled = true;
+    attempt.timer?.cancel();
+    attempt.controller
+        .loadRequest(Uri.parse('about:blank'))
+        .catchError((_) {});
+    _setAttemptState(attempt.index, state);
+    final server = _currentServers[attempt.index];
+    ServerScoreService.record(
+      configId: server.configId,
+      hindi: _isHindiAudio,
+      event: state == PlaybackAttemptState.timeout
+          ? ServerScoreEvent.timeout
+          : ServerScoreEvent.fail,
+    );
+    if (!attempt.completer.isCompleted) {
+      attempt.completer.completeError(StateError(reason));
+    }
+  }
+
+  void _armRaceAttemptTimer(_RaceAttempt attempt, Duration duration) {
+    attempt.timer?.cancel();
+    final generation = _raceGeneration;
+    attempt.timer = Timer(duration, () {
+      if (!mounted || generation != _raceGeneration || attempt.settled) {
+        return;
+      }
+      // Fetching/poster/buffering already earned their grace
+      // in the deadline that just expired; no actual playback
+      // by then is a timeout, not a premature failure.
+      _failRaceAttempt(
+        attempt,
+        PlaybackAttemptState.timeout,
+        'Server timeout: ${_attemptStateFor(attempt.index).name}',
+      );
+    });
+  }
+
+  void _onRaceBridge(_RaceAttempt attempt, String msg) {
+    if (!mounted || attempt.settled || !_raceActive) return;
+    if (msg == 'FETCHING_ALIVE') {
+      _setAttemptState(attempt.index, PlaybackAttemptState.fetching);
+      _armRaceAttemptTimer(attempt, _raceConfig.fetchingGrace);
+    } else if (msg == 'VIDEO_ELEMENT_READY') {
+      // Poster/controls: alive, NOT confirmed playable.
+      _setAttemptState(attempt.index, PlaybackAttemptState.posterVisible);
+      _armRaceAttemptTimer(attempt, _raceConfig.posterGrace);
+    } else if (msg.startsWith('LOAD_PROGRESS:')) {
+      _setAttemptState(attempt.index, PlaybackAttemptState.buffering);
+      _armRaceAttemptTimer(attempt, _raceConfig.bufferingGrace);
+    } else if (msg == 'PLAYBACK_STARTED') {
+      _confirmRacePlayback(attempt);
+    } else if (msg == 'CONTENT_NOT_FOUND' ||
+        msg.startsWith('STREAM_ERROR:') ||
+        msg == 'WRONG_MOVIE' ||
+        msg == 'PROVIDER_AD') {
+      _failRaceAttempt(
+        attempt,
+        PlaybackAttemptState.failed,
+        msg,
+      );
+    } else if (msg == 'NOT_STREAMING_YET') {
+      _failRaceAttempt(
+        attempt,
+        PlaybackAttemptState.failed,
+        msg,
+      );
+    }
+  }
+
+  Future<void> _confirmRacePlayback(_RaceAttempt attempt) async {
+    // Actual playback only: progress must have advanced.
+    // A poster, embed shell or PLAYBACK_STARTED with no
+    // progress never wins the race.
+    for (var i = 0; i < 4; i++) {
+      if (attempt.settled || !_raceActive) return;
+      try {
+        final raw = await attempt.controller.runJavaScriptReturningResult(
+          "(function(){var vs=document.querySelectorAll('video');"
+          "for(var i=0;i<vs.length;i++){var v=vs[i];"
+          "if(!v.paused&&v.currentTime>0.25&&v.videoWidth>0)"
+          "return v.currentTime+'|'+(v.duration||0);}"
+          "return '';})()",
+        );
+        final text = raw.toString().replaceAll('"', '');
+        final parts = text.split('|');
+        final position = parts.isEmpty ? 0.0 : double.tryParse(parts[0]) ?? 0;
+        if (position > 0.25) {
+          if (attempt.settled) return;
+          attempt.settled = true;
+          attempt.timer?.cancel();
+          _setAttemptState(attempt.index, PlaybackAttemptState.playing);
+          _raceWinnerDeclared = true;
+          if (!attempt.completer.isCompleted) {
+            attempt.completer.complete(attempt.index);
+          }
+          return;
+        }
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    _setAttemptState(attempt.index, PlaybackAttemptState.buffering);
+    _armRaceAttemptTimer(attempt, _raceConfig.bufferingGrace);
+  }
+
+  void _attachRaceDelegate(_RaceAttempt attempt) {
+    attempt.controller.setNavigationDelegate(
+      NavigationDelegate(
+        onPageStarted: (url) {
+          if (!mounted || url == 'about:blank' || attempt.settled) return;
+          if (AdBlockerService.isExplicitlyBlockedUrl(url)) {
+            _failRaceAttempt(
+                attempt, PlaybackAttemptState.failed, 'Provider ad page');
+          }
+        },
+        onPageFinished: (url) {
+          if (!mounted || url == 'about:blank' || attempt.settled) return;
+          if (AdBlockerService.isExplicitlyBlockedUrl(url)) {
+            _failRaceAttempt(
+                attempt, PlaybackAttemptState.failed, 'Provider ad page');
+            return;
+          }
+          attempt.controller
+              .runJavaScript(AdBlockerService.buildAdBlockScript(
+                  preferHindiAudio: _isHindiAudio))
+              .catchError((_) {});
+          _injectVideoMonitor(controller: attempt.controller, raceMuted: true);
+        },
+        onWebResourceError: (error) {
+          if (error.isForMainFrame == true && !attempt.settled) {
+            _failRaceAttempt(attempt, PlaybackAttemptState.failed,
+                'Connection error (${error.description})');
+          }
+        },
+        onHttpError: (error) {
+          final code = error.response?.statusCode ?? 0;
+          if (code >= 400 && !attempt.settled) {
+            _failRaceAttempt(attempt, PlaybackAttemptState.failed,
+                'Server returned HTTP $code');
+          }
+        },
+        onNavigationRequest: (request) {
+          final scheme =
+              Uri.tryParse(request.url.trim())?.scheme.toLowerCase() ?? '';
+          if (scheme == 'file' || scheme == 'content') {
+            return NavigationDecision.prevent;
+          }
+          final serverUrl = _currentServers[attempt.index].url;
+          if (AdBlockerService.isProviderDownloadPageUrl(
+                  request.url, serverUrl) ||
+              AdBlockerService.isHomepageEscapeUrl(request.url, serverUrl)) {
+            return NavigationDecision.prevent;
+          }
+          if (!request.isMainFrame) {
+            return AdBlockerService.isSafeSubframeUrl(request.url)
+                ? NavigationDecision.navigate
+                : NavigationDecision.prevent;
+          }
+          return AdBlockerService.isTrustedNavigationUrl(request.url)
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent;
+        },
+      ),
+    );
+  }
+
+  void _loadRaceAttempt(_RaceAttempt attempt) {
+    final url = _currentServers[attempt.index].url;
+    final kind = StreamResolverService.detectMediaKind(url);
+    if (kind == StreamMediaKind.invalid) {
+      _failRaceAttempt(
+          attempt, PlaybackAttemptState.failed, 'Invalid stream URL');
+      return;
+    }
+    if (kind == StreamMediaKind.hls) {
+      var streamUrl = url;
+      var referer = 'https://net52.cc/';
+      if (url.contains('#referer=')) {
+        final parts = url.split('#referer=');
+        streamUrl = parts[0];
+        referer = parts[1];
+        if (!referer.endsWith('/')) referer = '$referer/';
+      }
+      attempt.controller.loadHtmlString(
+        PlayerHtmlTemplates.buildHlsPlayerHtml(
+          m3u8Url: streamUrl,
+          preferHindi: _isHindiAudio,
+          referer: referer,
+        ),
+        baseUrl: referer,
+      );
+    } else if (kind == StreamMediaKind.mp4) {
+      var streamUrl = url;
+      var referer = 'https://videodownloader.site/';
+      if (url.contains('#referer=')) {
+        final parts = url.split('#referer=');
+        streamUrl = parts[0];
+        referer = parts[1];
+        if (!referer.endsWith('/')) referer = '$referer/';
+      }
+      attempt.controller.loadHtmlString(
+        PlayerHtmlTemplates.buildDirectMp4PlayerHtml(
+          mp4Url: streamUrl,
+          label: _isHindiAudio ? 'Direct Hindi HD' : 'Direct HD Stream',
+        ),
+        baseUrl: referer,
+      );
+    } else if (AdBlockerService.needsIframeWrapper(url)) {
+      attempt.controller.loadHtmlString(
+        AdBlockerService.buildIframeWrapperHtml(url),
+        baseUrl: AdBlockerService.iframeWrapperBaseUrl,
+      );
+    } else {
+      final uri = Uri.tryParse(url);
+      if (uri == null) {
+        _failRaceAttempt(
+            attempt, PlaybackAttemptState.failed, 'Malformed mirror URL');
+        return;
+      }
+      attempt.controller.loadRequest(uri);
+    }
+  }
+
+  /// Smart parallel race: first 4 candidates start together.
+  /// The selected/resume server is the visible attempt; the
+  /// next 3 load muted and hidden. First actual playback
+  /// wins and losers are cancelled immediately.
+  Future<void> _startServerRace({required int startIndex}) async {
+    if (_isOfflineMode || _currentServers.isEmpty) return;
+    _cancelRace();
+    final generation = _raceGeneration;
+    final order = <int>[
+      if (startIndex >= 0 && startIndex < _currentServers.length) startIndex,
+      for (var i = 0; i < _currentServers.length; i++)
+        if (i != startIndex) i,
+    ];
+    final candidates = order.take(_raceConfig.maxParallel).toList();
+    _automaticAttempts = candidates.length;
+    _raceActive = true;
+    _raceWinnerDeclared = false;
+    _selectedServerIndex = candidates.first;
+    _serverLoadStartedAt = DateTime.now();
+    _triedConfigIds
+      ..clear()
+      ..addAll(candidates.map((i) => _serverKey(_currentServers[i])));
+
+    final attempts = <_RaceAttempt>[];
+    for (var slot = 0; slot < candidates.length; slot++) {
+      final index = candidates[slot];
+      late final _RaceAttempt attempt;
+      final controller = slot == 0
+          ? _webController
+          : WebViewPlayerService.createController(
+              onBridgeMessage: (msg) {
+                // After a hidden winner is swapped in, its
+                // bridge becomes the main player bridge.
+                if (!_raceActive && attempt.controller == _webController) {
+                  _onMainBridgeMessage(msg);
+                } else {
+                  _onRaceBridge(attempt, msg);
+                }
+              },
+            );
+      attempt = _RaceAttempt(
+        index: index,
+        controller: controller,
+        completer: Completer<int>(),
+        startedAt: DateTime.now(),
+        isVisible: slot == 0,
+      );
+      attempts.add(attempt);
+      _setAttemptState(index, PlaybackAttemptState.fetching);
+    }
+    _raceAttempts
+      ..clear()
+      ..addAll(attempts);
+    if (mounted) setState(() {});
+
+    final coordinator = PlaybackRaceCoordinator<int>(config: _raceConfig);
+    _raceCoordinator = coordinator;
+    _startWatchdogTimer();
+    final winner = await coordinator.race([
+      for (final attempt in attempts)
+        (token) {
+          token.onCancel(() {
+            attempt.timer?.cancel();
+            if (!attempt.settled &&
+                !_raceWinnerDeclared &&
+                generation == _raceGeneration) {
+              _failRaceAttempt(
+                  attempt, PlaybackAttemptState.timeout, 'Attempt timeout');
+            } else if (attempt.controller != _webController) {
+              attempt.controller
+                  .loadRequest(Uri.parse('about:blank'))
+                  .catchError((_) {});
+            }
+          });
+          if (attempt.isVisible) {
+            _loadActiveStream(_currentServers[attempt.index].url);
+          } else {
+            _attachRaceDelegate(attempt);
+            _armRaceAttemptTimer(attempt, _raceConfig.blackScreenTimeout);
+            _loadRaceAttempt(attempt);
+          }
+          return attempt.completer.future;
+        },
+    ]);
+    if (!mounted || generation != _raceGeneration) return;
+    _raceActive = false;
+    _raceCoordinator = null;
+    if (winner == null) {
+      _cancelRace();
+      _showMovieUnavailable();
+      return;
+    }
+    final winningAttempt =
+        attempts.firstWhere((a) => a.index == winner, orElse: () => attempts.first);
+    // Cancel/dispose every loser at once: no duplicate audio,
+    // no background provider pages eating network.
+    for (final attempt in attempts) {
+      attempt.timer?.cancel();
+      if (attempt != winningAttempt) {
+        attempt.controller
+            .loadRequest(Uri.parse('about:blank'))
+            .catchError((_) {});
+      }
+    }
+    _raceAttempts.clear();
+    if (winningAttempt.isVisible) {
+      if (mounted) setState(() {});
+      return;
+    }
+    // Hidden winner becomes the visible player without a
+    // reload, so its proven playback position is preserved.
+    final oldController = _webController;
+    setState(() {
+      _webController = winningAttempt.controller;
+      _selectedServerIndex = winningAttempt.index;
+      _isLoading = false;
+      _allMirrorsExhausted = false;
+      _contentNotFound = false;
+      _lastErrorReason = null;
+    });
+    _visibleSelectedNotifier.value = _visibleSelectedIndex;
+    _attachMainDelegate(_webController);
+    _serverLoadStartedAt = winningAttempt.startedAt;
+    _activeStreamCleanUrl =
+        _currentServers[winningAttempt.index].url.split('#').first.trim();
+    oldController.loadRequest(Uri.parse('about:blank')).catchError((_) {});
+    _webController
+        .runJavaScript(
+          "window.__smRaceMuted=false;"
+          "document.querySelectorAll('video').forEach(function(v){"
+          "try{v.muted=false;v.volume=1;}catch(e){}});",
+        )
+        .catchError((_) {});
+    _injectAdBlocker();
+    _injectVideoMonitor();
+    _playbackStartHandledKey = null;
+    _onPlaybackStarted();
+  }
+
+  void _attachMainDelegate(WebViewController controller) {
+    controller.setNavigationDelegate(
       NavigationDelegate(
         onPageStarted: (url) {
           if (!mounted || url == 'about:blank') return;
@@ -2846,8 +3355,34 @@ class _PlayerScreenState extends State<PlayerScreen>
       ),
     );
 
-    final activeUrl = _currentServers[_selectedServerIndex].url;
-    _loadActiveStream(activeUrl);
+  }
+
+  void _setupStreamingController() {
+    if (_streamingSetupDone) return;
+    _streamingSetupDone = true;
+    _serverLoadStartedAt = DateTime.now();
+    _adsBlockedThisLoad = 0;
+    _providerAdThisLoad = false;
+    _contentNotFound = false;
+    _allMirrorsExhausted = false;
+    _playbackStarted = false;
+    _playbackStartInProgress = false;
+    _hasLoadedSuccessfully = false;
+    _lastErrorReason = null;
+
+    if (_currentServers.isEmpty) {
+      setState(() {
+        _isLoading = false;
+        _allMirrorsExhausted = true;
+        _lastErrorReason = 'No playable streaming servers found for this title.';
+      });
+      return;
+    }
+
+    _startWatchdogTimer();
+
+    _attachMainDelegate(_webController);
+    _startServerRace(startIndex: _selectedServerIndex);
   }
 
   void _injectAdBlocker() {
@@ -2867,8 +3402,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         .catchError((_) {});
   }
 
-  void _injectVideoMonitor() {
-    _webController.runJavaScript('''
+  void _injectVideoMonitor(
+      {WebViewController? controller, bool raceMuted = false}) {
+    (controller ?? _webController).runJavaScript('''
+      window.__smRaceMuted = ${raceMuted ? 'true' : 'false'};
       try {
         (function() {
         // Fresh load: progress memory resets so the new
@@ -2881,7 +3418,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         function kickstart() {
           var v = (function(){var vs=document.querySelectorAll('video');var best=null,bestScore=-1;for(var i=0;i<vs.length;i++){var cand=vs[i];var r=cand.getBoundingClientRect?cand.getBoundingClientRect():{width:0,height:0};var score=(r.width*r.height)+(isFinite(cand.duration)?cand.duration:0)*1000+(!cand.paused?1e9:0);if(score>bestScore){bestScore=score;best=cand;}}return best;})();
           if (v && v.paused && v.currentTime === 0) {
-            v.muted = false;
+            v.muted = !!window.__smRaceMuted;
             v.volume = 1;
             v.play().catch(function() {
               v.muted = true;
@@ -2889,7 +3426,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 // Autoplay needed mute to start; turn sound back on
                 // as soon as playback is running.
                 setTimeout(function() {
-                  v.muted = false;
+                  if (!window.__smRaceMuted) v.muted = false;
                   v.volume = 1;
                 }, 600);
               }).catch(function(){});
@@ -3008,7 +3545,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             if (!v.paused && v.currentTime > 0) {
               // Finding 152: unmute once for autoplay only; after
               // that the user's mute/volume choice is respected.
-              if (!v._smUnmuted) {
+              if (window.__smRaceMuted) {
+                v.muted = true;
+              } else if (!v._smUnmuted) {
                 v._smUnmuted = true;
                 if (v.muted) v.muted = false;
                 if (v.volume === 0) v.volume = 1;
@@ -3293,6 +3832,22 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     if (_playbackStarted) return;
+    if (_raceActive) {
+      final visible = _raceAttempts.where((a) => a.isVisible).toList();
+      if (visible.isNotEmpty) {
+        _countResumeAttemptFailed();
+        _playbackStartInProgress = false;
+        if (mounted) setState(() => _isLoading = true);
+        _failRaceAttempt(
+          visible.first,
+          rememberDays == 0
+              ? PlaybackAttemptState.timeout
+              : PlaybackAttemptState.failed,
+          reason,
+        );
+        return;
+      }
+    }
     // Leaving the last-played resume server without playback:
     // count the attempt before fallback moves on.
     _countResumeAttemptFailed();
@@ -3347,17 +3902,16 @@ class _PlayerScreenState extends State<PlayerScreen>
           _isLoading = false;
           _contentNotFound = true;
           _allMirrorsExhausted = true;
-          // Saaf message + dusri language ka option (three-dots
-          // Audio se language badal sakte hain).
-          _lastErrorReason = _isHindiAudio
-              ? 'Hindi dubbed is movie ke liye kisi server par nahi mili. Three-dots se English audio try karo.'
-              : 'English mein ye movie kisi server par nahi mili. Three-dots se Hindi dubbed try karo, ya thodi dair baad Retry karo.';
+          _lastErrorReason =
+              'This movie is not available on our servers right now. '
+              "If it's a newly released movie, please try again later.";
         });
       }
       return;
     }
 
     _fallbackAttempts++;
+    _automaticAttempts++;
     if (mounted) {
       _switchServer(nextIndex, auto: true);
     }
@@ -3393,6 +3947,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       _episodeServerUserSelected = true;
       _userPinnedServer = true;
       return;
+    }
+    if (!auto) {
+      _cancelRace();
+      _automaticAttempts = 1;
     }
     _clearEndScreenForNewPlayback();
     _cancelPendingAutoDownload(); // Finding 182
@@ -3482,13 +4040,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     _fallbackAttempts = 0;
     _triedConfigIds.clear();
     _notStreamingYetCount = 0;
+    _attemptStates.clear();
     if (_currentServers.isEmpty) {
       // Finding 132: Retry with no servers re-resolves instead
       // of silently doing nothing.
       _reResolveServers();
       return;
     }
-    _switchServer(_selectedServerIndex, auto: false, force: true);
+    _startServerRace(startIndex: _selectedServerIndex);
   }
 
   Future<void> _reResolveServers() async {
@@ -3531,8 +4090,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _visibleSelectedNotifier.value = _visibleSelectedIndex;
       });
       if (_currentServers.isNotEmpty) {
-        _startWatchdogTimer();
-        _loadActiveStream(_currentServers[_selectedServerIndex].url);
+        _startServerRace(startIndex: _selectedServerIndex);
       } else {
         setState(() {
           _isLoading = false;
@@ -3713,8 +4271,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
-    _startWatchdogTimer();
-    _loadActiveStream(_currentServers[startIndex].url);
+    _startServerRace(startIndex: startIndex);
   }
 
   void _setVolume(double vol) {
@@ -3922,8 +4479,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
 
     if (_currentServers.isNotEmpty) {
-      _startWatchdogTimer();
-      _loadActiveStream(_currentServers.first.url);
+      _startServerRace(startIndex: 0);
     } else {
       setState(() {
         _isLoading = false;
@@ -4316,6 +4872,21 @@ class _PlayerScreenState extends State<PlayerScreen>
                       child: WebViewWidget(controller: _webController),
                     ),
                   ),
+                  for (final attempt in _raceAttempts)
+                    if (!attempt.isVisible)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        width: 1,
+                        height: 1,
+                        child: IgnorePointer(
+                          child: Opacity(
+                            opacity: 0.01,
+                            child:
+                                WebViewWidget(controller: attempt.controller),
+                          ),
+                        ),
+                      ),
 
                   if (_movieBrightness < 0.99)
                     Positioned.fill(
@@ -4576,4 +5147,23 @@ class _PlayerScreenState extends State<PlayerScreen>
       },
     );
   }
+}
+
+
+class _RaceAttempt {
+  final int index;
+  final WebViewController controller;
+  final Completer<int> completer;
+  final DateTime startedAt;
+  final bool isVisible;
+  Timer? timer;
+  bool settled = false;
+
+  _RaceAttempt({
+    required this.index,
+    required this.controller,
+    required this.completer,
+    required this.startedAt,
+    required this.isVisible,
+  });
 }

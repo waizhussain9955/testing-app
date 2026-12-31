@@ -17,13 +17,14 @@ import 'dart:math' as math;
 /// - All evidence decays with a 30-day half-life and is dropped
 ///   after 90 days, so a server that recovers climbs back by itself.
 /// - A success clears the fresh-failure demotion immediately.
-enum ServerScoreEvent { success, fail, ads, slow }
+enum ServerScoreEvent { success, fail, ads, slow, timeout }
 
 class ServerScoreBucket {
   int success;
   int fail;
   int ads;
   int slow;
+  int timeout;
   int lastAtMs;
   int lastSuccessAtMs;
   int lastFailAtMs;
@@ -35,6 +36,7 @@ class ServerScoreBucket {
     this.fail = 0,
     this.ads = 0,
     this.slow = 0,
+    this.timeout = 0,
     this.lastAtMs = 0,
     this.lastSuccessAtMs = 0,
     this.lastFailAtMs = 0,
@@ -42,13 +44,26 @@ class ServerScoreBucket {
     this.startSamples = 0,
   });
 
-  int get total => success + fail + ads + slow;
+  int get total => success + fail + ads + slow + timeout;
+
+  /// Average time to first frame (ms), null until a success
+  /// with a measured start exists.
+  double? get averageStartMs =>
+      startSamples <= 0 ? null : startMsTotal / startSamples;
+
+  /// Success share of decisive outcomes (0..1). Slow/ads are
+  /// quality signals, not reliability verdicts.
+  double get reliability {
+    final decisive = success + fail + timeout;
+    return decisive <= 0 ? 0.5 : success / decisive;
+  }
 
   Map<String, Object?> toJson() => {
         's': success,
         'f': fail,
         'a': ads,
         'w': slow,
+        't': timeout,
         'last': lastAtMs,
         'lastOk': lastSuccessAtMs,
         'lastFail': lastFailAtMs,
@@ -77,6 +92,7 @@ class ServerScoreBucket {
       fail: v('f', 1000),
       ads: v('a', 1000),
       slow: v('w', 1000),
+      timeout: v('t', 1000),
       lastAtMs: ts('last'),
       lastSuccessAtMs: ts('lastOk'),
       lastFailAtMs: ts('lastFail'),
@@ -152,6 +168,9 @@ class ServerScoreLogic {
         if (b.ads < cap) b.ads++;
       case ServerScoreEvent.slow:
         if (b.slow < cap) b.slow++;
+      case ServerScoreEvent.timeout:
+        if (b.timeout < cap) b.timeout++;
+        b.lastFailAtMs = nowMs;
     }
     b.lastAtMs = nowMs;
     prune(buckets, nowMs);
@@ -217,6 +236,7 @@ class ServerScoreLogic {
       final effectiveFail = math.min(b.fail, 20).toDouble();
       final effectiveAds = math.min(b.ads, 20).toDouble();
       final effectiveSlow = math.min(b.slow, 20).toDouble();
+      final effectiveTimeout = math.min(b.timeout, 20).toDouble();
       // Finding 228: old successes used to count at full weight
       // forever because lastAtMs refreshed on every fail. Success
       // evidence now decays from the last success (7-day
@@ -230,11 +250,22 @@ class ServerScoreLogic {
           : math.pow(0.5, successAgeDays / 7).toDouble();
       final effectiveSuccess =
           math.min(b.success, 20) * successDecay;
+      // Time-to-first-frame: a proven server that starts in
+      // ~2s ranks ahead of one that needs ~15s, even with the
+      // same success count. Bounded so one slow network day
+      // cannot bury a reliable server.
+      final avgStart = b.averageStartMs;
+      final startPenalty = avgStart == null
+          ? 0.0
+          : ((avgStart - 3000) / 12000).clamp(0.0, 1.0) * 0.8;
       weightedTotal += effectiveFail * failWeight +
+          effectiveTimeout * failWeight +
           (effectiveAds + effectiveSlow) * weight +
           effectiveSuccess * baseWeight;
       weightedBad += effectiveFail * 2.0 * failWeight +
-          (effectiveAds * 0.7 + effectiveSlow * 1.0) * weight -
+          effectiveTimeout * 1.6 * failWeight +
+          (effectiveAds * 0.7 + effectiveSlow * 1.0) * weight +
+          startPenalty * weight -
           effectiveSuccess * 1.2 * baseWeight;
       // B5: the fresh-fail demotion is exact-bucket only (same
       // language + region + device). A fail on another device /

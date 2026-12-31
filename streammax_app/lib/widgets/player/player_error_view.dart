@@ -146,10 +146,10 @@ class PlayerUnavailableView extends StatelessWidget {
                 child: const Icon(Icons.videocam_off_rounded, color: Color(0xFFE50914), size: 42),
               ),
               const SizedBox(height: 16),
-              Text(
-                'Stream Unavailable for "$movieTitle"',
+              const Text(
+                'Movie Currently Unavailable',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   color: Colors.white,
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -194,7 +194,7 @@ class PlayerUnavailableView extends StatelessWidget {
                     OutlinedButton.icon(
                       onPressed: onChooseServer,
                       icon: const Icon(Icons.dns_rounded, size: 18),
-                      label: const Text('Switch Mirror'),
+                      label: const Text('Choose Server'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white,
                         side: const BorderSide(color: Color(0xFF2B3244)),

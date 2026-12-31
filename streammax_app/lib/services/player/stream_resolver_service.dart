@@ -423,7 +423,7 @@ class StreamResolverService {
           await Future<void>.delayed(const Duration(milliseconds: 16));
         }
         final deadIds = <String>{};
-        final confirmedIds = <String>{};
+        final titleMatchedIds = <String>{};
         for (var i = 0; i < embedServers.length; i++) {
           final configId = embedServers[i].configId;
           if (configId == null) continue;
@@ -444,24 +444,27 @@ class StreamResolverService {
               scope: failureScope,
             );
           } else if (results[i] == _ProbeVerdict.ok) {
-            confirmedIds.add(configId);
+            titleMatchedIds.add(configId);
           }
         }
         if (deadIds.isNotEmpty) {
           kept = kept.where((s) => !deadIds.contains(s.configId)).toList();
         }
-        // Abdul speed plan: jis server par movie confirm mili,
-        // wo pool mein sab se pehle. Details par ab Server
+        // Abdul speed plan: jis server ke page par sahi title
+        // mila, wo pool mein sab se pehle. Ye PLAYABLE confirm
+        // nahi hai (poster/page load bhi nahi): asal confirm
+        // sirf video progress chalne par hota hai, sheet mein
+        // ye server tab tak Unverified hi rahega. Details par ab Server
         // buttons nahi hain (sirf Hindi/English box), is liye
         // purana number-mapping masla nahi raha; pehla playable
         // foran lagana hi maqsad hai. Confirmed ke andar aur
         // baqi pool mein category ranking order barqarar hai.
-        if (confirmedIds.isNotEmpty) {
+        if (titleMatchedIds.isNotEmpty) {
           final confirmed = kept
-              .where((s) => confirmedIds.contains(s.configId))
+              .where((s) => titleMatchedIds.contains(s.configId))
               .toList();
           final rest = kept
-              .where((s) => !confirmedIds.contains(s.configId))
+              .where((s) => !titleMatchedIds.contains(s.configId))
               .toList();
           kept = [...confirmed, ...rest];
         }
