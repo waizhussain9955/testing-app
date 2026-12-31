@@ -8,6 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../models/movie.dart';
 import '../services/api_service.dart';
 import '../services/download_service.dart';
+import '../services/episode_server_logic.dart';
 import '../services/firebase_service.dart';
 import '../services/moviebox_service.dart';
 import '../services/netmirror_service.dart';
@@ -72,6 +73,11 @@ class PlayerScreen extends StatefulWidget {
   /// once (10s, then auto-change server).
   final int resumeAttempt;
 
+  /// True when the user explicitly tapped this server on the
+  /// details page. For a series/drama that selection is kept
+  /// for episode 2, 3, 4...; failure still falls to backup.
+  final bool initialServerUserSelected;
+
   const PlayerScreen({
     super.key,
     required this.movie,
@@ -86,6 +92,7 @@ class PlayerScreen extends StatefulWidget {
     this.autoDownloadOnPlay = false,
     this.resumeServerConfigId,
     this.resumeAttempt = 1,
+    this.initialServerUserSelected = false,
   });
 
   @override
@@ -146,6 +153,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// around and retrying a server that just failed.
   final Set<String> _triedConfigIds = <String>{};
   bool _userPinnedServer = false;
+
+  /// Abdul 2026-12-31: server selected for this series/drama.
+  /// Episode switches resolve a fresh pool (URLs embed the
+  /// episode) but start on this same configId, not Server 1.
+  /// Auto-fallback to backup does not overwrite it, so the
+  /// next episode tries the selected server first again.
+  String? _episodeServerConfigId;
+  bool _episodeServerUserSelected = false;
   int _activeLoadToken = 0;
 
   // Phase 4 local score signals for the current load: when it
@@ -300,6 +315,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         }
       }
     }
+
+    if (_selectedServerIndex >= 0 &&
+        _selectedServerIndex < _currentServers.length) {
+      _episodeServerConfigId =
+          _currentServers[_selectedServerIndex].configId;
+    }
+    _episodeServerUserSelected = widget.initialServerUserSelected;
+    _userPinnedServer = widget.initialServerUserSelected;
 
     // Finding 85: a localFilePath means the user asked for the
     // downloaded file. If it has been deleted since, that is an
@@ -3012,6 +3035,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_hasLoadedSuccessfully && !allowWhenLoaded) return;
     _rememberCurrentServerFailure(days: rememberDays);
 
+    // Abdul 2026-12-31: a selected series server is first on
+    // every episode, but if it fails the backup must play
+    // instead of an error screen. Movie manual pin unchanged.
+    if (EpisodeServerLogic.shouldFallbackDespitePin(
+      userPinned: _userPinnedServer,
+      isTv: widget.movie.mediaType == 'tv',
+    )) {
+      _userPinnedServer = false;
+    }
     // Never auto-override a server the user explicitly selected.
     if (_userPinnedServer) {
       _loadWatchdogTimer?.cancel();
@@ -3085,7 +3117,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     // Finding 107: re-selecting the playing server is a no-op
     // (no reload, no pinning, no fallback reset). Explicit
     // Retry/Reload passes force: true.
-    if (!force && !auto && index == _selectedServerIndex) return;
+    if (!force && !auto && index == _selectedServerIndex) {
+      // Tapping the already-playing server still counts as the
+      // user's series selection for the next episodes.
+      _episodeServerConfigId = _currentServers[index].configId;
+      _episodeServerUserSelected = true;
+      _userPinnedServer = true;
+      return;
+    }
     _clearEndScreenForNewPlayback();
     _cancelPendingAutoDownload(); // Finding 182
     _prepareResumeForReload();
@@ -3108,6 +3147,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _lastErrorReason = null;
       if (!auto) {
         _userPinnedServer = true;
+        _episodeServerConfigId = _currentServers[index].configId;
+        _episodeServerUserSelected = true;
         _fallbackAttempts = 0;
         _triedConfigIds.clear();
       }
@@ -3201,12 +3242,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() {
         _currentServers = resolved.servers;
         _ensureGotHindiServer(season);
-        _selectedServerIndex = 0;
-        _visibleSelectedNotifier.value = 0;
+        _selectedServerIndex = EpisodeServerLogic.startIndex(
+          [for (final s in _currentServers) s.configId],
+          _episodeServerConfigId,
+        );
+        _visibleSelectedNotifier.value = _visibleSelectedIndex;
       });
       if (_currentServers.isNotEmpty) {
         _startWatchdogTimer();
-        _loadActiveStream(_currentServers.first.url);
+        _loadActiveStream(_currentServers[_selectedServerIndex].url);
       } else {
         setState(() {
           _isLoading = false;
@@ -3289,7 +3333,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       _hasLoadedSuccessfully = false;
       _playbackStarted = false;
       _playbackStartInProgress = false;
-      _userPinnedServer = false;
+      // Selected series server survives the episode switch;
+      // only the per-episode fallback chain resets.
+      _userPinnedServer = _episodeServerUserSelected;
       _fallbackAttempts = 0;
       _triedConfigIds.clear();
       _contentNotFound = false;
@@ -3310,10 +3356,19 @@ class _PlayerScreenState extends State<PlayerScreen>
     // A newer switch superseded this one: never apply its servers
     // under the newer episode's title/progress identity.
     if (!mounted || switchSeq != _episodeSwitchSeq) return;
-    var startIndex = 0;
+    var startIndex = EpisodeServerLogic.startIndex(
+      [for (final s in resolved.servers) s.configId],
+      _episodeServerConfigId,
+    );
     setState(() {
       _currentServers = resolved.servers;
       _ensureGotHindiServer(ep.seasonNumber);
+      // GOT Hindi pin may append a server; recompute on the
+      // final pool so the selected server index stays exact.
+      startIndex = EpisodeServerLogic.startIndex(
+        [for (final s in _currentServers) s.configId],
+        _episodeServerConfigId,
+      );
       _netMirrorStreamUrl = resolved.netMirrorUrl;
       _movieBoxStreamUrl = resolved.movieBoxUrl;
       if (hindiDownload) {
@@ -3479,6 +3534,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _playbackStarted = false;
       _playbackStartInProgress = false;
       _userPinnedServer = false;
+      _episodeServerConfigId = null;
+      _episodeServerUserSelected = false;
       _fallbackAttempts = 0;
       _triedConfigIds.clear();
       _contentNotFound = false;
@@ -3513,6 +3570,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _currentServers = resolved.servers;
       _ensureGotHindiServer(currentSeason);
       _selectedServerIndex = 0;
+      _episodeServerConfigId =
+          _currentServers.isEmpty ? null : _currentServers.first.configId;
     });
 
     if (_currentServers.isNotEmpty) {

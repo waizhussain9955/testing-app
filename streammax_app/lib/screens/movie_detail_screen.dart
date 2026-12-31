@@ -754,6 +754,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     // Explicit server taps (useGeneratedServers/preferred)
     // always win over the saved server.
     String? resumeServerConfigId;
+    String? seriesServerConfigId;
     var resumeAttempt = 1;
     if (!useGeneratedServers && preferredConfigId == null) {
       try {
@@ -781,6 +782,27 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         resumeServerConfigId = null;
       }
       if (!mounted) return;
+      // Abdul 2026-12-31: episode 2, 3, 4 from details also
+      // start on the server last used for this series (same
+      // language), not back on Server 1 every time.
+      if (isTv && preferredConfigId == null) {
+        try {
+          final latest = await WatchHistoryService().getLatestForTitle(
+            _currentMovie.id,
+            mediaType: _currentMovie.mediaType,
+          );
+          if (latest != null &&
+              latest.lastServerConfigId != null &&
+              latest.lastServerConfigId!.isNotEmpty &&
+              (latest.isHindiAudio == null ||
+                  latest.isHindiAudio == languageHindi)) {
+            seriesServerConfigId = latest.lastServerConfigId;
+          }
+        } catch (_) {
+          seriesServerConfigId = null;
+        }
+        if (!mounted) return;
+      }
     }
     if (useGeneratedServers) {
       // A details-page Server button must open that exact server
@@ -821,6 +843,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       );
       final defaultConfigId = preferredConfigId ??
           resumeServerConfigId ??
+          seriesServerConfigId ??
           _detailServers(hindi: languageHindi).firstOrNull?.configId;
       playerServers = generated;
       initialServerIndex =
@@ -849,6 +872,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             initialServerIndex: initialServerIndex,
             resumeServerConfigId: resumeServerConfigId,
             resumeAttempt: resumeAttempt,
+            initialServerUserSelected: preferredConfigId != null,
             allEpisodes: isTv ? episodesToPass : null,
           ),
         ),
