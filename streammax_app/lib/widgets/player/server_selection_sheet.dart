@@ -12,7 +12,7 @@ void showServerSelectionSheet({
   /// selected + GOT Hindi pin). Capping again here dropped the
   /// play4u.org pin, so an already-capped list is shown as-is.
   bool alreadyCapped = false,
-  int visibleCap = 3,
+  int visibleCap = 10,
 
   /// Finding 133: live visible-selection; auto-fallback behind
   /// an open sheet updates the check-mark instead of leaving it
@@ -21,7 +21,7 @@ void showServerSelectionSheet({
 }) {
   final effectiveListenable =
       selectedListenable ?? ValueNotifier<int>(selectedIndex);
-  // Visible cap: best 5 only, plus the selected server and any
+  // Visible cap: takreeban 10 servers (Abdul plan), plus selected
   // Hindi Watch pin beyond the cap. Returned index is the
   // original pool index, not the capped-list position.
   final visibleIndices = alreadyCapped

@@ -1362,11 +1362,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         _setupStreamingController();
       }
       final setupLoadToken = _activeLoadToken;
-      // Crash/ANR guard (2026-12-30, English Server 1 app band):
-      // do not run 10 embed probes at the same moment the
-      // WebView is loading its heaviest page. Player gets a
-      // head start; probes only prune the fallback pool.
-      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      // Abdul speed plan (2027-01-01): parallel availability
+      // check jaldi shuru ho taake pehla playable foran mile.
+      // Player pehle hi load ho raha hai; probe sirf 700ms baad
+      // background mein chalta hai, screen block nahi karta.
+      await Future<void>.delayed(const Duration(milliseconds: 700));
       if (!mounted ||
           _activeLoadToken != setupLoadToken ||
           _playbackStarted ||
@@ -1381,7 +1381,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         episode: _progressEpisode ?? widget.episodeNumber ?? 1,
         isHindiAudio: _isHindiAudio,
         episodeTitle: _progressEpisodeTitle ?? widget.episodeTitle,
-      ).timeout(const Duration(seconds: 2),
+      ).timeout(const Duration(seconds: 3),
           onTimeout: () => memoryFiltered);
       if (!mounted) return;
       // Playback already started (or its duration gate is running)
@@ -1443,6 +1443,19 @@ class _PlayerScreenState extends State<PlayerScreen>
             _countResumeAttemptFailed(force: true);
           }
           _switchServer(_selectedServerIndex, auto: true, force: true);
+        } else if (_streamingSetupDone &&
+            !_userPinnedServer &&
+            _fallbackAttempts == 0 &&
+            _watchdogCapSeconds < 60 &&
+            filtered.isNotEmpty &&
+            (filtered.first.configId ?? filtered.first.url) !=
+                selectedKey) {
+          // Speed plan: parallel check mein movie kisi aur server
+          // par confirm mil gayi aur current server abhi fetching/
+          // poster par bhi nahi gaya (cap 60 = fetching alive).
+          // Loading mein time zaya kiye baghair confirm walay
+          // server par foran switch karo.
+          _switchServer(0, auto: true, force: true);
         }
       }
     } catch (_) {}
@@ -3301,6 +3314,11 @@ class _PlayerScreenState extends State<PlayerScreen>
           _isLoading = false;
           _contentNotFound = true;
           _allMirrorsExhausted = true;
+          // Saaf message + dusri language ka option (three-dots
+          // Audio se language badal sakte hain).
+          _lastErrorReason = _isHindiAudio
+              ? 'Hindi dubbed is movie ke liye kisi server par nahi mili. Three-dots se English audio try karo.'
+              : 'English mein ye movie kisi server par nahi mili. Three-dots se Hindi dubbed try karo, ya thodi dair baad Retry karo.';
         });
       }
       return;

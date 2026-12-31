@@ -350,12 +350,13 @@ class StreamResolverService {
             // only source for that title below the visible cap.
             entry.id != 'vidsrc-buzz';
       })
-          // ANR/load guard (2026-12-30): probing every backup
-          // embed at once (20+ parallel page fetches on the
-          // phone) starved the player start. Visible 5 + next
-          // 5 backups are enough; deeper backups fail open and
-          // the watchdog/fallback handles them if ever reached.
-          .take(6)
+          // Abdul speed plan (2027-01-01): pehle 12 embed servers
+          // ek sath parallel check, taake pehla playable foran
+          // mile aur lambi sequential loading chain khatam ho.
+          // Probe sirf page ka pehla hissa parhta hai (64KB cap),
+          // is liye 12 parallel bhi halka hai. Us ke baad walay
+          // backup fail-open rehte hain.
+          .take(12)
           .toList();
       if (embedServers.isNotEmpty) {
         final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -387,7 +388,7 @@ class StreamResolverService {
         final results = await Future.wait<_ProbeVerdict>(
           embedServers.map(probeCached),
         ).timeout(
-          const Duration(milliseconds: 1800),
+          const Duration(milliseconds: 2200),
           onTimeout: () => List<_ProbeVerdict>.filled(
               embedServers.length, _ProbeVerdict.inconclusive),
         ).catchError(
@@ -422,15 +423,21 @@ class StreamResolverService {
         if (deadIds.isNotEmpty) {
           kept = kept.where((s) => !deadIds.contains(s.configId)).toList();
         }
-        // Ranking order is fixed (Hindi 5 + backup, English 5 +
-        // backup): probes only REMOVE definite dead/wrong-title
-        // servers, they never re-order the pool. Confirmed-first
-        // reordering made details Server 2 open as player
-        // Server 3/4 in the sheet/header (2026-12-29 mapping
-        // audit); a slow ranked server is the watchdog's job.
-        // confirmedIds is kept for the probe verdict accounting
-        // above; order stays config ranking.
-        assert(confirmedIds.length <= embedServers.length);
+        // Abdul speed plan: jis server par movie confirm mili,
+        // wo pool mein sab se pehle. Details par ab Server
+        // buttons nahi hain (sirf Hindi/English box), is liye
+        // purana number-mapping masla nahi raha; pehla playable
+        // foran lagana hi maqsad hai. Confirmed ke andar aur
+        // baqi pool mein category ranking order barqarar hai.
+        if (confirmedIds.isNotEmpty) {
+          final confirmed = kept
+              .where((s) => confirmedIds.contains(s.configId))
+              .toList();
+          final rest = kept
+              .where((s) => !confirmedIds.contains(s.configId))
+              .toList();
+          kept = [...confirmed, ...rest];
+        }
       }
     }
 

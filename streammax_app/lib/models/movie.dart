@@ -119,7 +119,7 @@ bool isHindiWatchServer(StreamServer server) =>
 /// alag pehchani ja saken. Ad-hoc naam (Hindi pin) pehle hi
 /// number nahi dikhata, wo waisa hi rehta hai.
 String serverDisplayName(StreamServer server, int visibleIndex,
-    {int visibleCap = 3}) {
+    {int visibleCap = 10}) {
   final match = RegExp(r'^Server \d+ \((.+)\)$').firstMatch(server.name);
   if (match == null) return server.name;
   if (visibleIndex >= visibleCap) {
@@ -131,7 +131,7 @@ String serverDisplayName(StreamServer server, int visibleIndex,
 /// Short label for a VISIBLE position (snackbar, failover banner):
 /// "Server 1".."Server 5", extra/backup position par hamesha
 /// "Backup Server" — kabhi "Server 6" nahi (finding 240).
-String serverShortLabel(int visibleIndex, {int visibleCap = 3}) =>
+String serverShortLabel(int visibleIndex, {int visibleCap = 10}) =>
     visibleIndex >= visibleCap
         ? 'Backup Server'
         : 'Server ${visibleIndex + 1}';

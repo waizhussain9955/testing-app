@@ -1,7 +1,7 @@
 {
-  "version": 8,
+  "version": 9,
   "updated": "2027-01-01",
-  "note": "StreamMax backend lineup (Abdul 2027-01-01): English visible 1 VidLink (FETCHING, ONE MOMENT wala server, order 10), 2 VidSrc.pk (20), 3 Vidrift (30). Hindi visible 1 Play4u (10), 2 VidSrc.pk (20), 3 Vidrift (30). Play4u English pool se bahar (orderEnglish 210, Hindi server hai). Baki sab backup auto-fallback, naam app mein chhupe, backup label Backup Server. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
+  "note": "StreamMax backend plan (Abdul 2027-01-01): ek hi backend, do categories. Hindi category pehle (Play4u, VidSrc.pk, Vidrift...), English category pehle (VidLink FETCHING wala, VidSrc.pk, Vidrift...). Details mein jo language select ho, us category ke servers pehle try honge, phir dusri category ke saare servers bhi search/backup mein ayenge, taake movie jahan mile foran chal jaye. Player Change Server mein takreeban 10 servers. Naam app mein chhupe. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
   "backend": {
     "workersUrl": "",
     "mirrorConfigUrl": "https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json",
@@ -539,11 +539,74 @@
     },
     "publisherNote": "Publisher ads (Abdul 2027-01-01): Adsterra/AdX/Admaven/Galaksion, sab default OFF, koi ID nahi. Lagana ho to publisher enabled true + placement enabled true + https scriptUrl (ya directLink) + zoneId bharo; app agli launch par le legi, update nahi chahiye. Placement chuno: homeTop/homeMiddle/homeBottom/details/search/profile sideBanner/stickyBottom, ya popunder/push/interstitial script. Ek placement par pehla enabled publisher chalega. Band karna ho to enabled false."
   },
+  "categories": {
+    "hindi": [
+      "play4u",
+      "vidsrc-pk",
+      "vidrift",
+      "vumeto",
+      "ollyembed",
+      "flaxmovies",
+      "apiplayer",
+      "nxsha",
+      "zxcstream",
+      "2embed",
+      "embedmaster",
+      "hdhub4u",
+      "moviebox",
+      "multiembed",
+      "netmirror",
+      "screenscape",
+      "smashy",
+      "vidcore",
+      "vidsrc-buzz",
+      "vidsrc-cc",
+      "vidsrc-pm",
+      "viduki1",
+      "viduki2",
+      "vidup",
+      "vidzee"
+    ],
+    "english": [
+      "vidlink",
+      "vidsrc-pk",
+      "vidrift",
+      "bingeapi",
+      "streamflix",
+      "xpass",
+      "beamcube",
+      "vidfast",
+      "hexa",
+      "cinemaos",
+      "2embed",
+      "embedmaster",
+      "vidmeth",
+      "moviebox",
+      "vidly",
+      "multiembed",
+      "smashy",
+      "vidcore",
+      "videasy",
+      "vidsrc-buzz",
+      "vidsrc-cc",
+      "vidsrc-pm",
+      "vidsrc-sh",
+      "viduki1",
+      "viduki2",
+      "vidup",
+      "vidzee",
+      "xxiku"
+    ],
+    "note": "Categories sirf order ke liye hain: selected language ki category pehle, dusri category baad mein backup/search. Saare servers ek hi backend mein hain. Dead/disabled server app mein hide rehta hai."
+  },
   "servers": [
     {
       "id": "bingeapi",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -565,6 +628,9 @@
       "id": "play4u",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -586,6 +652,9 @@
       "id": "streamflix",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -608,6 +677,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "dead",
       "orderEnglish": 210,
@@ -628,6 +700,9 @@
       "id": "vidlink",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -650,6 +725,10 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "slow",
       "orderEnglish": 30,
@@ -667,6 +746,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "dead",
       "orderEnglish": 230,
@@ -688,6 +770,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "orderEnglish": 70,
@@ -709,6 +794,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "orderEnglish": 80,
@@ -730,6 +818,10 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "orderEnglish": 20,
@@ -751,6 +843,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "dead",
       "orderEnglish": 250,
@@ -771,6 +866,9 @@
       "id": "vidfast",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -793,6 +891,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "alive",
       "orderEnglish": 260,
@@ -814,6 +915,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "dead",
       "orderEnglish": 100,
@@ -835,6 +939,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "dead",
       "orderEnglish": 110,
@@ -855,6 +962,9 @@
       "id": "nxsha",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -877,6 +987,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "orderEnglish": 120,
@@ -898,6 +1011,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "dead",
       "orderEnglish": 280,
@@ -919,6 +1035,9 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "orderEnglish": 130,
@@ -939,6 +1058,10 @@
       "id": "2embed",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": false,
       "status": "alive",
       "lastChecked": "2026-12-28",
@@ -960,6 +1083,10 @@
       "id": "embedmaster",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "slow",
       "lastChecked": "2026-12-30",
@@ -981,6 +1108,9 @@
       "id": "hdhub4u",
       "label": "HD Server",
       "kind": "provider",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -1001,6 +1131,10 @@
       "label": "HD Server",
       "labelHindi": "HD Hindi Server",
       "kind": "provider",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -1019,6 +1153,10 @@
       "id": "multiembed",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": false,
       "status": "slow",
       "lastChecked": "2026-12-28",
@@ -1040,6 +1178,9 @@
       "id": "netmirror",
       "label": "HD Server",
       "kind": "provider",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -1059,6 +1200,9 @@
       "id": "screenscape",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi"
+      ],
       "enabled": true,
       "status": "slow",
       "lastChecked": "2026-12-30",
@@ -1080,6 +1224,10 @@
       "id": "smashy",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "dead",
       "lastChecked": "2026-12-30",
@@ -1101,6 +1249,10 @@
       "id": "vidcore",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -1122,6 +1274,9 @@
       "id": "videasy",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -1143,6 +1298,10 @@
       "id": "vidsrc-buzz",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": false,
       "status": "alive",
       "lastChecked": "2026-12-28",
@@ -1164,6 +1323,10 @@
       "id": "vidsrc-cc",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": false,
       "status": "alive",
       "lastChecked": "2026-12-28",
@@ -1185,6 +1348,10 @@
       "id": "vidsrc-pm",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "dead",
       "lastChecked": "2026-12-30",
@@ -1206,6 +1373,9 @@
       "id": "vidsrc-sh",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": true,
       "status": "slow",
       "lastChecked": "2026-12-30",
@@ -1227,6 +1397,10 @@
       "id": "viduki1",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "dead",
       "lastChecked": "2026-12-30",
@@ -1248,6 +1422,10 @@
       "id": "viduki2",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "dead",
       "lastChecked": "2026-12-30",
@@ -1269,6 +1447,10 @@
       "id": "vidup",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": true,
       "status": "alive",
       "lastChecked": "2026-12-30",
@@ -1290,6 +1472,10 @@
       "id": "vidzee",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "hindi",
+        "english"
+      ],
       "enabled": false,
       "status": "alive",
       "lastChecked": "2026-12-28",
@@ -1311,6 +1497,9 @@
       "id": "xxiku",
       "label": "HD Server",
       "kind": "embed",
+      "languages": [
+        "english"
+      ],
       "enabled": false,
       "status": "alive",
       "lastChecked": "2026-12-28",

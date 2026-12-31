@@ -13,6 +13,14 @@ class ServerConfigEntry {
   /// 'embed' = URL template filled in app; 'provider' = stream resolved
   /// by in-app provider code (MovieBox / NetMirror / HDHub4u).
   final String kind;
+
+  /// Backend categories (Abdul plan 2027-01-01): ek hi backend,
+  /// Hindi category aur English category alag saaf. Jo server
+  /// dono mein hai wo dono list mein hai. Selected language ki
+  /// category pehle try hoti hai, dusri category ke servers bhi
+  /// baad mein search/backup mein aate hain taake movie jahan
+  /// mile foran chal jaye, loading chain lambi na ho.
+  final List<String> languages;
   final bool enabled;
 
   /// 'alive', 'slow' or 'dead'. Dead hides the server; slow pushes it
@@ -41,6 +49,7 @@ class ServerConfigEntry {
     required this.label,
     this.labelHindi,
     required this.kind,
+    this.languages = const [],
     this.enabled = true,
     this.status = 'alive',
     required this.orderEnglish,
@@ -58,6 +67,16 @@ class ServerConfigEntry {
   });
 
   bool get isVisible => enabled && status != 'dead';
+
+  /// Category membership. Backend `languages` field jeet-ta hai;
+  /// purani config/defaults mein field na ho to order se derive:
+  /// order < 200 = us language ki category.
+  bool inCategory({required bool hindi}) {
+    if (languages.isNotEmpty) {
+      return languages.contains(hindi ? 'hindi' : 'english');
+    }
+    return (hindi ? orderHindi : orderEnglish) < 200;
+  }
   bool get isEmbed => kind == 'embed';
 
   String labelFor({required bool hindi}) =>
@@ -437,7 +456,9 @@ class ServerConfig {
   /// Abdul lineup (2027-01-01): English 3 visible
   /// (VidLink / VidSrc.pk / Vidrift), Hindi 3 visible
   /// (Play4u / VidSrc.pk / Vidrift), baki backup.
-  static int visibleCount({required bool hindi}) => 3;
+  /// Player Change Server sheet mein takreeban 10 servers
+  /// (Abdul plan 2027-01-01); us ke baad walay Backup Server.
+  static int visibleCount({required bool hindi}) => 10;
 
   final int version;
   final List<ServerConfigEntry> servers;
@@ -479,6 +500,21 @@ class ServerConfig {
         e.sortKey(hindi: hindi) +
         (adjustments[e.id] ?? 0).clamp(-25, 25);
     visible.sort((a, b) {
+      // Abdul plan: selected language ki category pehle, dusri
+      // category ke saare servers us ke baad search/backup mein.
+      // Ek bhi server pool se bahar nahi, is liye movie jahan
+      // mile wahi se chal sakti hai.
+      final groupA = a.inCategory(hindi: hindi) ? 0 : 1;
+      final groupB = b.inCategory(hindi: hindi) ? 0 : 1;
+      if (groupA != groupB) return groupA.compareTo(groupB);
+      if (groupA == 1) {
+        // Dusri category apni category ke order mein aaye.
+        final otherA = hindi ? a.orderEnglish : a.orderHindi;
+        final otherB = hindi ? b.orderEnglish : b.orderHindi;
+        final byOther = otherA.compareTo(otherB);
+        if (byOther != 0) return byOther;
+        return a.id.compareTo(b.id);
+      }
       final byTier = a.tier(hindi: hindi).compareTo(b.tier(hindi: hindi));
       if (byTier != 0) return byTier;
       // Fixed visible lineup: raw order hi number hai.
@@ -499,7 +535,7 @@ class ServerConfig {
   /// Built-in defaults, identical to the shipped servers.json, so the
   /// app behaves the same offline / before the first fetch lands.
   static const ServerConfig defaults = ServerConfig(
-    version: 8,
+    version: 9,
     servers: [
       ServerConfigEntry(
         id: 'bingeapi',
@@ -975,6 +1011,19 @@ class ServerConfig {
               labelHindi:
                   softString(map['labelHindi']) ?? fallback?.labelHindi,
               kind: kind,
+              languages: () {
+                final raw = map['languages'];
+                if (raw is List) {
+                  final langs = raw
+                      .whereType<String>()
+                      .map((e) => e.trim().toLowerCase())
+                      .where((e) => e == 'hindi' || e == 'english')
+                      .toSet()
+                      .toList();
+                  if (langs.isNotEmpty) return langs;
+                }
+                return fallback?.languages ?? const <String>[];
+              }(),
               enabled: map['enabled'] is bool
                   ? map['enabled'] as bool
                   : (fallback?.enabled ?? true),

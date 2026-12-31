@@ -10,9 +10,15 @@ built-in defaults, so a bad edit cannot empty the server list.
 
 How each client shows the list:
 
-- **Mobile (fixed lineup 2026-12-31):** Hindi Dubbed Server 1-3
-  and English Server 1-2 only on the details page; real names
-  hidden. Everything else is backup auto-fallback.
+- **Mobile (Abdul plan 2027-01-01):** one backend, two clear
+  categories (`categories.hindi` / `categories.english`, and each
+  server's `languages` field). Details page has only a Hindi |
+  English box. The selected language's category is tried first,
+  then every other backend server is also searched as backup, so
+  the movie plays from wherever it is found first. Availability
+  of the first 12 embed servers is checked in parallel and a
+  confirmed server jumps to the front. Player Change Server
+  shows about 10 servers; real names stay hidden.
 - **TV:** English Server 1-5, then HD Hindi Server 1-5 (once the
   title's IMDb id is known), same remote/focus buttons as before.
 - **Website:** English Server 1-5 first, HD Hindi Server 1-5
@@ -31,10 +37,8 @@ Open `servers.json` on GitHub, tap the pencil, change, commit.
 - **Server is slow/lagging:** `"status": "slow"` (pushed further back)
 - **Change order:** smaller number = earlier.
   `orderEnglish` is for English mode, `orderHindi` for Hindi mode.
-  On mobile only Hindi **3** / English **2** servers show
-  (server sheet, download sheet, failover banner); the rest stays
-  hidden and is used by auto-fallback when a visible server
-  fails. The playing server and the Game of Thrones Hindi pin
+  On mobile about **10** servers show in Change Server; the rest
+  stays hidden and is used by auto-fallback. The playing server and the Game of Thrones Hindi pin
   always stay visible even beyond the cap.
 - **Change a label:** edit `"label"` (Hindi label: `"labelHindi"`).
 - **Add a new backup embed server:** copy an embed block, give it a

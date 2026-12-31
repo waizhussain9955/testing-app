@@ -1145,15 +1145,13 @@ class ApiService {
       hindi: isHindiAudio,
       adjustments: ServerScoreService.adjustments(hindi: isHindiAudio),
     )) {
-      // Same-language pool only (2026-12-29): language-specific
-      // servers carry order >= 200 in the other language, so an
-      // English list must never contain Hindi servers (and vice
-      // versa) even as fallback. Shared pool servers (order < 200
-      // in both) stay available to both. The one-title Urdu
-      // exception keeps its route.
-      final languageOrder =
-          isHindiAudio ? entry.orderHindi : entry.orderEnglish;
-      if (languageOrder >= 200 && entry.id != 'vidsrc-buzz') continue;
+      // Abdul plan (2027-01-01): saare backend servers pool mein
+      // hain. Selected language ki category pehle (ordered()),
+      // dusri category baad mein search/backup. Language ki
+      // hifazat provider gates se hai: Play4u/HDHub/NetMirror
+      // sirf Hindi mode mein, aur player Hindi track auto-select
+      // karta hai. Is se movie jahan mile foran chalti hai,
+      // lambi sequential loading chain nahi banti.
       // Failure memory yahan bhi (2026-12-30): jo server is title
       // par band/fail ho chuka hai wo details list mein dobara
       // Server 1 ban kar na aye. Pehle ye filter sirf player
@@ -1201,12 +1199,14 @@ class ApiService {
           }
         case 'hdhub4u':
           // Watch Online only when a real player URL resolved.
-          if (hdHubWatchUrl != null && hdHubWatchUrl.isNotEmpty) {
+          if (isHindiAudio &&
+              hdHubWatchUrl != null &&
+              hdHubWatchUrl.isNotEmpty) {
             addServer(entry.id, entry.label, entry.quality, hdHubWatchUrl);
           }
         case 'play4u':
           // Only when availability confirmed the title is there.
-          if (hdHindiAvailable) {
+          if (isHindiAudio && hdHindiAvailable) {
             final url = entry.buildUrl(
               tmdbId: id,
               imdbId: imdb,
