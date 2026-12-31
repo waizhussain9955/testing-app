@@ -120,6 +120,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   Timer? _connectingOverlayTimer;
   Timer? _bridgeAwaitTimer;
   int _connectingDismissedToken = -1;
+  int _adEscapeHandledToken = -1;
   late List<StreamServer> _currentServers;
   late final WebViewController _webController;
   final WebViewPlayerService _webPlayerService = WebViewPlayerService();
@@ -2538,6 +2539,27 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  /// Server-side redirects (HTTP 302) bypass onNavigationRequest
+  /// on Android, so a provider can land the main frame on a
+  /// WhatsApp/betting ad page even though that host is blocked
+  /// for clicks (Between 2 Families, 2027-01-01). Detect the
+  /// landed URL itself and fall back at once instead of
+  /// marking the ad page loaded and waiting out the watchdog.
+  bool _handleAdEscapeUrl(String url) {
+    if (_isOfflineMode || _playbackStarted) return false;
+    if (url == 'about:blank' || url.startsWith('blob:')) return false;
+    if (!AdBlockerService.isExplicitlyBlockedUrl(url)) return false;
+    if (_adEscapeHandledToken == _activeLoadToken) return true;
+    _adEscapeHandledToken = _activeLoadToken;
+    _adsBlockedThisLoad++;
+    _webController.stopLoading().catchError((_) {});
+    _handleAutoFallback(
+      'Provider ad page aa gaya, agla server try kar raha hoon.',
+      allowWhenLoaded: true,
+    );
+    return true;
+  }
+
   void _setupStreamingController() {
     if (_streamingSetupDone) return;
     _streamingSetupDone = true;
@@ -2566,6 +2588,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       NavigationDelegate(
         onPageStarted: (url) {
           if (!mounted || url == 'about:blank') return;
+          if (_handleAdEscapeUrl(url)) return;
           _bridgeAwaitingPageStart = false;
           if (!_playbackStarted &&
               !_hasLoadedSuccessfully &&
@@ -2576,6 +2599,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         },
         onPageFinished: (url) {
           if (!mounted || url == 'about:blank') return;
+          if (_handleAdEscapeUrl(url)) return;
           // Page finished is not playback either: watchdog stays
           // armed until PLAYBACK_STARTED / switch / dispose.
           setState(() {
@@ -3089,21 +3113,11 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _lastErrorReason = reason;
 
-    // Bounded chain: fixed visible 3/2 + backups must not cycle
-    // through the whole pool on Connecting for minutes. After
-    // 8 auto tries show the unavailable view (Retry / Choose
-    // Server) instead of another Connecting screen.
-    if (_fallbackAttempts >= 8) {
-      _loadWatchdogTimer?.cancel();
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _contentNotFound = true;
-          _allMirrorsExhausted = true;
-        });
-      }
-      return;
-    }
+    // Backup pool must not exhaust early (Between 2 Families,
+    // 2027-01-01): the old 8-try cap showed Stream Unavailable
+    // while untried backups remained. The chain is still
+    // bounded -- _triedConfigIds means each server is tried at
+    // most once, and it ends only when the whole pool is tried.
 
     // Mark the failed server tried and walk to the next untried
     // one (forward first, then wrap to untried earlier entries).

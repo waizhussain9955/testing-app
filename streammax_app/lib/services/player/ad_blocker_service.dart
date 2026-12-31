@@ -135,6 +135,9 @@ class AdBlockerService {
     'linkvertise',
     'lootlinks',
     '1xbet',
+    '92bazi',
+    'bazi',
+    'whatsapp',
     'melbet',
     'parimatch',
     'bet365',
@@ -740,7 +743,10 @@ class AdBlockerService {
           // VidMeth picker-tap allowance and ad-card scans can
           // never treat a WhatsApp/betting link as a player link.
           'whatsapp', 'wa.me', 't.me', 'telegram',
-          '1xbet', 'melbet', 'parimatch', 'bet365', 'mostbet',
+          '1xbet',
+    '92bazi',
+    'bazi',
+    'whatsapp', 'melbet', 'parimatch', 'bet365', 'mostbet',
           'linebet', '1win', 'casino', 'betway', 'dafabet',
           'fun88', 'roobet',
           'chaturbate', 'livejasmin', 'bongacams', 'camsoda',
