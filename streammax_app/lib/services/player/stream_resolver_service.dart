@@ -385,16 +385,43 @@ class StreamResolverService {
           return verdict;
         }
 
-        final results = await Future.wait<_ProbeVerdict>(
-          embedServers.map(probeCached),
-        ).timeout(
-          const Duration(milliseconds: 2200),
-          onTimeout: () => List<_ProbeVerdict>.filled(
-              embedServers.length, _ProbeVerdict.inconclusive),
-        ).catchError(
-          (_) => List<_ProbeVerdict>.filled(
-              embedServers.length, _ProbeVerdict.inconclusive),
-        );
+        // ANR guard (Wildwood Server 1 English, 2027-01-01,
+        // "StreamMax isn't responding" on Connecting to Fast
+        // Streaming Mirrors): 12 probes at once, each reading
+        // 64KB and parsing title/visible-text on the UI isolate
+        // while the WebView player was loading, saturated the
+        // main thread. Same 12 servers, same speed goal, but
+        // 4 at a time with a yield between batches, a hard
+        // overall deadline (a Future.timeout alone does not
+        // cancel the underlying probes), and an early exit as
+        // soon as a batch confirms a playable server -- the
+        // rest fail open as backup, exactly as before.
+        final results = List<_ProbeVerdict>.filled(
+            embedServers.length, _ProbeVerdict.inconclusive);
+        final probeDeadline =
+            DateTime.now().add(const Duration(milliseconds: 2200));
+        for (var start = 0; start < embedServers.length; start += 4) {
+          if (DateTime.now().isAfter(probeDeadline)) break;
+          final end = (start + 4 < embedServers.length)
+              ? start + 4
+              : embedServers.length;
+          final batch = await Future.wait<_ProbeVerdict>(
+            embedServers.sublist(start, end).map(probeCached),
+          ).timeout(
+            const Duration(milliseconds: 1800),
+            onTimeout: () => List<_ProbeVerdict>.filled(
+                end - start, _ProbeVerdict.inconclusive),
+          ).catchError(
+            (_) => List<_ProbeVerdict>.filled(
+                end - start, _ProbeVerdict.inconclusive),
+          );
+          for (var i = 0; i < batch.length; i++) {
+            results[start + i] = batch[i];
+          }
+          if (batch.contains(_ProbeVerdict.ok)) break;
+          // Let the UI isolate breathe between batches.
+          await Future<void>.delayed(const Duration(milliseconds: 16));
+        }
         final deadIds = <String>{};
         final confirmedIds = <String>{};
         for (var i = 0; i < embedServers.length; i++) {
@@ -473,9 +500,9 @@ class StreamResolverService {
       await for (final chunk in streamed.stream
           .timeout(const Duration(milliseconds: 2500))) {
         bytes.addAll(chunk);
-        if (bytes.length >= 65536) break;
+        if (bytes.length >= 32768) break;
       }
-      final bodyText = String.fromCharCodes(bytes.take(65536));
+      final bodyText = String.fromCharCodes(bytes.take(32768));
       final candidates = TitleIdentityLogic.extractCandidates(bodyText);
       // Stream's own name (JSON-LD/video attrs) outvotes page
       // heading: heading "Inherit" + stream "Diary of Victoria"
@@ -499,6 +526,10 @@ class StreamResolverService {
       // minified JS, times 10 parallel probes on the UI isolate,
       // could saturate the main thread (details/player ANR).
       // Linear scan removes script/style blocks and tags.
+      // Title already confirmed: no need for the visible-text
+      // scan (ANR guard above). Markers only matter when the
+      // title check was inconclusive.
+      if (identity == TitleVerdict.match) return _ProbeVerdict.ok;
       final body = _visibleText(bodyText);
       const markers = [
         'media not found',

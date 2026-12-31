@@ -527,6 +527,61 @@ class AdBlockerService {
             !pathLower.endsWith('.html'));
   }
 
+  /// Provider player's own download page (Abdul screenshot
+  /// 2027-01-01: Ramayana Hindi Server 1 download-arrow opened
+  /// "VENUS / Moon direct download"). Only that button/page is
+  /// blocked; StreamMax's own Flutter Download feature and every
+  /// other player control (play/seek/volume/settings/language/
+  /// fullscreen) stay untouched. The active stream URL itself is
+  /// never blocked, so a server whose embed path legitimately
+  /// contains a download segment still loads.
+  static bool isProviderDownloadPageUrl(String rawUrl, String? activeUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return false;
+    }
+    if (activeUrl != null && rawUrl.trim() == activeUrl.trim()) {
+      return false;
+    }
+    final path = uri.path.toLowerCase();
+    final segments = path.split('/').where((e) => e.isNotEmpty).toList();
+    const downloadSegments = {
+      'download',
+      'downloads',
+      'direct-download',
+      'direct_download',
+      'download-page',
+      'get-download',
+    };
+    if (segments.any(downloadSegments.contains)) return true;
+    if (path.contains('direct-download') ||
+        path.contains('direct_download') ||
+        path.contains('/download-') ||
+        path.contains('/downloads-')) {
+      return true;
+    }
+    // VENUS / Moon direct-download page shape from the screenshot.
+    if ((path.contains('venus') || path.contains('moon')) &&
+        (path.contains('download') || path.contains('direct'))) {
+      return true;
+    }
+    final q = uri.query.toLowerCase();
+    return q.contains('action=download') ||
+        q.contains('download=1') ||
+        q.contains('download=true') ||
+        q.contains('type=download') ||
+        q.contains('mode=download');
+  }
+
+  // ANR guard (Wildwood Server 1 English, 2027-01-01): building
+  // this large script (trusted-domain interpolation over the whole
+  // config) on every page-started/page-finished injection put
+  // repeated string work on the UI isolate while the WebView was
+  // also loading. Cache per language + config version; the script
+  // itself is unchanged between injections of one load.
+  static String? _cachedAdBlockScript;
+  static String? _cachedAdBlockKey;
+
   /// JavaScript ad-blocker & fullscreen sync script injected into WebView.
   ///
   /// Runs in the main frame only (cross-origin player iframes cannot be
@@ -536,6 +591,19 @@ class AdBlockerService {
   /// and banners, notification prompts and untrusted link/form exits.
   /// In-iframe pre-roll ads remain the navigation delegate's job.
   static String buildAdBlockScript({required bool preferHindiAudio}) {
+    final cacheKey =
+        '${preferHindiAudio ? 'hi' : 'en'}|v${ServerConfigService.current.version}';
+    final cached = _cachedAdBlockScript;
+    if (cached != null && _cachedAdBlockKey == cacheKey) return cached;
+    final script = _buildAdBlockScriptUncached(
+        preferHindiAudio: preferHindiAudio);
+    _cachedAdBlockScript = script;
+    _cachedAdBlockKey = cacheKey;
+    return script;
+  }
+
+  static String _buildAdBlockScriptUncached(
+      {required bool preferHindiAudio}) {
     return '''
       (function() {
         // Lock the popup/dialog entry points so a later ad script
@@ -768,6 +836,105 @@ class AdBlockerService {
                     (typeof el.className === 'string') ? el.className : '');
           } catch(e) { return false; }
         };
+        // Provider player's own download button (Abdul screenshot
+        // 2027-01-01: small download-arrow at top of Ramayana
+        // Hindi Server 1 opened "VENUS / Moon direct download").
+        // Hide + click-disable ONLY that control. Play/pause,
+        // seek, volume, settings, language and fullscreen are
+        // never matched: a match needs download wording in the
+        // label/title/id/class/href, or an exact "download" text,
+        // on a small button-like element holding no video/iframe
+        // and no other buttons. StreamMax's own Download is
+        // Flutter UI, never in this DOM.
+        var isProviderDownloadControl = function(el) {
+          try {
+            if (!el || !el.tagName) return false;
+            var tag = el.tagName;
+            var role = (el.getAttribute &&
+                el.getAttribute('role')) || '';
+            var buttonLike = tag === 'BUTTON' || tag === 'A' ||
+                tag === 'INPUT' || role === 'button' ||
+                (el.hasAttribute && el.hasAttribute('onclick'));
+            if (!buttonLike) return false;
+            if (el.querySelector &&
+                el.querySelector('video, iframe, select, textarea')) {
+              return false;
+            }
+            if (el.querySelectorAll &&
+                el.querySelectorAll('button').length > 0 &&
+                tag !== 'BUTTON') return false;
+            var label = [
+              el.getAttribute && el.getAttribute('aria-label'),
+              el.getAttribute && el.getAttribute('title'),
+              el.getAttribute && el.getAttribute('data-title'),
+              el.getAttribute && el.getAttribute('data-tooltip'),
+              el.id || '',
+              (typeof el.className === 'string') ? el.className : ''
+            ].join(' ').toLowerCase();
+            var href = ((el.getAttribute &&
+                el.getAttribute('href')) || '').toLowerCase();
+            var txt = (el.textContent || '').trim().toLowerCase();
+            var iconMark = '';
+            if (el.querySelector) {
+              var icon = el.querySelector(
+                  'svg, i, img, [class*="icon"]');
+              if (icon) {
+                iconMark = [
+                  icon.getAttribute && icon.getAttribute('class'),
+                  icon.getAttribute && icon.getAttribute('data-icon'),
+                  icon.getAttribute && icon.getAttribute('aria-label'),
+                  icon.getAttribute && icon.getAttribute('title'),
+                  icon.getAttribute && icon.getAttribute('alt')
+                ].join(' ').toLowerCase();
+              }
+            }
+            var hasDownloadAttr = !!(el.hasAttribute &&
+                el.hasAttribute('download'));
+            var labelHit = label.indexOf('download') !== -1 ||
+                iconMark.indexOf('download') !== -1;
+            var hrefHit = href.indexOf('/download') !== -1 ||
+                href.indexOf('download=') !== -1 ||
+                href.indexOf('direct-download') !== -1 ||
+                href.indexOf('direct_download') !== -1 ||
+                ((href.indexOf('venus') !== -1 ||
+                  href.indexOf('moon') !== -1) &&
+                 href.indexOf('download') !== -1);
+            var textHit = txt === 'download' ||
+                txt === 'direct download' ||
+                txt.indexOf('download ') === 0 && txt.length <= 24;
+            if (!hasDownloadAttr && !labelHit && !hrefHit &&
+                !textHit) return false;
+            // Small control only: never hide a page section or a
+            // whole control bar that merely mentions download.
+            var r = el.getBoundingClientRect ?
+                el.getBoundingClientRect() : null;
+            if (r && (r.width > 280 || r.height > 110)) return false;
+            return true;
+          } catch(e) { return false; }
+        };
+        var disableProviderDownloadControls = function() {
+          try {
+            var els = document.querySelectorAll(
+                'a, button, input, [role="button"], [onclick]');
+            for (var di = 0; di < els.length && di < 600; di++) {
+              var del2 = els[di];
+              if (!isProviderDownloadControl(del2)) continue;
+              del2.setAttribute('data-sm-download-blocked', '1');
+              del2.setAttribute('aria-hidden', 'true');
+              del2.setAttribute('tabindex', '-1');
+              try { del2.disabled = true; } catch(e) {}
+              if (del2.style) {
+                del2.style.display = 'none';
+                del2.style.pointerEvents = 'none';
+                del2.style.visibility = 'hidden';
+              }
+              if (del2.removeAttribute) {
+                del2.removeAttribute('href');
+                del2.removeAttribute('onclick');
+              }
+            }
+          } catch(e) {}
+        };
         // A container holding the video or real player controls is
         // never removed, whatever else it also holds.
         var holdsPlayer = function(el) {
@@ -909,6 +1076,7 @@ class AdBlockerService {
             // desktop/zoomed viewport made the picture shake and
             // zoom on rotation.
             normalizeViewport();
+            disableProviderDownloadControls();
             // ANR guard (Abdul 2026-12-30, English Server 1
             // "StreamMax isn't responding"): cleanup removes/
             // hides nodes, which fired the MutationObserver,
@@ -919,7 +1087,7 @@ class AdBlockerService {
             var smNow = Date.now();
             if (window.__smCleanupRunning ||
                 (window.__smCleanupLast &&
-                 smNow - window.__smCleanupLast < 900)) return;
+                 smNow - window.__smCleanupLast < 1200)) return;
             window.__smCleanupRunning = true;
             window.__smCleanupLast = smNow;
             // Provider in-player preroll (Abdul 2026-12-30):
@@ -933,7 +1101,7 @@ class AdBlockerService {
               var smAdEls = document.querySelectorAll(
                   'button, a, div, span');
               var smAdSeen = false;
-              for (var ae = 0; ae < smAdEls.length && ae < 1200; ae++) {
+              for (var ae = 0; ae < smAdEls.length && ae < 500; ae++) {
                 var ael = smAdEls[ae];
                 if (!ael.getBoundingClientRect) continue;
                 var atxt = (ael.textContent || '').trim().toLowerCase();
@@ -1004,6 +1172,16 @@ class AdBlockerService {
                 'a[href*="revenuecpmgate"], a[href*="smartlink"],' +
                 'a[href*="linkvertise"], a[href*="lootlinks"],' +
                 'a[href*="pyppo"], a[href*="inkvm"],' +
+                'a[download],' +
+                'button[aria-label*="download" i],' +
+                'a[aria-label*="download" i],' +
+                '[role="button"][aria-label*="download" i],' +
+                'button[title*="download" i],' +
+                'a[title*="download" i],' +
+                'button[class*="download" i],' +
+                'a[class*="download" i],' +
+                'button[id*="download" i],' +
+                'a[id*="download" i],' +
                 '.ima-ad-container, [class*="ima-ad"],' +
                 '[id*="ima-ad"], .videoAdUi, .ytp-ad-module' +
                 '{display:none !important;}';
@@ -1076,7 +1254,7 @@ class AdBlockerService {
               var dlgCards = document.querySelectorAll(
                   'dialog, [role="dialog"], [role="alertdialog"], ' +
                   'div, section, aside');
-              for (var dc = 0; dc < dlgCards.length && dc < 900; dc++) {
+              for (var dc = 0; dc < dlgCards.length && dc < 450; dc++) {
                 var del = dlgCards[dc];
                 if (!del.parentElement || del === document.body) continue;
                 if (del.querySelector &&
@@ -1565,7 +1743,7 @@ class AdBlockerService {
         // cleanupAds itself makes) into one scheduled pass.
         if (!window.__smAdCleanup) {
           window.__smAdCleanup = true;
-          setInterval(cleanupAds, 3000);
+          setInterval(cleanupAds, 4000);
           try {
             var adScheduled = false;
             var adObserver = new MutationObserver(function() {
@@ -1574,7 +1752,7 @@ class AdBlockerService {
               setTimeout(function() {
                 adScheduled = false;
                 cleanupAds();
-              }, 800);
+              }, 1200);
             });
             var startObserving = function() {
               if (document.body) {
@@ -1597,8 +1775,31 @@ class AdBlockerService {
           // popunder layers often fire on press, not on click.
           // Only the pure-catcher / fake-play shapes absorb; real
           // controls, links and the video are never touched here.
+          var absorbDownloadPress = function(e) {
+            try {
+              var node = e.target;
+              for (var depth = 0; node && depth < 6; depth++) {
+                if (node === document.body ||
+                    node === document.documentElement) break;
+                if (isProviderDownloadControl(node) ||
+                    (node.getAttribute &&
+                     node.getAttribute('data-sm-download-blocked'))) {
+                  disableProviderDownloadControls();
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.stopImmediatePropagation) {
+                    e.stopImmediatePropagation();
+                  }
+                  return true;
+                }
+                node = node.parentElement;
+              }
+            } catch(err) {}
+            return false;
+          };
           var absorbOverlayPress = function(e) {
             try {
+              if (absorbDownloadPress(e)) return true;
               var node = e.target;
               for (var depth = 0; node && depth < 6; depth++) {
                 if (node === document.body ||

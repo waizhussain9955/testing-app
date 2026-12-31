@@ -222,6 +222,15 @@ class _PlayerScreenState extends State<PlayerScreen>
   String? _lastErrorReason;
   Timer? _loadWatchdogTimer;
   bool _streamingSetupDone = false;
+  // ANR guard (Wildwood Server 1 English, 2027-01-01): the
+  // ad-block script was injected on page-started AND
+  // page-finished of the same load, each time re-running the
+  // full cleanup scan in the WebView while probes + player load
+  // were also running. Remember the last injection per load so
+  // the duplicate finished-injection is skipped; the script's
+  // own interval/observer keeps cleaning later DOM changes.
+  int _lastAdInjectToken = -1;
+  DateTime? _lastAdInjectAt;
   // Progress-aware watchdog (Abdul 2026-12-31): a blind clock
   // switched server just as the video was about to play, and
   // a dead server ate the full cap. Now: no progress = early
@@ -1364,9 +1373,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       final setupLoadToken = _activeLoadToken;
       // Abdul speed plan (2027-01-01): parallel availability
       // check jaldi shuru ho taake pehla playable foran mile.
-      // Player pehle hi load ho raha hai; probe sirf 700ms baad
+      // Player pehle hi load ho raha hai; probe sirf 1200ms baad
       // background mein chalta hai, screen block nahi karta.
-      await Future<void>.delayed(const Duration(milliseconds: 700));
+      // ANR guard: 700ms par probes WebView ke pehle load se
+      // takra rahe thay (Wildwood hang); 1200ms par player ko
+      // pehla frame mil jata hai, speed par farq nahi padta.
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
       if (!mounted ||
           _activeLoadToken != setupLoadToken ||
           _playbackStarted ||
@@ -2762,6 +2774,18 @@ class _PlayerScreenState extends State<PlayerScreen>
                 '[Player] Blocked local-file navigation: ${request.url}');
             return NavigationDecision.prevent;
           }
+          // Provider download button/page (Abdul screenshot
+          // 2027-01-01, Ramayana Hindi Server 1 download-arrow
+          // -> VENUS/Moon direct download): never leave the
+          // movie for it, main frame or subframe. Just prevent;
+          // no fallback, the playing/loading movie stays, and
+          // StreamMax's own Download feature is unaffected.
+          if (AdBlockerService.isProviderDownloadPageUrl(
+              request.url, _activeStreamCleanUrl)) {
+            debugPrint(
+                '[AdBlocker] Blocked provider download page: ${request.url}');
+            return NavigationDecision.prevent;
+          }
           // Navigation lock (round 4): a provider logo/home link
           // must never replace the embed with its homepage
           // (APIPlayer screenshot 2026-12-29), main frame or iframe.
@@ -2827,6 +2851,15 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _injectAdBlocker() {
+    final now = DateTime.now();
+    final last = _lastAdInjectAt;
+    if (_lastAdInjectToken == _activeLoadToken &&
+        last != null &&
+        now.difference(last) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastAdInjectToken = _activeLoadToken;
+    _lastAdInjectAt = now;
     _webController
         .runJavaScript(
           AdBlockerService.buildAdBlockScript(preferHindiAudio: _isHindiAudio),
