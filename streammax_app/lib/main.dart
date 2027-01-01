@@ -568,6 +568,45 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
 /// Fully Functional Real Persistent Downloads Tab
 class RealDownloadsTab extends StatelessWidget {
+  /// Finding 292: display order only — active downloads first so
+  /// progress/pause is visible without scrolling past old completed
+  /// items. Storage order is untouched (queue order stays intact):
+  /// downloading/resolving, then queued (original order), then
+  /// paused/failed/cancelled newest first, completed last newest
+  /// first. Dart's sort is not stable, so the original index is the
+  /// tie-breaker.
+  static int _downloadRank(DownloadItem item) {
+    if (item.isCompleted ||
+        item.status == DownloadStatus.completed) {
+      return 4;
+    }
+    if (item.status == DownloadStatus.downloading ||
+        item.status == DownloadStatus.resolving) {
+      return 0;
+    }
+    if (item.status == DownloadStatus.queued) return 1;
+    // Paused / failed / cancelled.
+    return 2;
+  }
+
+  static List<DownloadItem> _sortedDownloads(
+      List<DownloadItem> downloads) {
+    final indexed = <(int, DownloadItem)>[
+      for (var i = 0; i < downloads.length; i++) (i, downloads[i]),
+    ];
+    indexed.sort((a, b) {
+      final rankA = _downloadRank(a.$2);
+      final rankB = _downloadRank(b.$2);
+      if (rankA != rankB) return rankA.compareTo(rankB);
+      // Active/queued keep their original (queue) order; the rest
+      // show newest first.
+      return rankA <= 1
+          ? a.$1.compareTo(b.$1)
+          : b.$1.compareTo(a.$1);
+    });
+    return [for (final entry in indexed) entry.$2];
+  }
+
   /// Finding 103: Retry/Resume results were ignored, so a
   /// Wi-Fi-only block (or any failure) happened silently.
   Future<void> _retryOrResume(
@@ -815,6 +854,7 @@ class RealDownloadsTab extends StatelessWidget {
             );
           }
 
+          final sortedDownloads = _sortedDownloads(downloads);
           return Column(
               children: [
                 // Finding 74: stop a running season queue / cancel
@@ -856,16 +896,11 @@ class RealDownloadsTab extends StatelessWidget {
                     ),
                   ),
                 Expanded(
-                  child: Builder(builder: (context) {
-                    // Finding 292: active/newest downloads on top,
-                    // completed below; stored order untouched.
-                    final ordered =
-                        orderedDownloadsForDisplay(downloads);
-                    return ListView.builder(
+                  child: ListView.builder(
               padding: const EdgeInsets.all(12),
-            itemCount: ordered.length,
+            itemCount: sortedDownloads.length,
             itemBuilder: (context, idx) {
-              final item = ordered[idx];
+              final item = sortedDownloads[idx];
               final movie = item.movie;
 
               return Container(
@@ -1049,8 +1084,7 @@ class RealDownloadsTab extends StatelessWidget {
                 ),
               );
             },
-                    );
-                  }),
+                  ),
                 ),
               ],
             );
