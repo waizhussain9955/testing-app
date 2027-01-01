@@ -17,6 +17,10 @@ const _base = 'https://api.themoviedb.org/3';
 const _img = 'https://image.tmdb.org/t/p/w342';
 const _backdrop = 'https://image.tmdb.org/t/p/w780';
 const _red = Color(0xFFF00012);
+// Keep in sync with pubspec.yaml version (1.0.2+3) and tv_version.json.
+// A mismatch here is what makes the update popup loop.
+const _tvVersionCode = 3;
+const _tvVersionName = '1.0.2';
 const _bg = Color(0xFF050505);
 
 void logTv(String name, [Map<String, Object>? params]) {
@@ -74,7 +78,7 @@ class StreamMaxTvApp extends StatelessWidget {
           final scale = (w / 1600).clamp(0.42, 1.0);
           return MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
-            child: child!,
+            child: Stack(children: [child!, const Positioned.fill(child: TvAdOverlay())]),
           );
         },
         home: const SplashScreen(),
@@ -195,26 +199,52 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
   Future<void> _checkUpdate() async {
-    try {
-      final r = await http.get(Uri.parse(
-        'https://raw.githubusercontent.com/waizhussain9955/movie-app/main/tv_version.json'))
-        .timeout(const Duration(seconds: 10));
-      if (r.statusCode != 200 || !mounted) return;
-      final j = json.decode(r.body) as Map<String, dynamic>;
-      final code = (j['version_code'] as num?)?.toInt() ?? 1;
-      const currentCode = 3;
-      if (code <= currentCode) return;
-      await showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => _UpdateDialog(
-          title: (j['update_title'] ?? 'New update available').toString(),
-          versionName: (j['version_name'] ?? '').toString(),
-          changelog: (j['changelog'] ?? '').toString(),
-          apkUrl: (j['apk_url'] ?? '').toString(),
-        ),
-      );
-    } catch (_) {}
+    // 9771.help first (future home), then testing, then legacy.
+    // A bad/mismatched file must never loop the popup: code must
+    // be newer, name must differ from installed, APK link must be
+    // https on a trusted host.
+    const urls = [
+      'https://9771.help/tv_version.json',
+      'https://raw.githubusercontent.com/waizhussain9955/testing-app/main/tv_version.json',
+      'https://raw.githubusercontent.com/waizhussain9955/movie-app/main/tv_version.json',
+    ];
+    for (final url in urls) {
+      try {
+        final r = await http.get(Uri.parse(url))
+            .timeout(const Duration(seconds: 6));
+        if (r.statusCode != 200 || !mounted) continue;
+        final decoded = json.decode(r.body);
+        if (decoded is! Map<String, dynamic>) continue;
+        final rawCode = decoded['version_code'];
+        if (rawCode is! num || !rawCode.isFinite) continue;
+        final code = rawCode.toInt();
+        final name = (decoded['version_name'] ?? '').toString().trim();
+        final apkUrl = (decoded['apk_url'] ?? '').toString().trim();
+        final apkUri = Uri.tryParse(apkUrl);
+        const trusted = {
+          '9771.help', 'www.9771.help', 'github.com',
+          'release-assets.githubusercontent.com',
+        };
+        if (code <= _tvVersionCode || code > _tvVersionCode + 100) continue;
+        if (name.isEmpty || name == _tvVersionName) continue;
+        if (apkUri == null || apkUri.scheme != 'https' ||
+            !trusted.contains(apkUri.host)) continue;
+        if (!mounted) return;
+        await showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => _UpdateDialog(
+            title: (decoded['update_title'] ?? 'New update available').toString(),
+            versionName: name,
+            changelog: (decoded['changelog'] ?? '').toString(),
+            apkUrl: apkUrl,
+          ),
+        );
+        return;
+      } catch (_) {
+        continue;
+      }
+    }
   }
   Future<List<(String, List<TitleItem>)>> _load() async {
     final data = await Future.wait([
@@ -859,7 +889,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   static const _trusted = [
     'vidlink.pro', 'vidsrc.to', 'vidsrc.buzz', 'vidsrc.net', 'play4u.org', 'hdplay4u.tv',
     'cloudnestra.com', 'prorcp.com', 'jwplayer.com', 'jwplatform.com', 'cdn.jsdelivr.net',
-    'google.com', 'gstatic.com', 'cloudflare.com', 'cloudfront.net', 'akamaized.net',
+    'gstatic.com', 'cloudfront.net', 'akamaized.net',
   ];
 
   /// Existing player/CDN hosts plus every visible server host from
@@ -874,7 +904,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     ..setNavigationDelegate(NavigationDelegate(
       onNavigationRequest: (req) {
         final host = Uri.tryParse(req.url)?.host ?? '';
-        final ok = _allowedHosts.any((d) => host == d || host.endsWith('.$d')) || host.contains('player') || host.contains('embed') || host.contains('stream') || host.contains('cdn');
+        // Exact host or subdomain only. Generic words like
+        // player/embed/stream/cdn must never allow a host, or a
+        // provider ad page with such a name could enter.
+        final ok = host.isNotEmpty &&
+            _allowedHosts.any((d) => host == d || host.endsWith('.$d'));
         return ok ? NavigationDecision.navigate : NavigationDecision.prevent;
       },
       onPageFinished: (_) => _controller.runJavaScript(r'''
@@ -895,9 +929,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
             var goodHosts = GOODHOSTSVALUE;
             document.querySelectorAll('iframe').forEach(function(f){
               var src = (f.src || '').toLowerCase();
-              var good = goodHosts.some(function(h){ return src.includes(h); }) ||
-                         src.includes('vidlink') || src.includes('vidsrc') || src.includes('play4u') ||
-                         src.includes('cloudnestra') || src.includes('prorcp');
+              var host = '';
+              try { host = new URL(src, location.href).hostname; } catch(e) {}
+              var good = host && goodHosts.some(function(h){
+                return host === h || host.endsWith('.' + h);
+              });
               if (!good) f.remove();
             });
             document.querySelectorAll('a[target="_blank"], a[href^="http"]').forEach(function(a){

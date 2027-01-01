@@ -169,10 +169,14 @@ No app update for switches or unit ids.
   AdMob unit ids in `unitIds.banner` / `unitIds.interstitial`,
   set `enabled: true`. `banner` / `interstitial` switch each
   format; `interstitialCooldownMinutes` (default 10) caps the
-  full-screen ad. The banner never takes remote focus.
-  Schedule: `ads.tv.schedule` likho, warna shared
-  `ads.mobile.schedule` (20/70 minute, max 2) TV par bhi lagega
-  jab TV ads on hon; player ke beech ad nahi ayega.
+  full-screen ad. Schedule alag hai: sirf `ads.tv.schedule`
+  (20/70 minute, max 2), mobile schedule TV ko on nahi karega;
+  player ke beech ad nahi ayega. Har ad khud seconds mein band
+  hota hai: `autoDismissSeconds` (default 15),
+  `bannerAutoDismissSeconds` (default 30, phir
+  `bannerRepeatSeconds` default 60 baad wapas), aur
+  `schedule.autoDismissSeconds` (default 15). Remote OK/Back
+  se bhi band hota hai aur focus wahi wapas jata hai jahan tha.
   **One-time limit:** the TV AdMob App ID must be added in
   `streammax_tv/android/app/src/main/AndroidManifest.xml` in one
   build first (marked in that file). The backend cannot change

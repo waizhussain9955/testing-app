@@ -185,7 +185,17 @@ class AdsService {
       if (!shown) finish();
     });
     try {
-      await ad.show(onUserEarnedReward: (_, __) {});
+      await ad.show(onUserEarnedReward: (_, __) {
+        // Abdul condition: reward complete honay par ad khud
+        // khatam ho jaye. AdMob full-screen ad ko code se band
+        // karne nahi deta (close user ko hi dabana parta hai),
+        // is liye reward milte hi 2 second mein flow khud aage
+        // barh jata hai: ad dispose ho jata hai aur download
+        // shuru ho jata hai, user close dabaye ya na dabaye.
+        // Reward na mile to kuch nahi hota, user close karke
+        // aage barh sakta hai jaisa pehle tha.
+        Timer(const Duration(seconds: 2), finish);
+      });
     } catch (_) {
       finish();
     }
@@ -337,7 +347,11 @@ extension AdsServiceFormats on AdsService {
       if (!shown) finish();
     });
     try {
-      ad.show(onUserEarnedReward: (_, __) {}).catchError((_) async {
+      ad.show(onUserEarnedReward: (_, __) {
+        // Reward complete: 2 second mein khud khatam (upar wali
+        // wajah), close dabana lazmi nahi.
+        Timer(const Duration(seconds: 2), finish);
+      }).catchError((_) async {
         finish();
       });
     } catch (_) {

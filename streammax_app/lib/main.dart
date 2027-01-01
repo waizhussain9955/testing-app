@@ -856,11 +856,16 @@ class RealDownloadsTab extends StatelessWidget {
                     ),
                   ),
                 Expanded(
-                  child: ListView.builder(
+                  child: Builder(builder: (context) {
+                    // Finding 292: active/newest downloads on top,
+                    // completed below; stored order untouched.
+                    final ordered =
+                        orderedDownloadsForDisplay(downloads);
+                    return ListView.builder(
               padding: const EdgeInsets.all(12),
-            itemCount: downloads.length,
+            itemCount: ordered.length,
             itemBuilder: (context, idx) {
-              final item = downloads[idx];
+              final item = ordered[idx];
               final movie = item.movie;
 
               return Container(
@@ -1044,7 +1049,8 @@ class RealDownloadsTab extends StatelessWidget {
                 ),
               );
             },
-                  ),
+                    );
+                  }),
                 ),
               ],
             );

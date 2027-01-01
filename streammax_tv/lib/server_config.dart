@@ -106,6 +106,10 @@ class TvAdsConfig {
   final bool scheduleEnabled;
   final List<int> scheduleAdTimesMinutes;
   final int scheduleMaxAdsPerSession;
+  final int autoDismissSeconds;
+  final int bannerAutoDismissSeconds;
+  final int bannerRepeatSeconds;
+  final int scheduleAutoDismissSeconds;
 
   const TvAdsConfig({
     this.enabled = false,
@@ -117,6 +121,10 @@ class TvAdsConfig {
     this.scheduleEnabled = false,
     this.scheduleAdTimesMinutes = const [20, 70],
     this.scheduleMaxAdsPerSession = 2,
+    this.autoDismissSeconds = 15,
+    this.bannerAutoDismissSeconds = 30,
+    this.bannerRepeatSeconds = 60,
+    this.scheduleAutoDismissSeconds = 15,
   });
 
   static const TvAdsConfig defaults = TvAdsConfig();
@@ -125,7 +133,7 @@ class TvAdsConfig {
   bool get interstitialOn =>
       enabled && interstitial && interstitialUnitId.isNotEmpty;
   bool get anyOn => bannerOn || interstitialOn;
-  bool get scheduleOn => scheduleEnabled && interstitialOn;
+  bool get scheduleOn => scheduleEnabled && (bannerOn || interstitialOn);
 
   static TvAdsConfig tryParse(Object? rawAds) {
     try {
@@ -144,10 +152,9 @@ class TvAdsConfig {
       }
 
       final cooldown = tv['interstitialCooldownMinutes'];
-      final mobile = rawAds['mobile'];
-      final scheduleRaw = tv['schedule'] is Map
-          ? tv['schedule']
-          : (mobile is Map ? mobile['schedule'] : null);
+      // TV schedule is separate: ads.tv.schedule only. Mobile
+      // schedule must never switch TV ads on by itself.
+      final scheduleRaw = tv['schedule'];
       final schedule = scheduleRaw is Map ? scheduleRaw : const {};
       final rawTimes = schedule['adTimesMinutes'];
       final times = <int>[];
@@ -162,6 +169,8 @@ class TvAdsConfig {
       }
       final effectiveTimes = times.isEmpty ? const [20, 70] : times;
       final rawMax = schedule['maxAdsPerSession'];
+      int seconds(Object? v, int fallback, int lo, int hi) =>
+          v is num && v.isFinite ? v.toInt().clamp(lo, hi) : fallback;
       return TvAdsConfig(
         enabled: flag('enabled', false),
         banner: flag('banner', true),
@@ -176,6 +185,15 @@ class TvAdsConfig {
         scheduleMaxAdsPerSession: rawMax is num
             ? rawMax.toInt().clamp(0, effectiveTimes.length)
             : effectiveTimes.length,
+        autoDismissSeconds:
+            seconds(tv['autoDismissSeconds'], 15, 5, 120),
+        bannerAutoDismissSeconds:
+            seconds(tv['bannerAutoDismissSeconds'], 30, 5, 300),
+        bannerRepeatSeconds:
+            seconds(tv['bannerRepeatSeconds'], 60, 10, 3600),
+        scheduleAutoDismissSeconds:
+            seconds(schedule['autoDismissSeconds'],
+                seconds(tv['autoDismissSeconds'], 15, 5, 120), 5, 120),
       );
     } catch (_) {
       return defaults;
@@ -565,6 +583,9 @@ class TvServerConfig {
 class TvServerConfigService {
   static const String configUrl =
       'https://raw.githubusercontent.com/waizhussain9955/testing-app/main/servers.json';
+  static const String mirrorConfigUrl =
+      'https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json';
+  static const List<String> configUrls = [configUrl, mirrorConfigUrl];
   static const String _cacheKey = 'tv_servers_config_v1';
   static const String _cacheAtKey = 'tv_servers_config_at_v1';
   static const Duration _maxCacheAge = Duration(days: 7);
@@ -611,23 +632,48 @@ class TvServerConfigService {
         }
       } catch (_) {}
       try {
-        final res = await http
-            .get(Uri.parse(configUrl))
-            .timeout(const Duration(seconds: 4));
-        if (res.statusCode == 200) {
-          final parsed = TvServerConfig.tryParse(res.body);
-          if (parsed != null && parsed.version >= _current.version) {
-            _current = parsed;
-            fetchSucceeded = true;
-            try {
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.setString(_cacheKey, res.body);
-              await prefs.setInt(
-                _cacheAtKey,
-                DateTime.now().millisecondsSinceEpoch,
-              );
-            } catch (_) {}
+        // Raw + mirror in parallel: one dead address must not leave
+        // TV on stale cache/defaults. Highest version wins; raw
+        // (first) wins a tie so a lagging mirror cannot overwrite.
+        Future<(int, String, TvServerConfig)?> fetchOne(
+            int index, String url) async {
+          try {
+            final res = await http
+                .get(Uri.parse(url))
+                .timeout(const Duration(seconds: 4));
+            if (res.statusCode != 200) return null;
+            final parsed = TvServerConfig.tryParse(res.body);
+            if (parsed == null) return null;
+            return (index, res.body, parsed);
+          } catch (_) {
+            return null;
           }
+        }
+
+        final results = await Future.wait([
+          for (var i = 0; i < configUrls.length; i++)
+            fetchOne(i, configUrls[i]),
+        ]);
+        (int, String, TvServerConfig)? best;
+        for (final r in results) {
+          if (r == null) continue;
+          if (best == null ||
+              r.$3.version > best.$3.version ||
+              (r.$3.version == best.$3.version && r.$1 < best.$1)) {
+            best = r;
+          }
+        }
+        if (best != null && best.$3.version >= _current.version) {
+          _current = best.$3;
+          fetchSucceeded = true;
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_cacheKey, best.$2);
+            await prefs.setInt(
+              _cacheAtKey,
+              DateTime.now().millisecondsSinceEpoch,
+            );
+          } catch (_) {}
         }
       } catch (_) {}
     } finally {

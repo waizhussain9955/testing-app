@@ -14,13 +14,14 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- AdMob: TV App ID yahan ek build mein lagana hai, phir
-             ads backend (servers.json ads.tv) se on/off honge.
-             Backend se App ID nahi badalti. App ID lagaye baghair
-             ads.tv enabled true mat karo.
-        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY" />
-        -->
+        <!-- AdMob App ID: Abdul apna TV App ID yahan ek build mein
+             lagaye ga, phir ads backend (servers.json ads.tv) se
+             on/off honge. Backend se App ID nahi badalti. App ID
+             lagaye baghair ads.tv enabled true mat karo, warna
+             ads load nahi honge. Koi fake/placeholder ID yahan
+             nahi rakhi gayi taake ghalti se on na ho jaye.
+             Lagane ka tareeqa: meta-data com.google.android.gms.ads.APPLICATION_ID
+             apni asal ca-app-pub-...~... value ke saath yahan add karo. -->
         <meta-data android:name="flutterEmbedding" android:value="2" />
     <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />

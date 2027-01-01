@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "updated": "2027-01-01",
   "note": "StreamMax backend plan (Abdul 2027-01-01): ek hi backend, do categories. Hindi category pehle (Play4u, VidSrc.pk, Vidrift...), English category pehle (VidLink FETCHING wala, VidSrc.pk, Vidrift...). Details mein jo language select ho, us category ke servers pehle try honge, phir dusri category ke saare servers bhi search/backup mein ayenge, taake movie jahan mile foran chal jaye. Player Change Server mein takreeban 10 servers. Naam app mein chhupe. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
   "backend": {
@@ -32,6 +32,16 @@
       "banner": true,
       "interstitial": true,
       "interstitialCooldownMinutes": 10,
+      "autoDismissSeconds": 15,
+      "bannerAutoDismissSeconds": 30,
+      "bannerRepeatSeconds": 60,
+      "schedule": {
+        "enabled": false,
+        "adTimesMinutes": [20, 70],
+        "maxAdsPerSession": 2,
+        "autoDismissSeconds": 15,
+        "note": "TV schedule alag hai, mobile schedule se TV on nahi hoga. Abdul apna ad de to enabled true karo. Ad seconds mein khud band ho jayega, remote OK/Back se bhi band hoga, player ke beech nahi ayega."
+      },
       "unitIds": {
         "banner": "",
         "interstitial": ""

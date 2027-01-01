@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,11 +12,13 @@ import 'server_config.dart';
 /// Safety rules so remote focus and current behaviour never break:
 /// - Default OFF with no unit ids: nothing initialises, nothing
 ///   shows, layout is identical to before.
-/// - The banner sits outside the focus tree (ExcludeFocus +
-///   IgnorePointer), so D-pad navigation can never land on it.
-/// - Interstitial shows at most once per cooldown (backend-set,
-///   default 10 minutes, persisted across restarts) and only when
-///   one is already loaded; it never blocks navigation.
+/// - Every ad auto-dismisses in backend-set seconds
+///   (autoDismissSeconds / bannerAutoDismissSeconds /
+///   schedule.autoDismissSeconds), because on TV the user may not
+///   be able to reach a close button. Remote OK/Back also closes
+///   the in-app overlay, and focus returns to where it was.
+/// - Ads never show while the player is active; a scheduled ad
+///   waits until playback closes.
 /// - The AdMob App ID must be in AndroidManifest (one build);
 ///   the backend controls switches and unit ids only.
 class TvAds {
@@ -32,6 +35,14 @@ class TvAds {
   bool _scheduleStarted = false;
   int _scheduledShown = 0;
   final List<Timer> _scheduleTimers = [];
+  Timer? _autoDismissTimer;
+  FocusNode? _focusBeforeAd;
+
+  /// In-app full-screen ad overlay state (scheduled/interstitial
+  /// when a banner unit is configured). Null = no overlay.
+  final ValueNotifier<BannerAd?> overlayAd = ValueNotifier(null);
+  final ValueNotifier<int> overlaySecondsLeft = ValueNotifier(0);
+  Timer? _overlayTimer;
 
   TvAdsConfig get _ads => TvServerConfigService.current.ads;
 
@@ -49,6 +60,18 @@ class TvAds {
       return false;
     } finally {
       _initialising = false;
+    }
+  }
+
+  void _rememberFocus() {
+    _focusBeforeAd = FocusManager.instance.primaryFocus;
+  }
+
+  void _restoreFocus() {
+    final node = _focusBeforeAd;
+    _focusBeforeAd = null;
+    if (node != null && node.canRequestFocus) {
+      node.requestFocus();
     }
   }
 
@@ -81,9 +104,8 @@ class TvAds {
     });
   }
 
-  /// Backend schedule (ads.tv.schedule, else shared
-  /// ads.mobile.schedule): e.g. 20 and 70 minutes, max 2.
-  /// Ships disabled; timers only, no focus or layout change.
+  /// Backend schedule (ads.tv.schedule only, separate from mobile):
+  /// e.g. 20 and 70 minutes, max 2. Ships disabled.
   void startSchedule() {
     if (_scheduleStarted) return;
     _scheduleStarted = true;
@@ -102,14 +124,78 @@ class TvAds {
     });
   }
 
-  /// Fire-and-forget: shows only a ready ad past its cooldown.
+  void closeOverlay() {
+    _overlayTimer?.cancel();
+    _overlayTimer = null;
+    final ad = overlayAd.value;
+    overlayAd.value = null;
+    overlaySecondsLeft.value = 0;
+    _showing = false;
+    ad?.dispose();
+    _restoreFocus();
+    preloadInterstitial();
+  }
+
+  Future<void> _showOverlay({required bool scheduled}) async {
+    final ok = await ensureInitialised();
+    if (!ok || playerActive) {
+      _showing = false;
+      return;
+    }
+    _rememberFocus();
+    late final BannerAd ad;
+    ad = BannerAd(
+      adUnitId: _ads.bannerUnitId,
+      size: AdSize.leaderboard,
+      request: const AdRequest(),
+      listener: BannerAdListener(
+        onAdLoaded: (_) {
+          if (playerActive) {
+            ad.dispose();
+            _showing = false;
+            return;
+          }
+          overlayAd.value = ad;
+          var left = scheduled
+              ? _ads.scheduleAutoDismissSeconds
+              : _ads.autoDismissSeconds;
+          overlaySecondsLeft.value = left;
+          if (scheduled) _scheduledShown++;
+          SharedPreferences.getInstance()
+              .then((prefs) => prefs.setInt(
+                    'tv_ad_last_interstitial',
+                    DateTime.now().millisecondsSinceEpoch,
+                  ))
+              .catchError((_) => false);
+          _overlayTimer?.cancel();
+          _overlayTimer =
+              Timer.periodic(const Duration(seconds: 1), (timer) {
+            left--;
+            overlaySecondsLeft.value = left;
+            if (left <= 0) closeOverlay();
+          });
+        },
+        onAdFailedToLoad: (failedAd, _) {
+          failedAd.dispose();
+          _showing = false;
+        },
+      ),
+    );
+    ad.load();
+  }
+
+  /// Fire-and-forget: shows only a ready ad past its cooldown,
+  /// never over the player, always auto-dismissing in seconds.
   Future<void> maybeShowInterstitial({bool scheduled = false}) async {
-    if (!_ads.interstitialOn || _showing) return;
-    if (scheduled && playerActive) {
-      // Never interrupt playback: retry lightly until player closes.
-      Timer(const Duration(seconds: 60), () {
-        if (_ads.scheduleOn) maybeShowInterstitial(scheduled: true);
-      });
+    if (_showing || overlayAd.value != null) return;
+    if (!scheduled && !_ads.interstitialOn && !_ads.bannerOn) return;
+    if (scheduled && !_ads.scheduleOn) return;
+    if (playerActive) {
+      if (scheduled) {
+        Timer(const Duration(seconds: 60), () {
+          if (_ads.scheduleOn) maybeShowInterstitial(scheduled: true);
+        });
+      }
       return;
     }
     try {
@@ -125,6 +211,14 @@ class TvAds {
         }
       }
     } catch (_) {}
+    if (playerActive) return;
+    _showing = true;
+    // In-app overlay is preferred: it can always auto-dismiss and
+    // remote OK/Back can close it, with focus restored after.
+    if (_ads.bannerOn) {
+      await _showOverlay(scheduled: scheduled);
+      return;
+    }
     final ad = _interstitial;
     final stale = _interstitialLoadedAt == null ||
         DateTime.now().difference(_interstitialLoadedAt!) >
@@ -133,18 +227,22 @@ class TvAds {
       ad?.dispose();
       _interstitial = null;
       _interstitialLoadedAt = null;
+      _showing = false;
       preloadInterstitial();
       return;
     }
     _interstitial = null;
     _interstitialLoadedAt = null;
-    _showing = true;
+    _rememberFocus();
     var done = false;
     void finish() {
       if (done) return;
       done = true;
+      _autoDismissTimer?.cancel();
+      _autoDismissTimer = null;
       _showing = false;
       ad.dispose();
+      _restoreFocus();
       preloadInterstitial();
     }
 
@@ -157,6 +255,16 @@ class TvAds {
                   DateTime.now().millisecondsSinceEpoch,
                 ))
             .catchError((_) => false);
+        // Native full-screen ad: auto-dismiss in backend seconds
+        // so it can never stay stuck on the TV.
+        _autoDismissTimer?.cancel();
+        _autoDismissTimer = Timer(
+          Duration(
+              seconds: scheduled
+                  ? _ads.scheduleAutoDismissSeconds
+                  : _ads.autoDismissSeconds),
+          finish,
+        );
       },
       onAdDismissedFullScreenContent: (_) => finish(),
       onAdFailedToShowFullScreenContent: (_, __) => finish(),
@@ -169,9 +277,63 @@ class TvAds {
   }
 }
 
-/// Bottom banner for the home screen. Collapses to nothing while
-/// ads are off or no ad has loaded, so the home layout is
-/// unchanged until a real ad arrives.
+/// Full-screen in-app ad overlay with countdown. Remote OK or
+/// Back closes it early; otherwise it closes itself in seconds.
+class TvAdOverlay extends StatelessWidget {
+  const TvAdOverlay({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<BannerAd?>(
+      valueListenable: TvAds.instance.overlayAd,
+      builder: (context, ad, _) {
+        if (ad == null) return const SizedBox.shrink();
+        return Material(
+            color: Colors.black87,
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    (event.logicalKey == LogicalKeyboardKey.select ||
+                        event.logicalKey == LogicalKeyboardKey.enter ||
+                        event.logicalKey == LogicalKeyboardKey.escape ||
+                        event.logicalKey == LogicalKeyboardKey.goBack)) {
+                  TvAds.instance.closeOverlay();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: ad.size.width.toDouble(),
+                      height: ad.size.height.toDouble(),
+                      child: AdWidget(ad: ad),
+                    ),
+                    const SizedBox(height: 16),
+                    ValueListenableBuilder<int>(
+                      valueListenable: TvAds.instance.overlaySecondsLeft,
+                      builder: (context, left, _) => Text(
+                        'Ad band honay mein $left second — band karne ke liye OK dabao',
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 20),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        );
+      },
+    );
+  }
+}
+
+/// Bottom banner for the home screen. Collapses while ads are
+/// off, auto-hides in backend seconds, returns after the repeat
+/// gap, and can be closed from the remote.
 class TvBannerAd extends StatefulWidget {
   const TvBannerAd({super.key});
 
@@ -182,12 +344,35 @@ class TvBannerAd extends StatefulWidget {
 class _TvBannerAdState extends State<TvBannerAd> {
   BannerAd? _ad;
   bool _loaded = false;
+  bool _visible = false;
   Timer? _retryTimer;
+  Timer? _hideTimer;
+  FocusNode? _focusBeforeBanner;
 
   @override
   void initState() {
     super.initState();
     _start();
+  }
+
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    final seconds =
+        TvServerConfigService.current.ads.bannerAutoDismissSeconds;
+    _hideTimer = Timer(Duration(seconds: seconds), () => _hide());
+  }
+
+  void _hide() {
+    if (!mounted) return;
+    _hideTimer?.cancel();
+    setState(() => _visible = false);
+    final node = _focusBeforeBanner;
+    if (node != null && node.canRequestFocus) node.requestFocus();
+    _retryTimer?.cancel();
+    final repeat = TvServerConfigService.current.ads.bannerRepeatSeconds;
+    _retryTimer = Timer(Duration(seconds: repeat), () {
+      if (mounted) _start();
+    });
   }
 
   Future<void> _start() async {
@@ -196,19 +381,31 @@ class _TvBannerAdState extends State<TvBannerAd> {
     TvAds.instance.preloadInterstitial();
     TvAds.instance.startSchedule();
     if (!TvServerConfigService.current.ads.bannerOn) return;
+    if (_ad != null && _loaded) {
+      setState(() => _visible = true);
+      _scheduleHide();
+      return;
+    }
     final ok = await TvAds.instance.ensureInitialised();
     if (!ok || !mounted || _ad != null) return;
+    _focusBeforeBanner = FocusManager.instance.primaryFocus;
     _ad = BannerAd(
       adUnitId: TvServerConfigService.current.ads.bannerUnitId,
       size: AdSize.leaderboard,
       request: const AdRequest(),
       listener: BannerAdListener(
         onAdLoaded: (_) {
-          if (mounted) setState(() => _loaded = true);
+          if (!mounted) return;
+          setState(() {
+            _loaded = true;
+            _visible = true;
+          });
+          _scheduleHide();
         },
         onAdFailedToLoad: (ad, _) {
           ad.dispose();
           _ad = null;
+          _loaded = false;
           _retryTimer = Timer(const Duration(seconds: 60), () {
             if (mounted) _start();
           });
@@ -220,22 +417,35 @@ class _TvBannerAdState extends State<TvBannerAd> {
   @override
   void dispose() {
     _retryTimer?.cancel();
+    _hideTimer?.cancel();
     _ad?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded || _ad == null) return const SizedBox.shrink();
-    return ExcludeFocus(
-      child: IgnorePointer(
-        child: Container(
-          alignment: Alignment.center,
-          margin: const EdgeInsets.only(top: 10),
-          width: _ad!.size.width.toDouble(),
-          height: _ad!.size.height.toDouble(),
-          child: AdWidget(ad: _ad!),
-        ),
+    if (!_loaded || !_visible || _ad == null) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      alignment: Alignment.center,
+      margin: const EdgeInsets.only(top: 10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IgnorePointer(
+            child: SizedBox(
+              width: _ad!.size.width.toDouble(),
+              height: _ad!.size.height.toDouble(),
+              child: AdWidget(ad: _ad!),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Ad band karo',
+            icon: const Icon(Icons.close, color: Colors.white),
+            onPressed: _hide,
+          ),
+        ],
       ),
     );
   }

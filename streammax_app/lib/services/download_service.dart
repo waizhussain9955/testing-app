@@ -335,6 +335,31 @@ class DownloadItem {
   }
 }
 
+/// Finding 292: My Downloads display order. New downloads were
+/// appended to the stored list, so the active download sat at the
+/// very bottom and the user had to scroll to see its progress.
+/// Display-only ordering (stored order untouched): active first
+/// (resolving/queued/downloading), then paused/failed (need the
+/// user's attention), completed/cancelled last; newest first
+/// inside each group.
+List<DownloadItem> orderedDownloadsForDisplay(List<DownloadItem> items) {
+  int rank(DownloadItem item) {
+    if (item.isActive) return 0;
+    if (item.isPaused || item.isFailed) return 1;
+    return 2;
+  }
+
+  final indexed = <(int, DownloadItem)>[
+    for (var i = 0; i < items.length; i++) (i, items[i]),
+  ];
+  indexed.sort((a, b) {
+    final byRank = rank(a.$2).compareTo(rank(b.$2));
+    if (byRank != 0) return byRank;
+    return b.$1.compareTo(a.$1); // newest first inside the group
+  });
+  return [for (final entry in indexed) entry.$2];
+}
+
 class _ActiveDownloadTask {
   http.Client? client;
   StreamSubscription<List<int>>? subscription;
