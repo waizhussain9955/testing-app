@@ -335,6 +335,14 @@ class ServerConfigService {
       int? generation}) async {
     try {
       final headers = <String, String>{};
+      // Backend access gate (2027-01-02): the Worker only answers
+      // the StreamMax apps / 9771.help. Send the package name so
+      // it recognises this app. A package name is not a secret;
+      // it only stops casual/other-site access.
+      final workers = _current.backend.workersUrl;
+      if (workers.isNotEmpty && url.startsWith(workers)) {
+        headers['X-StreamMax-Package'] = 'com.waiz.streammax';
+      }
       // Conditional request: only reuse an ETag for the exact URL
       // it came from (GitHub raw and the mirror have different
       // ETags for the same file).

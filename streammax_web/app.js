@@ -348,7 +348,7 @@ async function loadServerConfig() {
     }
   } catch (e) { /* defaults stay */ }
   const urls = [];
-  if (serverConfig.workersUrl) urls.push(serverConfig.workersUrl + "/servers.json");
+  if (serverConfig.workersUrl) urls.push(serverConfig.workersUrl + "/config");
   urls.push(...SERVER_CONFIG_URLS);
   if (serverConfig.mirrorConfigUrl) urls.push(serverConfig.mirrorConfigUrl);
   for (const url of [...new Set(urls)]) {

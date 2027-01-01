@@ -7,16 +7,15 @@
 //                     KV is bound. Falls back GitHub raw -> mirror
 //                     -> last KV copy, so one dead source cannot
 //                     freeze the app server list.
-//   GET  /health   -> small JSON summary (source, cache age,
-//                     report totals). No secrets, safe to open.
+//   GET  /health   -> { ok: true } only, nothing else.
 //   POST /report   -> anonymous phone reports (server/lang/region/
 //                     device/event only, no title, no user id).
 //                     Aggregated in KV by day+server+lang+region+
 //                     device. Without KV bound it validates and
 //                     accepts, storing nothing (still 200, so the
 //                     app queue drains instead of retrying forever).
-//   GET  /scores   -> aggregated report scores from KV (empty
-//                     object when KV is not bound yet).
+//   /scores is NOT public: it answers 404 to everyone. Scores
+//   only merge into /config internally.
 //
 // Free-tier friendly: one Worker, Cache API, optional KV.
 // No account data, no API keys in code. Optional env vars:
@@ -35,12 +34,67 @@ const CONFIG_CACHE_SECONDS = 300; // edge cache: 5 min
 const MAX_REPORTS_PER_BATCH = 50;
 const EVENTS = new Set(['success', 'fail', 'ads', 'slow']);
 
+// Access gate (2027-01-02, Abdul): only the StreamMax apps and
+// the 9771.help website may read the backend. Apps send their
+// package name in X-StreamMax-Package; the website is recognised
+// by its Origin. Honest limit: a package name is NOT a secret —
+// anyone who extracts the APK or reads this repo can copy the
+// header, and a non-browser client can fake an Origin. This
+// stops casual browsing, other websites, and accidental leaks;
+// it is not authentication. Real secrecy needs a private config
+// source plus a per-install token / Play Integrity check.
+const ALLOWED_PACKAGES = new Set([
+  'com.waiz.streammax',
+  'com.waiz.streammax.tv',
+]);
+const ALLOWED_ORIGINS = new Set([
+  'https://9771.help',
+  'https://www.9771.help',
+]);
+
+function allowedOrigin(request) {
+  const origin = request.headers.get('Origin');
+  return origin && ALLOWED_ORIGINS.has(origin) ? origin : null;
+}
+
+function hasAllowedPackage(request) {
+  return ALLOWED_PACKAGES.has(
+    (request.headers.get('X-StreamMax-Package') || '').trim(),
+  );
+}
+
+// Config/report caller: an app (package header) or the website
+// (allowed Origin). Everyone else gets a bare 403.
+function isAuthorized(request) {
+  return hasAllowedPackage(request) || allowedOrigin(request) !== null;
+}
+
+function corsHeaders(request) {
+  const origin = allowedOrigin(request);
+  if (!origin) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    Vary: 'Origin',
+  };
+}
+
+function withCors(request, response) {
+  const extra = corsHeaders(request);
+  if (Object.keys(extra).length === 0) return response;
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(extra)) headers.set(k, v);
+  return new Response(response.body, {
+    status: response.status,
+    headers,
+  });
+}
+
 function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
       ...extraHeaders,
     },
   });
@@ -121,7 +175,7 @@ async function handleConfig(request, env, ctx) {
   const cache = caches.default;
   const cacheKey = new Request(new URL('/config', request.url), request);
   const cached = await cache.match(cacheKey);
-  if (cached) return cached;
+  if (cached) return cached.clone();
 
   const fetched = await fetchConfigText(env);
   let text = fetched?.text;
@@ -140,8 +194,7 @@ async function handleConfig(request, env, ctx) {
   }
   const config = await mergeReportScores(env, JSON.parse(text));
   const response = json(config, 200, {
-    'Cache-Control': `public, max-age=${CONFIG_CACHE_SECONDS}`,
-    'X-Config-Source': source || 'unknown',
+    'Cache-Control': `private, max-age=${CONFIG_CACHE_SECONDS}`,
   });
   ctx.waitUntil(cache.put(cacheKey, response.clone()));
   return response;
@@ -204,48 +257,45 @@ async function handleReport(request, env) {
   return json({ accepted: valid.length, stored: Boolean(env.SCORES) });
 }
 
-async function handleScores(env) {
-  if (!env.SCORES) return json({ aggregates: {}, note: 'KV not bound yet' });
-  const raw = await env.SCORES.get('aggregates');
-  return json({ aggregates: raw ? JSON.parse(raw) : {} });
-}
-
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') {
+      // Preflight only for the website origin; apps do not need
+      // CORS and other sites get nothing.
+      if (!allowedOrigin(request)) {
+        return json({ error: 'forbidden' }, 403);
+      }
       return new Response(null, {
         headers: {
-          'Access-Control-Allow-Origin': '*',
+          ...corsHeaders(request),
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, x-report-token',
+          'Access-Control-Allow-Headers':
+            'Content-Type, X-StreamMax-Package, x-report-token',
+          'Access-Control-Max-Age': '86400',
         },
       });
     }
+    if (url.pathname === '/health' && request.method === 'GET') {
+      return json({ ok: true });
+    }
     if (url.pathname === '/config' && request.method === 'GET') {
-      return handleConfig(request, env, ctx);
+      if (!isAuthorized(request)) {
+        return json({ error: 'forbidden' }, 403);
+      }
+      return withCors(request, await handleConfig(request, env, ctx));
     }
     if (url.pathname === '/report' && request.method === 'POST') {
+      // Reports come from the apps only, never the website.
+      if (!hasAllowedPackage(request)) {
+        return json({ error: 'forbidden' }, 403);
+      }
       return handleReport(request, env);
     }
-    if (url.pathname === '/scores' && request.method === 'GET') {
-      return handleScores(env);
-    }
-    if (url.pathname === '/health' && request.method === 'GET') {
-      return json({
-        ok: true,
-        service: 'streammax-backend',
-        kvBound: Boolean(env.SCORES),
-        configSources: [
-          env.CONFIG_URL || DEFAULT_CONFIG_URL,
-          env.MIRROR_URL || DEFAULT_MIRROR_URL,
-        ],
-        endpoints: ['/config', '/report', '/scores', '/health'],
-      });
-    }
+    // /scores and everything else: not public, no hints.
     return json({ error: 'not found' }, 404);
   },
 };
 
 // Exported for node tests (workers/test/worker.test.mjs).
-export { validConfig, validateReport, mergeReportScores };
+export { validConfig, validateReport, mergeReportScores, isAuthorized };

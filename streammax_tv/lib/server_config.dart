@@ -284,11 +284,17 @@ class TvServerConfig {
   final TvAdsConfig ads;
   final List<TvSlotConfig> slots;
 
+  /// Cloudflare Worker backend base URL from servers.json
+  /// `backend.workersUrl`; empty until a config carrying it has
+  /// been fetched once (raw/mirror bootstrap that first round).
+  final String workersUrl;
+
   const TvServerConfig({
     required this.version,
     required this.servers,
     this.ads = TvAdsConfig.defaults,
     this.slots = const [],
+    this.workersUrl = '',
   });
 
   TvServerEntry? byId(String id) {
@@ -565,11 +571,27 @@ class TvServerConfig {
       for (final known in defaults.servers) {
         if (!presentIds.contains(known.id)) entries.add(known);
       }
+      String workersUrl = '';
+      final backend = decoded['backend'];
+      if (backend is Map) {
+        final raw = backend['workersUrl'];
+        if (raw is String) {
+          final t = raw.trim();
+          final uri = Uri.tryParse(t);
+          if (uri != null &&
+              uri.scheme == 'https' &&
+              uri.host.contains('.') &&
+              uri.userInfo.isEmpty) {
+            workersUrl = t.endsWith('/') ? t.substring(0, t.length - 1) : t;
+          }
+        }
+      }
       return TvServerConfig(
         version: version,
         servers: entries,
         ads: TvAdsConfig.tryParse(decoded['ads']),
         slots: slots,
+        workersUrl: workersUrl,
       );
     } catch (_) {
       return null;
@@ -638,8 +660,19 @@ class TvServerConfigService {
         Future<(int, String, TvServerConfig)?> fetchOne(
             int index, String url) async {
           try {
+            // Backend access gate: Worker recognises the TV app
+            // by package name (not a secret, casual-access stop).
+            final isWorker = _current.workersUrl.isNotEmpty &&
+                url.startsWith(_current.workersUrl);
             final res = await http
-                .get(Uri.parse(url))
+                .get(
+                  Uri.parse(url),
+                  headers: isWorker
+                      ? const {
+                          'X-StreamMax-Package': 'com.waiz.streammax.tv',
+                        }
+                      : null,
+                )
                 .timeout(const Duration(seconds: 4));
             if (res.statusCode != 200) return null;
             final parsed = TvServerConfig.tryParse(res.body);
@@ -650,9 +683,13 @@ class TvServerConfigService {
           }
         }
 
+        final urls = <String>[
+          if (_current.workersUrl.isNotEmpty)
+            '${_current.workersUrl}/config',
+          ...configUrls,
+        ];
         final results = await Future.wait([
-          for (var i = 0; i < configUrls.length; i++)
-            fetchOne(i, configUrls[i]),
+          for (var i = 0; i < urls.length; i++) fetchOne(i, urls[i]),
         ]);
         (int, String, TvServerConfig)? best;
         for (final r in results) {
