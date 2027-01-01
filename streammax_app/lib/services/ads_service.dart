@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' show WidgetsBinding, AppLifecycleState;
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ads_schedule_logic.dart';
 import 'server_config.dart';
 import 'server_config_service.dart';
 
@@ -39,6 +40,37 @@ class AdsService {
   DateTime? _appOpenLoadedAt;
   bool _loadingAO = false;
   DateTime? _lastShownAO;
+  // Abdul schedule (2027-01-01): session clock starts when ads
+  // init first runs; cold reopen = new session, timer resets.
+  DateTime? _sessionStartedAt;
+  int _scheduledShown = 0;
+  Timer? _scheduleTimer;
+  static bool playerVisible = false;
+
+  bool get _scheduleDue {
+    final start = _sessionStartedAt;
+    if (start == null) return false;
+    return AdsScheduleLogic.isDue(
+      enabled: _ads.scheduleEnabled,
+      adTimesMinutes: _ads.scheduleAdTimesMinutes,
+      maxAdsPerSession: _ads.scheduleMaxAdsPerSession,
+      shownThisSession: _scheduledShown,
+      elapsed: DateTime.now().difference(start),
+    );
+  }
+
+  void _startSchedule() {
+    _sessionStartedAt ??= DateTime.now();
+    // Light 30s tick: no hang, pending ad waits out the player.
+    _scheduleTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!_scheduleDue || playerVisible || _fullScreenAdShowing) return;
+      if (WidgetsBinding.instance.lifecycleState !=
+          AppLifecycleState.resumed) {
+        return;
+      }
+      maybeShowRewardedInterstitial(scheduled: true);
+    });
+  }
 
   // Caps survive app restarts: last-shown times are persisted, so the
   // app-open ad does not fire on every cold start.
@@ -169,6 +201,7 @@ extension AdsServiceFormats on AdsService {
   static bool _configListenerOn = false;
 
   void preloadAll() {
+    _startSchedule();
     // Finding 238: backend ads switch/unit change applies in
     // this session: drop preloaded ads for formats now off (or
     // with a new unit) and preload what is now on.
@@ -250,10 +283,14 @@ extension AdsServiceFormats on AdsService {
 
   /// Full-screen rewarded interstitial, at most once per 10 minutes.
   /// Fire-and-forget: never blocks navigation.
-  void maybeShowRewardedInterstitial() {
+  void maybeShowRewardedInterstitial({bool scheduled = false}) {
     if (!_ads.rewardedInterstitialOn) return;
+    // Schedule on: automatic full-screen ads only at due times.
+    if (_ads.scheduleEnabled && !_scheduleDue) return;
+    if (playerVisible) return;
     final now = DateTime.now();
-    if (_lastShownRI != null &&
+    if (!scheduled &&
+        _lastShownRI != null &&
         now.difference(_lastShownRI!) < const Duration(minutes: 10)) {
       return;
     }
@@ -286,6 +323,7 @@ extension AdsServiceFormats on AdsService {
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (_) {
         shown = true;
+        if (_ads.scheduleEnabled) _scheduledShown++;
         _lastShownRI = DateTime.now();
         _saveCap('ad_last_rewarded_interstitial', _lastShownRI!);
       },
@@ -334,6 +372,9 @@ extension AdsServiceFormats on AdsService {
   /// App-open ad, at most once per 30 minutes.
   void maybeShowAppOpen() {
     if (!_ads.appOpenOn) return;
+    // Schedule on: no launch ad before the first due time.
+    if (_ads.scheduleEnabled && !_scheduleDue) return;
+    if (playerVisible) return;
     // Sweep1: app-open is a launch ad. Retries/load callbacks
     // landing minutes later must not pop it over the player
     // or a movie the user already opened.

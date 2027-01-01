@@ -153,6 +153,16 @@ No app update for switches or unit ids.
   `rewardedInterstitial`, `appOpen`). `unitIds` empty = built-in
   AdMob ids; write `ca-app-pub-.../...` to use a new unit.
   Default ON, and a missing/broken block also means ON.
+  `ads.mobile.schedule` (Abdul 2027-01-01): scheduled
+  full-screen ads at `adTimesMinutes` after app start
+  (default `[20, 70]`), at most `maxAdsPerSession`
+  (default 2). Edit the minutes/count here; the app picks
+  them up on next launch. A due ad never interrupts the
+  player; it waits until the player is closed. Cold reopen
+  resets the session timer. `schedule.enabled: false`
+  restores the old automatic-ad behaviour. Banner/native
+  and the user-started download rewarded ad keep their own
+  switches/caps.
 - **TV** `ads.tv`: default **OFF** with empty unit ids, so the TV
   is unchanged until you act. To turn TV ads on: write real
   AdMob unit ids in `unitIds.banner` / `unitIds.interstitial`,

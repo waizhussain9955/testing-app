@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../models/movie.dart';
+import '../services/ads_service.dart';
 import '../services/api_service.dart';
 import '../services/download_service.dart';
 import '../services/episode_server_logic.dart';
@@ -286,6 +287,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void initState() {
     super.initState();
+    AdsService.playerVisible = true;
     _setPortraitSystemUi();
     // Keep the screen on while watching (friend's phone kept going
     // dark mid-movie: nothing held the screen awake).
@@ -844,6 +846,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void didPushNext() {
     if (_coveredByNextRoute) return;
+    AdsService.playerVisible = false;
     _coveredByNextRoute = true;
     _saveProgressNow(force: true);
     _progressTimer?.cancel();
@@ -891,6 +894,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void didPopNext() {
     if (!_coveredByNextRoute) return;
+    AdsService.playerVisible = true;
     _coveredByNextRoute = false;
     // Sweep1: after the movie ended the wake lock stays off,
     // and the 2-minute close timer re-arms (it may have fired
@@ -956,6 +960,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   @override
   void dispose() {
+    AdsService.playerVisible = false;
     playerRouteObserver.unsubscribe(this);
     _subscribedRoute = null;
     _progressTimer?.cancel();

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'ads_schedule_logic.dart';
+
 /// One server entry from servers.json (repo root, fetched from GitHub).
 ///
 /// Pure Dart on purpose (no Flutter/http imports) so the parsing and
@@ -526,6 +528,9 @@ class AdsConfig {
   final Map<String, String> unitIds;
   final bool tvEnabled;
   final bool webEnabled;
+  final bool scheduleEnabled;
+  final List<int> scheduleAdTimesMinutes;
+  final int scheduleMaxAdsPerSession;
 
   /// Publisher ad networks (Adsterra / AdX / Admaven / Galaksion),
   /// backend-controlled, every publisher OFF until Abdul enables
@@ -542,6 +547,9 @@ class AdsConfig {
     this.unitIds = const {},
     this.tvEnabled = false,
     this.webEnabled = false,
+    this.scheduleEnabled = true,
+    this.scheduleAdTimesMinutes = const [20, 70],
+    this.scheduleMaxAdsPerSession = 2,
     this.publishers = const {},
   });
 
@@ -590,6 +598,10 @@ class AdsConfig {
         }
       }
     }
+    final schedule =
+        mobile['schedule'] is Map ? mobile['schedule'] as Map : const {};
+    final scheduleTimes =
+        AdsScheduleLogic.sanitizeTimes(schedule['adTimesMinutes']);
     final publishers = <String, PublisherAdsConfig>{};
     final rawPublishers = raw['publishers'];
     if (rawPublishers is Map) {
@@ -611,6 +623,10 @@ class AdsConfig {
       unitIds: ids,
       tvEnabled: _flag(tv['enabled'], false),
       webEnabled: _flag(web['enabled'], false),
+      scheduleEnabled: _flag(schedule['enabled'], true),
+      scheduleAdTimesMinutes: scheduleTimes,
+      scheduleMaxAdsPerSession: AdsScheduleLogic.sanitizeMax(
+          schedule['maxAdsPerSession'], scheduleTimes.length),
     );
   }
 }
@@ -700,7 +716,7 @@ class ServerConfig {
   /// Built-in defaults, identical to the shipped servers.json, so the
   /// app behaves the same offline / before the first fetch lands.
   static const ServerConfig defaults = ServerConfig(
-    version: 10,
+    version: 11,
     servers: [
       ServerConfigEntry(
         id: 'bingeapi',
