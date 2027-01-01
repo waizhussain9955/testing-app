@@ -48,6 +48,11 @@ class _HomeScreenState extends State<HomeScreen> {
   // and Retry can overlap; only the newest request may apply its
   // feed / offline banner.
   int _loadFeedSeq = 0;
+  // Finding 281: until the first fresh feed lands, the cached
+  // feed is on screen and the user may already Load More a
+  // category; that first fresh apply must not wipe the loaded
+  // page. Explicit refresh/retry still resets to page 1.
+  bool _initialFreshPending = true;
   // Finding 251: hero Play Now in-flight guard. Resolving
   // servers takes seconds and NavGuard only blocks pushes
   // within 700ms, so a second tap used to stack a 2nd player.
@@ -104,7 +109,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final result = await ApiService.getHomeFeedWithSource(
           forceRefresh: forceRefresh);
       if (!isCurrent()) return;
-      _applyFeed(result.feed);
+      _applyFeed(result.feed,
+          preserveLoadedPages: _initialFreshPending && !forceRefresh);
+      _initialFreshPending = false;
       setState(() {
         // 'fresh-cache' is the intentional 45-min shortcut
         // while online, not offline (finding 249).
@@ -130,7 +137,26 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _applyFeed(Map<String, List<Movie>> feed) {
+  void _applyFeed(Map<String, List<Movie>> feed,
+      {bool preserveLoadedPages = false}) {
+    // Finding 281: snapshot categories the user already paged
+    // past page 1 (Latest starts at page 2 in the feed) so the
+    // first fresh feed keeps their loaded titles + page state.
+    final keptLists = <String, List<Movie>>{};
+    final keptPages = <String, int>{};
+    final keptTotals = <String, int>{};
+    if (preserveLoadedPages) {
+      for (final label in _categoryFeedKeys.keys) {
+        final page = _categoryPage[label];
+        final firstPage = label == 'Latest' ? 2 : 1;
+        if (page != null && page > firstPage) {
+          keptLists[label] = _listForLabel(label);
+          keptPages[label] = page;
+          final total = _categoryTotalPages[label];
+          if (total != null) keptTotals[label] = total;
+        }
+      }
+    }
     _heroMovies    = feed['hero'] ?? [];
     _latestMovies  = feed['latest'] ?? [];
     _trendingMovies = feed['trending'] ?? [];
@@ -142,9 +168,20 @@ class _HomeScreenState extends State<HomeScreen> {
     _hindiDubbed   = feed['hindiDubbed'] ?? [];
     _anime         = feed['anime'] ?? [];
     _pakistaniDramas = feed['pakistani_dramas'] ?? [];
-    // Fresh feed = page 1 of every category again (finding 69).
+    // Fresh feed = page 1 of every category again (finding 69),
+    // except categories preserved above (finding 281): fresh
+    // page 1 first, then the already-loaded extra titles.
     _categoryPage.clear();
     _categoryTotalPages.clear();
+    keptLists.forEach((label, oldList) {
+      _setListForLabel(
+          label,
+          ApiService.dedupeMovies(
+              [..._listForLabel(label), ...oldList]));
+      _categoryPage[label] = keptPages[label]!;
+      final total = keptTotals[label];
+      if (total != null) _categoryTotalPages[label] = total;
+    });
   }
 
   static const Map<String, String> _categoryFeedKeys = {

@@ -366,26 +366,64 @@ class SettingsService {
     return mono < wall ? mono : wall;
   }
 
+  // Finding 280: in-memory lockout mirror. If a lockout write
+  // fails (storage full etc.) the count/deadline still engage
+  // for this session instead of every guess recounting from the
+  // same stored value; if a clear fails, the cleared state
+  // still wins in-session so the owner is not locked out by a
+  // stale stored deadline after a correct PIN.
+  int? _memFailedAttempts;
+  int? _memLastFailureMs;
+  int? _memLockoutUntilMs;
+  bool _memLockoutCleared = false;
+
+  int? _effectiveLockoutUntil(SharedPreferences prefs) {
+    if (_memLockoutCleared) return _memLockoutUntilMs;
+    final stored = _softInt(prefs, _kPinLockoutUntilKey);
+    final mem = _memLockoutUntilMs;
+    if (stored == null) return mem;
+    if (mem == null) return stored;
+    return mem > stored ? mem : stored;
+  }
+
   Future<Duration> _pinLockoutRemainingInner() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       return _anchoredRemaining(
-        _softInt(prefs, _kPinLockoutUntilKey),
+        _effectiveLockoutUntil(prefs),
         DateTime.now().millisecondsSinceEpoch,
       );
     } catch (_) {
-      return Duration.zero;
+      // Even with prefs unreadable, an in-memory deadline from
+      // a failed write must still hold for this session.
+      return _anchoredRemaining(
+        _memLockoutUntilMs,
+        DateTime.now().millisecondsSinceEpoch,
+      );
     }
   }
 
   Future<void> _clearPinLockout(SharedPreferences prefs) async {
-    try {
-      await prefs.remove(_kPinFailedAttemptsKey);
-      await prefs.remove(_kPinLockoutUntilKey);
-      await prefs.remove(_kPinLastFailureKey);
-      _lockoutAnchorDeadlineMs = null;
-      _lockoutAnchorRemaining = null;
-    } catch (_) {}
+    var ok = true;
+    for (final key in [
+      _kPinFailedAttemptsKey,
+      _kPinLockoutUntilKey,
+      _kPinLastFailureKey,
+    ]) {
+      try {
+        if (!await prefs.remove(key)) ok = false;
+      } catch (_) {
+        ok = false;
+      }
+    }
+    _lockoutAnchorDeadlineMs = null;
+    _lockoutAnchorRemaining = null;
+    _memFailedAttempts = null;
+    _memLastFailureMs = null;
+    _memLockoutUntilMs = null;
+    // Finding 280: only a confirmed clear may trust storage
+    // again; a failed clear keeps the cleared state in memory.
+    _memLockoutCleared = !ok;
   }
 
   /// Verifies an entered PIN against the stored salted SHA-256 hash.
@@ -418,8 +456,7 @@ class SettingsService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      if (_anchoredRemaining(
-              _softInt(prefs, _kPinLockoutUntilKey), nowMs) >
+      if (_anchoredRemaining(_effectiveLockoutUntil(prefs), nowMs) >
           Duration.zero) {
         return false;
       }
@@ -442,18 +479,55 @@ class SettingsService {
         return true;
       }
       // Finding 265: failures older than 24h no longer count
-      // as consecutive.
-      final lastFailure = _softInt(prefs, _kPinLastFailureKey);
+      // as consecutive. Finding 280: read the effective
+      // (stored + in-memory) state, and check every write.
+      final storedLast = _softInt(prefs, _kPinLastFailureKey);
+      final lastFailure = _memLockoutCleared
+          ? _memLastFailureMs
+          : (_memLastFailureMs != null &&
+                  (storedLast == null ||
+                      _memLastFailureMs! > storedLast)
+              ? _memLastFailureMs
+              : storedLast);
       final stale = lastFailure == null ||
           nowMs - lastFailure > const Duration(hours: 24).inMilliseconds;
-      final attempts =
-          (stale ? 0 : (_softInt(prefs, _kPinFailedAttemptsKey) ?? 0)) + 1;
-      await prefs.setInt(_kPinFailedAttemptsKey, attempts);
-      await prefs.setInt(_kPinLastFailureKey, nowMs);
+      final storedAttempts =
+          _softInt(prefs, _kPinFailedAttemptsKey) ?? 0;
+      final baseAttempts = _memLockoutCleared
+          ? (_memFailedAttempts ?? 0)
+          : ((_memFailedAttempts ?? 0) > storedAttempts
+              ? _memFailedAttempts!
+              : storedAttempts);
+      final attempts = (stale ? 0 : baseAttempts) + 1;
       final wait = pinLockoutForAttempts(attempts);
-      if (wait > Duration.zero) {
-        await prefs.setInt(
-            _kPinLockoutUntilKey, nowMs + wait.inMilliseconds);
+      final deadlineMs =
+          wait > Duration.zero ? nowMs + wait.inMilliseconds : null;
+      var writesOk = true;
+      Future<void> writeInt(String key, int value) async {
+        try {
+          if (!await prefs.setInt(key, value)) writesOk = false;
+        } catch (_) {
+          writesOk = false;
+        }
+      }
+
+      await writeInt(_kPinFailedAttemptsKey, attempts);
+      await writeInt(_kPinLastFailureKey, nowMs);
+      if (deadlineMs != null) {
+        await writeInt(_kPinLockoutUntilKey, deadlineMs);
+      }
+      if (!writesOk) {
+        // Finding 280: lockout must engage even when storage
+        // refuses the writes; keep it in memory this session.
+        _memFailedAttempts = attempts;
+        _memLastFailureMs = nowMs;
+        _memLockoutUntilMs = deadlineMs;
+        _memLockoutCleared = false;
+      } else {
+        _memFailedAttempts = null;
+        _memLastFailureMs = null;
+        _memLockoutUntilMs = null;
+        _memLockoutCleared = false;
       }
       return false;
     } catch (_) {

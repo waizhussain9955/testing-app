@@ -114,11 +114,30 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  /// Finding 279: soft read. getStringList throws when the
+  /// stored value has the wrong type, which used to kill recent
+  /// searches forever with no way to clear the bad key. A
+  /// wrong-typed value is removed and history starts empty;
+  /// null means no stored history yet.
+  Future<List<String>?> _readStoredHistory(
+      SharedPreferences prefs) async {
+    final raw = prefs.get(_historyKey);
+    if (raw == null) return null;
+    if (raw is List && raw.every((e) => e is String)) {
+      return List<String>.from(raw);
+    }
+    try {
+      await prefs.remove(_historyKey);
+    } catch (_) {}
+    return <String>[];
+  }
+
   Future<void> _loadHistory() {
     return _enqueueHistory(() async {
       final prefs = await SharedPreferences.getInstance();
+      final stored = await _readStoredHistory(prefs);
       if (!mounted) return;
-      setState(() => _history = prefs.getStringList(_historyKey) ?? []);
+      setState(() => _history = stored ?? []);
     });
   }
 
@@ -129,7 +148,7 @@ class _SearchScreenState extends State<SearchScreen> {
       final prefs = await SharedPreferences.getInstance();
       // Fresh stored list, not a stale snapshot.
       final list = List<String>.from(
-          prefs.getStringList(_historyKey) ?? _history)
+          (await _readStoredHistory(prefs)) ?? _history)
         ..removeWhere((e) => e.toLowerCase() == q.toLowerCase());
       list.insert(0, q);
       if (list.length > 15) list.removeRange(15, list.length);
@@ -142,7 +161,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return _enqueueHistory(() async {
       final prefs = await SharedPreferences.getInstance();
       final list = List<String>.from(
-          prefs.getStringList(_historyKey) ?? _history)
+          (await _readStoredHistory(prefs)) ?? _history)
         ..remove(query);
       final ok = await prefs.setStringList(_historyKey, list);
       if (ok && mounted) setState(() => _history = list);

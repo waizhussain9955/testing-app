@@ -246,6 +246,11 @@ class WatchHistoryService {
   // Finding 172: a load failure is not an empty history.
   bool _loadFailed = false;
 
+  /// Finding 278: UI must be able to tell corrupt/unreadable
+  /// history apart from a genuinely empty one, so it can offer
+  /// a reset instead of "Nothing watched yet" forever.
+  bool get loadFailed => _loadFailed && _cache == null;
+
   /// Cached [getAll] future for FutureBuilders (finding 65): creating
   /// a fresh future in build() restarted the builder on every rebuild
   /// of Home/Profile. Refreshed only when [revision] moves.
@@ -561,6 +566,32 @@ class WatchHistoryService {
     });
   }
 
+  /// Finding 278: recovery from corrupt stored history.
+  /// Removes the unreadable value AND its quarantine backup,
+  /// then starts from a known-empty history. Returns false
+  /// (and stays load-failed) when storage refuses, so the UI
+  /// never claims recovery that did not happen.
+  Future<bool> resetCorruptHistory() {
+    return _serialized(() async {
+      _loadGeneration++;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final removedMain = await prefs.remove(_storageKey);
+        final removedBackup =
+            await prefs.remove('${_storageKey}_corrupt_backup');
+        if (!removedMain || !removedBackup) return false;
+      } catch (e) {
+        debugPrint('[WatchHistory] reset failed: $e');
+        return false;
+      }
+      _cache = [];
+      _loadFailed = false;
+      _removedKeys.clear();
+      revision.value++;
+      return true;
+    });
+  }
+
   Future<void> clearAll() {
     return _serialized(() async {
       _loadGeneration++; // 241 invalidate any in-flight load
@@ -572,9 +603,15 @@ class WatchHistoryService {
       try {
         final prefs = await SharedPreferences.getInstance();
         ok = await prefs.remove(_storageKey);
+        // Finding 278: the quarantine backup must not outlive
+        // a clear, and a successful clear also ends load-failed.
+        final backupOk =
+            await prefs.remove('${_storageKey}_corrupt_backup');
+        ok = ok && backupOk;
       } catch (e) {
         debugPrint('[WatchHistory] clear failed: $e');
       }
+      if (ok) _loadFailed = false;
       if (!ok) {
         // Storage still holds the history: roll the cache back so
         // UI and disk do not diverge (cleared items would silently

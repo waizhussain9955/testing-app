@@ -40,6 +40,56 @@ Future<void> removeHistoryWithUndo(BuildContext context, WatchEntry entry,
   );
 }
 
+/// Finding 278: corrupt stored history used to be a dead end
+/// (empty list, Clear All disabled, saves blocked forever).
+/// This PIN-gated reset removes the corrupt data + its backup
+/// so history can start fresh without clearing all app data.
+Future<void> confirmResetCorruptHistory(BuildContext context) async {
+  if (SettingsService().isParentalEnabled) {
+    final verified = await ProfileTab.showVerifyPinDialog(context);
+    if (!verified || !context.mounted) return;
+  }
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xFF131720),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text('Reset watch history?',
+          style: TextStyle(color: Colors.white, fontSize: 17)),
+      content: const Text(
+        'Saved watch history could not be read. Resetting removes '
+        'the unreadable data so resume and Continue Watching work '
+        'again. Downloads and settings are not affected.',
+        style: TextStyle(color: Color(0xFF9EA3AE), fontSize: 13),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE50914)),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Reset history',
+              style: TextStyle(color: Colors.white)),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final done = await WatchHistoryService().resetCorruptHistory();
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(done
+          ? 'Watch history reset. Resume will work again.'
+          : 'Could not reset watch history. Try again.'),
+      backgroundColor: const Color(0xFF131720),
+    ),
+  );
+}
+
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
 
@@ -926,7 +976,8 @@ class ProfileTab extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (entries.isNotEmpty)
+                    if (entries.isNotEmpty ||
+                        WatchHistoryService().loadFailed)
                       TextButton(
                         onPressed: () => Navigator.push(
                           context,
@@ -943,7 +994,38 @@ class ProfileTab extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (entries.isEmpty)
+                if (entries.isEmpty && WatchHistoryService().loadFailed)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF131720),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFF202634)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Watch history could not be read. Reset it '
+                          'so resume works again.',
+                          style: TextStyle(
+                              color: Color(0xFF9EA3AE), fontSize: 12.5),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: () =>
+                              confirmResetCorruptHistory(context),
+                          child: const Text('Reset history',
+                              style: TextStyle(
+                                  color: Color(0xFFE50914),
+                                  fontSize: 12.5)),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (entries.isEmpty)
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(bottom: 16),
@@ -1067,8 +1149,10 @@ class ProfileTab extends StatelessWidget {
                               icon: const Icon(Icons.close_rounded,
                                   color: Color(0xFF7E8695), size: 20),
                               tooltip: 'Remove from history',
-                              onPressed: () => WatchHistoryService()
-                                  .remove(entry.key),
+                              // Finding 277: same PIN + Undo path as
+                              // swipe / full-screen delete.
+                              onPressed: () =>
+                                  removeHistoryWithUndo(context, entry),
                             ),
                             onTap: () => Navigator.push(
                               context,
@@ -1170,7 +1254,10 @@ class WatchHistoryScreen extends StatelessWidget {
                 FutureBuilder<List<WatchEntry>>(
               future: WatchHistoryService().getAllFuture(),
               builder: (context, snapshot) {
-                final has = (snapshot.data ?? const []).isNotEmpty;
+                // Finding 278: Clear all must stay reachable when
+                // history is corrupt (entries read as empty).
+                final has = (snapshot.data ?? const []).isNotEmpty ||
+                    WatchHistoryService().loadFailed;
                 return TextButton(
                   onPressed: has ? () => _confirmClear(context) : null,
                   child: Text(
@@ -1194,6 +1281,34 @@ class WatchHistoryScreen extends StatelessWidget {
           future: WatchHistoryService().getAllFuture(),
           builder: (context, snapshot) {
             final entries = snapshot.data ?? const <WatchEntry>[];
+            if (entries.isEmpty && WatchHistoryService().loadFailed) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Watch history could not be read. Reset it '
+                        'so resume and Continue Watching work again.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: Color(0xFF9EA3AE), fontSize: 13),
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFE50914)),
+                        onPressed: () =>
+                            confirmResetCorruptHistory(context),
+                        child: const Text('Reset history',
+                            style: TextStyle(color: Colors.white)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
             if (entries.isEmpty) {
               return const Center(
                 child: Padding(
