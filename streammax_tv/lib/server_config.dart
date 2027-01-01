@@ -103,6 +103,9 @@ class TvAdsConfig {
   final int interstitialCooldownMinutes;
   final String bannerUnitId;
   final String interstitialUnitId;
+  final bool scheduleEnabled;
+  final List<int> scheduleAdTimesMinutes;
+  final int scheduleMaxAdsPerSession;
 
   const TvAdsConfig({
     this.enabled = false,
@@ -111,6 +114,9 @@ class TvAdsConfig {
     this.interstitialCooldownMinutes = 10,
     this.bannerUnitId = '',
     this.interstitialUnitId = '',
+    this.scheduleEnabled = false,
+    this.scheduleAdTimesMinutes = const [20, 70],
+    this.scheduleMaxAdsPerSession = 2,
   });
 
   static const TvAdsConfig defaults = TvAdsConfig();
@@ -119,6 +125,7 @@ class TvAdsConfig {
   bool get interstitialOn =>
       enabled && interstitial && interstitialUnitId.isNotEmpty;
   bool get anyOn => bannerOn || interstitialOn;
+  bool get scheduleOn => scheduleEnabled && interstitialOn;
 
   static TvAdsConfig tryParse(Object? rawAds) {
     try {
@@ -137,6 +144,24 @@ class TvAdsConfig {
       }
 
       final cooldown = tv['interstitialCooldownMinutes'];
+      final mobile = rawAds['mobile'];
+      final scheduleRaw = tv['schedule'] is Map
+          ? tv['schedule']
+          : (mobile is Map ? mobile['schedule'] : null);
+      final schedule = scheduleRaw is Map ? scheduleRaw : const {};
+      final rawTimes = schedule['adTimesMinutes'];
+      final times = <int>[];
+      if (rawTimes is List) {
+        for (final v in rawTimes) {
+          if (v is num) {
+            final m = v.toInt().clamp(1, 1440);
+            if (!times.contains(m)) times.add(m);
+          }
+        }
+        times.sort();
+      }
+      final effectiveTimes = times.isEmpty ? const [20, 70] : times;
+      final rawMax = schedule['maxAdsPerSession'];
       return TvAdsConfig(
         enabled: flag('enabled', false),
         banner: flag('banner', true),
@@ -146,6 +171,11 @@ class TvAdsConfig {
             : 10,
         bannerUnitId: unit('banner'),
         interstitialUnitId: unit('interstitial'),
+        scheduleEnabled: schedule['enabled'] == true,
+        scheduleAdTimesMinutes: effectiveTimes,
+        scheduleMaxAdsPerSession: rawMax is num
+            ? rawMax.toInt().clamp(0, effectiveTimes.length)
+            : effectiveTimes.length,
       );
     } catch (_) {
       return defaults;
@@ -153,15 +183,94 @@ class TvAdsConfig {
   }
 }
 
+
+/// Generic editable slot from backend `slots` (same 5 slots as
+/// mobile). Disabled/empty/invalid slots are skipped; existing
+/// servers and backups are preserved. No provider is built in.
+class TvSlotConfig {
+  final int slot;
+  final String? movieUrlTemplate;
+  final String? tvUrlTemplate;
+  final String idType;
+  final bool enabled;
+  final int displayOrder;
+  final String language;
+  final bool hindiSupport;
+  const TvSlotConfig({required this.slot, this.movieUrlTemplate,
+    this.tvUrlTemplate, this.idType = 'tmdb', this.enabled = false,
+    this.displayOrder = 1, this.language = 'english',
+    this.hindiSupport = false});
+  bool _valid(String? t) {
+    if (t == null || t.trim().isEmpty) return false;
+    if (!t.contains(idType == 'imdb' ? '{imdb}' : '{tmdb}')) return false;
+    final probe = t.replaceAll('{tmdb}', '1')
+        .replaceAll('{imdb}', 'tt0000001')
+        .replaceAll('{season2}', '01').replaceAll('{episode2}', '01')
+        .replaceAll('{season}', '1').replaceAll('{episode}', '1');
+    if (probe.contains('{') || probe.contains('}')) return false;
+    final uri = Uri.tryParse(probe);
+    return uri != null && uri.host.contains('.') &&
+        (uri.scheme == 'https' || uri.scheme == 'http');
+  }
+  bool get hasValidMovie => _valid(movieUrlTemplate);
+  bool get hasValidTv => _valid(tvUrlTemplate) &&
+      (tvUrlTemplate!.contains('{season}') ||
+          tvUrlTemplate!.contains('{season2}')) &&
+      (tvUrlTemplate!.contains('{episode}') ||
+          tvUrlTemplate!.contains('{episode2}'));
+  TvServerEntry? toEntry() {
+    if (!enabled || (!hasValidMovie && !hasValidTv)) return null;
+    final order = displayOrder.clamp(1, 99);
+    final hindi = language == 'hindi' || language == 'both' || hindiSupport;
+    final english = language == 'english' || language == 'both';
+    return TvServerEntry(
+      id: 'slot-$slot',
+      orderEnglish: english ? order : 200 + order,
+      orderHindi: hindi ? order : 200 + order,
+      movieUrlTemplate: hasValidMovie ? movieUrlTemplate : null,
+      tvUrlTemplate: hasValidTv ? tvUrlTemplate : null,
+    );
+  }
+  static List<TvSlotConfig> tryParseList(Object? raw) {
+    if (raw is! List) return const [];
+    String str(Object? v) => v is String ? v.trim() : '';
+    final out = <TvSlotConfig>[]; final seen = <int>{};
+    for (final item in raw) {
+      try {
+        if (item is! Map) continue;
+        final map = item.map((k, v) => MapEntry(k.toString(), v));
+        final n = map['slot'] is num ? (map['slot'] as num).toInt()
+            : int.tryParse(str(map['slot'])) ?? 0;
+        if (n < 1 || n > 5 || !seen.add(n)) continue;
+        final lang = str(map['language']).toLowerCase();
+        String? tpl(String k) { final v = str(map[k]); return v.isEmpty ? null : v; }
+        out.add(TvSlotConfig(slot: n,
+          movieUrlTemplate: tpl('movieUrlTemplate'),
+          tvUrlTemplate: tpl('tvUrlTemplate'),
+          idType: str(map['idType']).toLowerCase() == 'imdb' ? 'imdb' : 'tmdb',
+          enabled: map['enabled'] == true,
+          displayOrder: map['displayOrder'] is num
+              ? (map['displayOrder'] as num).toInt() : n,
+          language: const {'english','hindi','both'}.contains(lang) ? lang : 'english',
+          hindiSupport: map['hindiSupport'] == true));
+      } catch (_) { continue; }
+    }
+    out.sort((a, b) => a.slot.compareTo(b.slot));
+    return out;
+  }
+}
+
 class TvServerConfig {
   final int version;
   final List<TvServerEntry> servers;
   final TvAdsConfig ads;
+  final List<TvSlotConfig> slots;
 
   const TvServerConfig({
     required this.version,
     required this.servers,
     this.ads = TvAdsConfig.defaults,
+    this.slots = const [],
   });
 
   TvServerEntry? byId(String id) {
@@ -424,6 +533,11 @@ class TvServerConfig {
           continue;
         }
       }
+      final slots = TvSlotConfig.tryParseList(decoded['slots']);
+      for (final slot in slots) {
+        final entry = slot.toEntry();
+        if (entry != null && seen.add(entry.id)) entries.add(entry);
+      }
       if (entries.isEmpty) return null;
       // A config that hides every server it lists is treated as
       // invalid; checked before backfill so a hide-all edit cannot
@@ -437,6 +551,7 @@ class TvServerConfig {
         version: version,
         servers: entries,
         ads: TvAdsConfig.tryParse(decoded['ads']),
+        slots: slots,
       );
     } catch (_) {
       return null;

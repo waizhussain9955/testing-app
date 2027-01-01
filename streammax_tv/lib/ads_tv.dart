@@ -28,6 +28,10 @@ class TvAds {
   DateTime? _interstitialLoadedAt;
   bool _loadingInterstitial = false;
   bool _showing = false;
+  bool playerActive = false;
+  bool _scheduleStarted = false;
+  int _scheduledShown = 0;
+  final List<Timer> _scheduleTimers = [];
 
   TvAdsConfig get _ads => TvServerConfigService.current.ads;
 
@@ -77,13 +81,41 @@ class TvAds {
     });
   }
 
+  /// Backend schedule (ads.tv.schedule, else shared
+  /// ads.mobile.schedule): e.g. 20 and 70 minutes, max 2.
+  /// Ships disabled; timers only, no focus or layout change.
+  void startSchedule() {
+    if (_scheduleStarted) return;
+    _scheduleStarted = true;
+    TvServerConfigService.ensureLoaded().then((_) {
+      if (!_ads.scheduleOn) return;
+      preloadInterstitial();
+      final times = _ads.scheduleAdTimesMinutes
+          .take(_ads.scheduleMaxAdsPerSession);
+      for (final minutes in times) {
+        _scheduleTimers.add(Timer(Duration(minutes: minutes), () {
+          if (_scheduledShown < _ads.scheduleMaxAdsPerSession) {
+            maybeShowInterstitial(scheduled: true);
+          }
+        }));
+      }
+    });
+  }
+
   /// Fire-and-forget: shows only a ready ad past its cooldown.
-  Future<void> maybeShowInterstitial() async {
+  Future<void> maybeShowInterstitial({bool scheduled = false}) async {
     if (!_ads.interstitialOn || _showing) return;
+    if (scheduled && playerActive) {
+      // Never interrupt playback: retry lightly until player closes.
+      Timer(const Duration(seconds: 60), () {
+        if (_ads.scheduleOn) maybeShowInterstitial(scheduled: true);
+      });
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final last = prefs.getInt('tv_ad_last_interstitial');
-      if (last != null) {
+      if (!scheduled && last != null) {
         final gap = DateTime.now().millisecondsSinceEpoch - last;
         if (gap <
             Duration(minutes: _ads.interstitialCooldownMinutes)
@@ -118,6 +150,7 @@ class TvAds {
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (_) {
+        if (scheduled) _scheduledShown++;
         SharedPreferences.getInstance()
             .then((prefs) => prefs.setInt(
                   'tv_ad_last_interstitial',
@@ -161,6 +194,7 @@ class _TvBannerAdState extends State<TvBannerAd> {
     await TvServerConfigService.ensureLoaded();
     if (!mounted) return;
     TvAds.instance.preloadInterstitial();
+    TvAds.instance.startSchedule();
     if (!TvServerConfigService.current.ads.bannerOn) return;
     final ok = await TvAds.instance.ensureInitialised();
     if (!ok || !mounted || _ad != null) return;

@@ -735,15 +735,19 @@ class _DetailsScreenState extends State<DetailsScreen> {
       season: _season,
       episode: _episode,
     );
-    if (_imdbId != null) {
-      list.addAll(config.topServers(
-        hindi: true,
-        tmdbId: t.id,
-        imdbId: _imdbId,
-        isTv: t.isTv,
-        season: _season,
-        episode: _episode,
-      ));
+    // Hindi list is not gated on IMDb: TMDB-based Hindi servers
+    // and backend slots can build without it; IMDb templates
+    // skip themselves in buildUrl when the id is missing.
+    final hindi = config.topServers(
+      hindi: true,
+      tmdbId: t.id,
+      imdbId: _imdbId,
+      isTv: t.isTv,
+      season: _season,
+      episode: _episode,
+    );
+    if (hindi.isNotEmpty) {
+      list.addAll(hindi);
     } else {
       list.add((_detailsFailed ? 'HD Hindi (not available)' : 'HD Hindi (loading…)', ''));
     }
@@ -968,6 +972,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    TvAds.instance.playerActive = true;
     _remote.invokeMethod('playerActive', true);
     _remote.setMethodCallHandler((call) async {
       final cmd = call.method;
@@ -1023,6 +1028,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    TvAds.instance.playerActive = false;
     _remote.invokeMethod('playerActive', false);
     _remote.setMethodCallHandler(null);
     super.dispose();

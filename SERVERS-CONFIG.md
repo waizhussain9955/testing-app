@@ -170,6 +170,9 @@ No app update for switches or unit ids.
   set `enabled: true`. `banner` / `interstitial` switch each
   format; `interstitialCooldownMinutes` (default 10) caps the
   full-screen ad. The banner never takes remote focus.
+  Schedule: `ads.tv.schedule` likho, warna shared
+  `ads.mobile.schedule` (20/70 minute, max 2) TV par bhi lagega
+  jab TV ads on hon; player ke beech ad nahi ayega.
   **One-time limit:** the TV AdMob App ID must be added in
   `streammax_tv/android/app/src/main/AndroidManifest.xml` in one
   build first (marked in that file). The backend cannot change
@@ -178,6 +181,9 @@ No app update for switches or unit ids.
   `adsenseClient` (`ca-pub-...`) and `adsenseSlot` (numbers), or
   an https `scriptUrl` banner script, then `enabled: true`.
   Empty ids = nothing shows. `banner: false` hides it again.
+  Schedule: `ads.web.schedule` likho, warna shared
+  `ads.mobile.schedule` lagega; banner due time par 5 minute
+  ke liye ayega. Schedule band ho to banner pehle jaisa foran.
 
 Keep ids exact: a wrongly formatted unit id is ignored, so a
 typo cannot break the app or the site.
@@ -235,6 +241,12 @@ karo, app code nahi chahiye:
 6. `enabled: true` karke save/commit karo. App agli launch par
    khud le legi. Band karna ho to `enabled: false` kar do,
    slot list se gayab ho jayega.
+
+Yehi 5 slots mobile, TV app aur streaming website teeno mein
+wired hain: ek backend edit teeno par agli launch/refresh se
+lag jata hai. TV app ko is wiring ke liye ek build chahiye;
+us ke baad slot/ads edit par rebuild nahi chahiye. Website
+refresh par le leti hai.
 
 Ghalat ya adhoora pattern wala slot skip ho jata hai, app crash
 nahi hoti. Backend na mile to last sahi config cache se chalti

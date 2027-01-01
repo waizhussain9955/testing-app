@@ -90,6 +90,49 @@ function parseServerConfig(data) {
       tvUrlTemplate
     });
   }
+
+  // Generic 5 backend slots (same as mobile/TV): disabled,
+  // empty or invalid slots are skipped, existing servers stay.
+  const slotSeen = new Set();
+  for (const item of Array.isArray(data.slots) ? data.slots : []) {
+    try {
+      if (!item || typeof item !== "object") continue;
+      const n = Number(item.slot);
+      if (!Number.isInteger(n) || n < 1 || n > 5 || slotSeen.has(n)) continue;
+      slotSeen.add(n);
+      if (item.enabled !== true) continue;
+      const idType = String(item.idType || "tmdb").toLowerCase() === "imdb" ? "imdb" : "tmdb";
+      const valid = (t, tv) => {
+        if (typeof t !== "string" || !t.trim()) return false;
+        if (!t.includes(idType === "imdb" ? "{imdb}" : "{tmdb}")) return false;
+        if (tv && !(t.includes("{season}") || t.includes("{season2}"))) return false;
+        if (tv && !(t.includes("{episode}") || t.includes("{episode2}"))) return false;
+        const probe = t.replaceAll("{tmdb}", "1").replaceAll("{imdb}", "tt0000001")
+          .replaceAll("{season2}", "01").replaceAll("{episode2}", "01")
+          .replaceAll("{season}", "1").replaceAll("{episode}", "1");
+        if (probe.includes("{") || probe.includes("}")) return false;
+        try { const u = new URL(probe);
+          return (u.protocol === "https:" || u.protocol === "http:") && u.hostname.includes(".");
+        } catch (e) { return false; }
+      };
+      const movie = valid(item.movieUrlTemplate, false) ? item.movieUrlTemplate.trim() : null;
+      const tv = valid(item.tvUrlTemplate, true) ? item.tvUrlTemplate.trim() : null;
+      if (!movie && !tv) continue;
+      const lang = String(item.language || "english").toLowerCase();
+      const hindi = lang === "hindi" || lang === "both" || item.hindiSupport === true;
+      const english = lang === "english" || lang === "both";
+      const order = Math.min(99, Math.max(1,
+        typeof item.displayOrder === "number" ? item.displayOrder : n));
+      const id = "slot-" + n;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      entries.push({ id, enabled: true, status: "alive",
+        orderEnglish: english ? order : 200 + order,
+        orderHindi: hindi ? order : 200 + order,
+        consecutiveFailures: 0, consecutiveSlow: 0, lastLatencyMs: 0,
+        movieUrlTemplate: movie, tvUrlTemplate: tv });
+    } catch (e) { continue; }
+  }
   if (!entries.length) return null;
   // A config that hides every server it lists is invalid; checked
   // before backfill so a hide-all edit cannot resurrect defaults.
@@ -101,7 +144,7 @@ function parseServerConfig(data) {
     if (!present.has(s.id)) entries.push(Object.assign({}, s));
   });
   const backend = data.backend && typeof data.backend === "object" ? data.backend : {};
-  return { version, servers: entries, ads: parseWebAds(data.ads),
+  return { version, servers: entries, slots: Array.isArray(data.slots) ? data.slots : [], ads: parseWebAds(data.ads),
     workersUrl: typeof backend.workersUrl === "string" && /^https:\/\//.test(backend.workersUrl.trim()) ? backend.workersUrl.trim().replace(/\/$/, "") : "",
     mirrorConfigUrl: typeof backend.mirrorConfigUrl === "string" && /^https:\/\//.test(backend.mirrorConfigUrl.trim()) ? backend.mirrorConfigUrl.trim() : "" };
 }
@@ -113,7 +156,8 @@ function parseServerConfig(data) {
    enabled=true; a page refresh picks it up, no site update. */
 function parseWebAds(rawAds) {
   const off = { enabled: false, banner: true, adsenseClient: "",
-    adsenseSlot: "", scriptUrl: "" };
+    adsenseSlot: "", scriptUrl: "", scheduleEnabled: false,
+    scheduleAdTimesMinutes: [20, 70], scheduleMaxAdsPerSession: 2 };
   try {
     const web = rawAds && typeof rawAds === "object" ? rawAds.web : null;
     if (!web || typeof web !== "object") return off;
@@ -128,7 +172,25 @@ function parseWebAds(rawAds) {
         scriptUrl = "";
       }
     } catch (e) { scriptUrl = ""; }
+    const mobile = rawAds && typeof rawAds === "object" ? rawAds.mobile : null;
+    const schedule = (web.schedule && typeof web.schedule === "object")
+      ? web.schedule
+      : (mobile && typeof mobile === "object" ? mobile.schedule : null);
+    let times = [];
+    if (schedule && Array.isArray(schedule.adTimesMinutes)) {
+      for (const v of schedule.adTimesMinutes) {
+        const m = Math.min(1440, Math.max(1, Math.round(Number(v))));
+        if (Number.isFinite(m) && !times.includes(m)) times.push(m);
+      }
+      times.sort((a, b) => a - b);
+    }
+    if (!times.length) times = [20, 70];
+    const rawMax = schedule ? Number(schedule.maxAdsPerSession) : NaN;
     return {
+      scheduleEnabled: !!(schedule && schedule.enabled === true),
+      scheduleAdTimesMinutes: times,
+      scheduleMaxAdsPerSession: Number.isFinite(rawMax)
+        ? Math.min(times.length, Math.max(0, Math.round(rawMax))) : times.length,
       enabled: web.enabled === true,
       banner: web.banner !== false,
       adsenseClient: /^ca-pub-\d+$/.test(client) ? client : "",
@@ -139,7 +201,33 @@ function parseWebAds(rawAds) {
 }
 
 let webAdsApplied = false;
+let webAdsScheduleStarted = false;
 function applyWebAds() {
+  const ads0 = serverConfig.ads;
+  if (ads0 && ads0.scheduleEnabled && ads0.enabled && ads0.banner &&
+      ((ads0.adsenseClient && ads0.adsenseSlot) || ads0.scriptUrl)) {
+    if (webAdsScheduleStarted) return;
+    webAdsScheduleStarted = true;
+    // Scheduled banner windows (e.g. 20 and 70 minutes, max 2):
+    // banner appears at each due time for 5 minutes, then hides.
+    // Schedule ships disabled, so nothing changes until enabled.
+    ads0.scheduleAdTimesMinutes
+      .slice(0, ads0.scheduleMaxAdsPerSession)
+      .forEach(minutes => {
+        setTimeout(() => {
+          webAdsApplied = false;
+          showWebAdBanner();
+          setTimeout(() => {
+            const box = document.getElementById("webAdBanner");
+            if (box) box.hidden = true;
+          }, 5 * 60 * 1000);
+        }, minutes * 60 * 1000);
+      });
+    return;
+  }
+  showWebAdBanner();
+}
+function showWebAdBanner() {
   if (webAdsApplied) return;
   const ads = serverConfig.ads;
   const box = document.getElementById("webAdBanner");
