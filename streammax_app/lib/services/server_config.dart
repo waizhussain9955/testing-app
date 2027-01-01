@@ -171,6 +171,169 @@ class ServerConfigEntry {
   }
 }
 
+
+/// Generic editable server slot (Abdul 2027-01-01): backend
+/// `slots` mein 5 fixed slots hain. Slot khali/disabled ho to
+/// app mein kuch nahi dikhta aur existing servers/backup bilkul
+/// waisay hi chalte hain. Abdul khud naam/provider/domain/movie
+/// + TV pattern/language/Hindi flag/ads info bhar kar enabled
+/// kare to slot normal server ban kar list mein aa jata hai,
+/// app code edit kiye baghair. Ghalat config slot ko skip karti
+/// hai, app crash nahi hoti; TV pattern na ho to TV unsupported
+/// rehta hai, movie phir bhi chal sakti hai.
+class ServerSlotConfig {
+  final int slot;
+  final String name;
+  final String provider;
+  final String domain;
+  final String? movieUrlTemplate;
+  final String? tvUrlTemplate;
+  final String idType; // 'tmdb' or 'imdb'
+  final bool enabled;
+  final int displayOrder;
+  final String language; // 'english', 'hindi' or 'both'
+  final bool hindiSupport;
+  final bool adsHasAds;
+  final String adsNote;
+
+  const ServerSlotConfig({
+    required this.slot,
+    this.name = '',
+    this.provider = '',
+    this.domain = '',
+    this.movieUrlTemplate,
+    this.tvUrlTemplate,
+    this.idType = 'tmdb',
+    this.enabled = false,
+    this.displayOrder = 1,
+    this.language = 'english',
+    this.hindiSupport = false,
+    this.adsHasAds = false,
+    this.adsNote = '',
+  });
+
+  String get id => 'slot-$slot';
+
+  List<String> get languages {
+    final langs = <String>{};
+    if (language == 'english' || language == 'both') langs.add('english');
+    if (language == 'hindi' || language == 'both' || hindiSupport) {
+      langs.add('hindi');
+    }
+    if (langs.isEmpty) langs.add('english');
+    return langs.toList();
+  }
+
+  bool _validTemplate(String? t) {
+    if (t == null || t.trim().isEmpty) return false;
+    final need = idType == 'imdb' ? '{imdb}' : '{tmdb}';
+    if (!t.contains(need)) return false;
+    final probe = t
+        .replaceAll('{tmdb}', '1')
+        .replaceAll('{imdb}', 'tt0000001')
+        .replaceAll('{season2}', '01')
+        .replaceAll('{episode2}', '01')
+        .replaceAll('{season}', '1')
+        .replaceAll('{episode}', '1');
+    if (probe.contains('{') || probe.contains('}')) return false;
+    final uri = Uri.tryParse(probe);
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.contains('.');
+  }
+
+  bool get hasValidMovie => _validTemplate(movieUrlTemplate);
+  bool get hasValidTv =>
+      _validTemplate(tvUrlTemplate) &&
+      (tvUrlTemplate!.contains('{season}') ||
+          tvUrlTemplate!.contains('{season2}')) &&
+      (tvUrlTemplate!.contains('{episode}') ||
+          tvUrlTemplate!.contains('{episode2}'));
+
+  /// Null when disabled or no valid pattern: slot simply does
+  /// not appear, existing servers keep working untouched.
+  ServerConfigEntry? toEntry() {
+    if (!enabled || (!hasValidMovie && !hasValidTv)) return null;
+    final order = displayOrder.clamp(1, 99);
+    final langs = languages;
+    final noteParts = <String>[
+      if (provider.isNotEmpty) provider,
+      if (domain.isNotEmpty) domain,
+      if (adsNote.isNotEmpty) adsNote,
+      if (adsHasAds) 'ads: yes',
+    ];
+    return ServerConfigEntry(
+      id: id,
+      label: name.isNotEmpty ? name : 'Server $slot',
+      labelHindi: langs.contains('hindi') ? 'HD Hindi Server' : null,
+      kind: 'embed',
+      languages: langs,
+      enabled: true,
+      status: 'alive',
+      orderEnglish: langs.contains('english') ? order : 200 + order,
+      orderHindi: langs.contains('hindi') ? order : 200 + order,
+      quality: 'Auto',
+      movieUrlTemplate: hasValidMovie ? movieUrlTemplate : null,
+      tvUrlTemplate: hasValidTv ? tvUrlTemplate : null,
+      notes: noteParts.isEmpty ? null : noteParts.join(' | '),
+    );
+  }
+
+  static List<ServerSlotConfig> tryParseList(Object? raw) {
+    if (raw is! List) return const [];
+    String str(Object? v) => v is String ? v.trim() : '';
+    final out = <ServerSlotConfig>[];
+    final seen = <int>{};
+    for (final item in raw) {
+      try {
+        if (item is! Map) continue;
+        final map = item.map((k, v) => MapEntry(k.toString(), v));
+        final slotNum = map['slot'] is num
+            ? (map['slot'] as num).toInt()
+            : int.tryParse(str(map['slot'])) ?? 0;
+        if (slotNum < 1 || slotNum > 5 || !seen.add(slotNum)) continue;
+        final langRaw = str(map['language']).toLowerCase();
+        final idRaw = str(map['idType']).toLowerCase();
+        final adsRaw = map['ads'];
+        final adsMap = adsRaw is Map
+            ? adsRaw.map((k, v) => MapEntry(k.toString(), v))
+            : const <String, dynamic>{};
+        out.add(ServerSlotConfig(
+          slot: slotNum,
+          name: str(map['name']),
+          provider: str(map['provider']),
+          domain: str(map['domain']),
+          movieUrlTemplate: () {
+            final v = str(map['movieUrlTemplate']);
+            return v.isEmpty ? null : v;
+          }(),
+          tvUrlTemplate: () {
+            final v = str(map['tvUrlTemplate']);
+            return v.isEmpty ? null : v;
+          }(),
+          idType: idRaw == 'imdb' ? 'imdb' : 'tmdb',
+          enabled: map['enabled'] == true,
+          displayOrder: map['displayOrder'] is num
+              ? (map['displayOrder'] as num).toInt()
+              : slotNum,
+          language: const {'english', 'hindi', 'both'}.contains(langRaw)
+              ? langRaw
+              : 'english',
+          hindiSupport: map['hindiSupport'] == true,
+          adsHasAds: adsMap['hasAds'] == true || map['adsHasAds'] == true,
+          adsNote: str(adsMap['note']).isNotEmpty
+              ? str(adsMap['note'])
+              : str(map['adsInfo']),
+        ));
+      } catch (_) {
+        continue;
+      }
+    }
+    out.sort((a, b) => a.slot.compareTo(b.slot));
+    return out;
+  }
+}
+
 /// Parsed servers.json with defensive validation.
 ///
 /// Rules (config must never break the app):
@@ -464,12 +627,14 @@ class ServerConfig {
   final List<ServerConfigEntry> servers;
   final BackendConfig backend;
   final AdsConfig ads;
+  final List<ServerSlotConfig> slots;
 
   const ServerConfig({
     required this.version,
     required this.servers,
     this.backend = BackendConfig.defaults,
     this.ads = AdsConfig.defaults,
+    this.slots = const [],
   });
 
   ServerConfigEntry? byId(String id) {
@@ -535,7 +700,7 @@ class ServerConfig {
   /// Built-in defaults, identical to the shipped servers.json, so the
   /// app behaves the same offline / before the first fetch lands.
   static const ServerConfig defaults = ServerConfig(
-    version: 9,
+    version: 10,
     servers: [
       ServerConfigEntry(
         id: 'bingeapi',
@@ -1067,6 +1232,14 @@ class ServerConfig {
           continue;
         }
       }
+      // Generic 5 slots: enabled + valid slot normal server ban
+      // kar merge hota hai; disabled/khali/ghalat slot skip,
+      // existing servers aur backup bilkul preserve.
+      final slots = ServerSlotConfig.tryParseList(decoded['slots']);
+      for (final slot in slots) {
+        final entry = slot.toEntry();
+        if (entry != null && seen.add(entry.id)) entries.add(entry);
+      }
       if (entries.isEmpty) return null;
       // A config that hides every server it lists would empty the
       // list; treat it as invalid and keep defaults instead. Checked
@@ -1087,6 +1260,7 @@ class ServerConfig {
         servers: entries,
         backend: BackendConfig.tryParse(decoded['backend']),
         ads: AdsConfig.tryParse(decoded['ads']),
+        slots: slots,
       );
     } catch (_) {
       return null;

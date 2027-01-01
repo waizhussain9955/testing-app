@@ -198,3 +198,39 @@ Sirf https script/link chalega; ghalat ya khali value ignore ho
 jayegi, app nahi toote gi. Web-push script in-app push notification
 nahi bhej sakta (us ke liye browser service worker chahiye); push
 slot in-page script ke liye hai.
+
+
+## Generic 5 server slots (2027-01-01)
+
+`servers.json` mein `slots` ke andar 5 fixed editable slots hain.
+Sab khali aur `enabled: false` hain, is liye app mein kuch nahi
+dikhta aur existing servers/backup bilkul waisay hi chalte hain.
+Kuch hataya nahi gaya.
+
+Apna majaz source kisi slot mein lagana ho to sirf backend edit
+karo, app code nahi chahiye:
+
+1. Slot chuno (1-5). `name`, `provider`, `domain` likho.
+2. `movieUrlTemplate` likho, masalan
+   `https://example.com/movie/{tmdb}`. ID IMDb ho to `idType: "imdb"`
+   aur pattern mein `{imdb}` rakho.
+3. TV support ho to `tvUrlTemplate` likho, masalan
+   `https://example.com/tv/{tmdb}/{season}/{episode}`.
+   Khali chhoro to TV unsupported rahega, movie chalegi.
+4. `language`: `english`, `hindi` ya `both`. Hindi ho to
+   `hindiSupport: true` bhi kar do.
+5. `displayOrder` number rakho (chhota number pehle ayega),
+   `ads.hasAds`/`ads.note` mein ads ki maloomat likho.
+6. `enabled: true` karke save/commit karo. App agli launch par
+   khud le legi. Band karna ho to `enabled: false` kar do,
+   slot list se gayab ho jayega.
+
+Ghalat ya adhoora pattern wala slot skip ho jata hai, app crash
+nahi hoti. Backend na mile to last sahi config cache se chalti
+hai, wo bhi na ho to built-in defaults.
+
+Ads bhi isi backend se hain: `ads.mobile` (enabled + har format
+switch + unitIds), `ads.tv`, `ads.web`, aur
+`ads.publishers` placements — upar wale Ads/Publisher sections
+dekho. Jo edit karo ge, app mein waisa hi ho jayega, agli launch
+par, app update ke baghair.

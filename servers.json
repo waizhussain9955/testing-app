@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "updated": "2027-01-01",
   "note": "StreamMax backend plan (Abdul 2027-01-01): ek hi backend, do categories. Hindi category pehle (Play4u, VidSrc.pk, Vidrift...), English category pehle (VidLink FETCHING wala, VidSrc.pk, Vidrift...). Details mein jo language select ho, us category ke servers pehle try honge, phir dusri category ke saare servers bhi search/backup mein ayenge, taake movie jahan mile foran chal jaye. Player Change Server mein takreeban 10 servers. Naam app mein chhupe. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
   "backend": {
@@ -599,6 +599,94 @@
     ],
     "note": "Categories sirf order ke liye hain: selected language ki category pehle, dusri category baad mein backup/search. Saare servers ek hi backend mein hain. Dead/disabled server app mein hide rehta hai."
   },
+  "slotsNote": "Generic 5 editable slots (Abdul 2027-01-01): khali + disabled hain, kuch nahi dikhta, existing servers/backup waisay hi. Apna majaz source lagana ho to slot mein name/provider/domain/movieUrlTemplate (masalan https://example.com/movie/{tmdb}) aur TV ho to tvUrlTemplate (https://example.com/tv/{tmdb}/{season}/{episode}) likho, idType tmdb ya imdb, language english/hindi/both, hindiSupport true/false, displayOrder number, phir enabled true karke save karo. App agli launch par khud le legi, code edit nahi chahiye. Band karna ho to enabled false. TV pattern khali = TV unsupported, movie chalegi. Ghalat pattern wala slot skip ho jayega, app nahi toote gi.",
+  "slots": [
+    {
+      "slot": 1,
+      "name": "Server 1",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 1,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    },
+    {
+      "slot": 2,
+      "name": "Server 2",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 2,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    },
+    {
+      "slot": 3,
+      "name": "Server 3",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 3,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    },
+    {
+      "slot": 4,
+      "name": "Server 4",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 4,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    },
+    {
+      "slot": 5,
+      "name": "Server 5",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 5,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    }
+  ],
   "servers": [
     {
       "id": "bingeapi",
