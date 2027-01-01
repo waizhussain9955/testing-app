@@ -6,7 +6,7 @@
     "workersUrl": "",
     "mirrorConfigUrl": "https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json",
     "note": "workersUrl khali rakho jab tak workers/ deploy na ho. Deploy ke baad yahan Worker URL (https://...workers.dev) likh do, app khud Workers config + report use karegi, app update nahi chahiye. Mirror dusra free source hai."
-  },
+    },
   "ads": {
     "note": "Ads remote control: mobile.enabled false = saaray ads band, har format alag switch bhi hai. Edit karke GitHub par save karo, app agli launch par khud le legi, update nahi chahiye. unitIds khali chhoro to app ke built-in AdMob ids chalenge; naya unit lagana ho to yahan ca-app-pub-.../... likho. TV: unitIds mein ca-app-pub-.../... likh kar enabled true karo, lekin TV AdMob App ID pehle ek build mein AndroidManifest mein lazmi hai, backend se App ID nahi badalti. Web: AdSense client+slot ya https scriptUrl likh kar enabled true karo, refresh par lag jayega; khali ids = kuch nahi dikhega.",
     "mobile": {
@@ -608,49 +608,50 @@
     ],
     "note": "Categories sirf order ke liye hain: selected language ki category pehle, dusri category baad mein backup/search. Saare servers ek hi backend mein hain. Dead/disabled server app mein hide rehta hai."
   },
+
   "slotsNote": "Generic 5 editable slots (Abdul 2027-01-01): khali + disabled hain, kuch nahi dikhta, existing servers/backup waisay hi. Apna majaz source lagana ho to slot mein name/provider/domain/movieUrlTemplate (masalan https://example.com/movie/{tmdb}) aur TV ho to tvUrlTemplate (https://example.com/tv/{tmdb}/{season}/{episode}) likho, idType tmdb ya imdb, language english/hindi/both, hindiSupport true/false, displayOrder number, phir enabled true karke save karo. App agli launch par khud le legi, code edit nahi chahiye. Band karna ho to enabled false. TV pattern khali = TV unsupported, movie chalegi. Ghalat pattern wala slot skip ho jayega, app nahi toote gi.",
   "slots": [
     {
       "slot": 1,
-      "name": "Server 1",
-      "provider": "",
-      "domain": "",
-      "movieUrlTemplate": "",
-      "tvUrlTemplate": "",
-      "idType": "tmdb",
-      "enabled": false,
+      "name": "Play4u",
+      "provider": "Play4u",
+      "domain": "play4u.org",
+      "movieUrlTemplate": "https://play4u.org/{imdb}",
+      "tvUrlTemplate": "https://play4u.org/series/{imdb}/s-{season2}/ep-{episode2}",
+      "idType": "imdb",
+      "enabled": true,
       "displayOrder": 1,
-      "language": "english",
-      "hindiSupport": false,
+      "language": "hindi",
+      "hindiSupport": true,
       "ads": {
         "hasAds": false,
-        "note": ""
+        "note": "No ads - phone tested"
       }
     },
     {
       "slot": 2,
-      "name": "Server 2",
-      "provider": "",
-      "domain": "",
-      "movieUrlTemplate": "",
-      "tvUrlTemplate": "",
+      "name": "VUMETO",
+      "provider": "VUMETO",
+      "domain": "player.vumeto.live",
+      "movieUrlTemplate": "https://player.vumeto.live/embed/movie/{tmdb}",
+      "tvUrlTemplate": "https://player.vumeto.live/embed/tv/{tmdb}/{season}/{episode}",
       "idType": "tmdb",
-      "enabled": false,
+      "enabled": true,
       "displayOrder": 2,
-      "language": "english",
-      "hindiSupport": false,
+      "language": "hindi",
+      "hindiSupport": true,
       "ads": {
         "hasAds": false,
-        "note": ""
+        "note": "Hindi confirmed - no ads"
       }
     },
     {
       "slot": 3,
-      "name": "Server 3",
-      "provider": "",
-      "domain": "",
-      "movieUrlTemplate": "",
-      "tvUrlTemplate": "",
+      "name": "CinemaOS",
+      "provider": "CinemaOS",
+      "domain": "cinemaos.tech",
+      "movieUrlTemplate": "https://cinemaos.tech/player/{tmdb}",
+      "tvUrlTemplate": "https://cinemaos.tech/player/{tmdb}/{season}/{episode}",
       "idType": "tmdb",
       "enabled": false,
       "displayOrder": 3,
@@ -658,33 +659,33 @@
       "hindiSupport": false,
       "ads": {
         "hasAds": false,
-        "note": ""
+        "note": "No ads - playback verification required"
       }
     },
     {
       "slot": 4,
-      "name": "Server 4",
-      "provider": "",
-      "domain": "",
-      "movieUrlTemplate": "",
-      "tvUrlTemplate": "",
+      "name": "Vidly",
+      "provider": "Vidly",
+      "domain": "vidly.pro",
+      "movieUrlTemplate": "https://vidly.pro/movie/{tmdb}",
+      "tvUrlTemplate": "https://vidly.pro/tv/{tmdb}/{season}/{episode}",
       "idType": "tmdb",
-      "enabled": false,
+      "enabled": true,
       "displayOrder": 4,
       "language": "english",
       "hindiSupport": false,
       "ads": {
-        "hasAds": false,
-        "note": ""
+        "hasAds": true,
+        "note": "Ads present - retest required"
       }
     },
     {
       "slot": 5,
-      "name": "Server 5",
-      "provider": "",
-      "domain": "",
-      "movieUrlTemplate": "",
-      "tvUrlTemplate": "",
+      "name": "OllyEmbed",
+      "provider": "OllyEmbed",
+      "domain": "ollyembed.pages.dev",
+      "movieUrlTemplate": "https://ollyembed.pages.dev/movie/{tmdb}?server=06",
+      "tvUrlTemplate": "https://ollyembed.pages.dev/tv/{tmdb}/{season}/{episode}?server=06",
       "idType": "tmdb",
       "enabled": false,
       "displayOrder": 5,
@@ -692,10 +693,24 @@
       "hindiSupport": false,
       "ads": {
         "hasAds": false,
-        "note": ""
-      }
+        "note": "Not specified"
+      },
+      "status": "dead",
+      "orderEnglish": 230,
+      "orderHindi": 45,
+      "quality": "1080p HD",
+      "notes": "Phase 1 backend plan 2026-12-29. Asal naam: OllyEmbed. Phone test pass/backup ranking.",
+      "lastChecked": "2026-12-30",
+      "lastLatencyMs": 151,
+      "healthNote": "fail: HTTP 200 wrong title page",
+      "consecutiveInconclusive": 0,
+      "consecutiveFailures": 4,
+      "consecutiveFast": 0,
+      "consecutiveSlow": 0
     }
   ],
+  "slotsNote2": "Slots ke liye backend mein koi alag server nahi hai, ye sirf app ke liye editable placeholders hain. Agar koi slot enabled hai to app us slot ke movieUrlTemplate/tvUrlTemplate ko try karegi, baki servers ke baad. Slot mein jo bhi URL hai, wo backend mein nahi hai, app khud use karegi. Slot mein agar movieUrlTemplate ya tvUrlTemplate galat hai to wo skip ho jayega, app nahi toote gi.",
+
   "servers": [
     {
       "id": "bingeapi",
