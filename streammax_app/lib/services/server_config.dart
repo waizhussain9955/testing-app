@@ -547,7 +547,7 @@ class AdsConfig {
     this.unitIds = const {},
     this.tvEnabled = false,
     this.webEnabled = false,
-    this.scheduleEnabled = true,
+    this.scheduleEnabled = false,
     this.scheduleAdTimesMinutes = const [20, 70],
     this.scheduleMaxAdsPerSession = 2,
     this.publishers = const {},
@@ -623,7 +623,7 @@ class AdsConfig {
       unitIds: ids,
       tvEnabled: _flag(tv['enabled'], false),
       webEnabled: _flag(web['enabled'], false),
-      scheduleEnabled: _flag(schedule['enabled'], true),
+      scheduleEnabled: _flag(schedule['enabled'], false),
       scheduleAdTimesMinutes: scheduleTimes,
       scheduleMaxAdsPerSession: AdsScheduleLogic.sanitizeMax(
           schedule['maxAdsPerSession'], scheduleTimes.length),

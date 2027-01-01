@@ -18,13 +18,13 @@
       "appOpen": true,
       "unitIds": {},
       "schedule": {
-        "enabled": true,
+        "enabled": false,
         "adTimesMinutes": [
           20,
           70
         ],
         "maxAdsPerSession": 2,
-        "note": "Abdul 2027-01-01: app on ke 20 minute par pehla scheduled full-screen ad, 70 minute par dusra, session mein sirf 2. Player ke beech nahi ayega, player se bahar ate hi pending ad ayega. Timings/count yahan edit karo, app agli launch par le legi. enabled false = purana behaviour."
+        "note": "Abdul 2027-01-01: saare ads Abdul ke apne honge, woh khud dega jab lagana hoga. Schedule abhi band hai, koi naya ad nahi chalega. Jab Abdul apna ad de to enabled true karo; adTimesMinutes [20,70] aur maxAdsPerSession 2 yahan edit ho sakte hain. Player ke beech ad nahi ayega."
       }
     },
     "tv": {

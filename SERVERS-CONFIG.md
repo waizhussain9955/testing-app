@@ -159,8 +159,9 @@ No app update for switches or unit ids.
   (default 2). Edit the minutes/count here; the app picks
   them up on next launch. A due ad never interrupts the
   player; it waits until the player is closed. Cold reopen
-  resets the session timer. `schedule.enabled: false`
-  restores the old automatic-ad behaviour. Banner/native
+  resets the session timer. Schedule ships **disabled**: no new scheduled ad runs
+  until Abdul supplies his own ad and sets
+  `schedule.enabled: true`. Banner/native
   and the user-started download rewarded ad keep their own
   switches/caps.
 - **TV** `ads.tv`: default **OFF** with empty unit ids, so the TV
