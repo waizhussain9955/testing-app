@@ -1,9 +1,9 @@
 {
-  "version": 12,
-  "updated": "2027-01-01",
+  "version": 13,
+  "updated": "2027-01-02",
   "note": "StreamMax backend plan (Abdul 2027-01-01): ek hi backend, do categories. Hindi category pehle (Play4u, VidSrc.pk, Vidrift...), English category pehle (VidLink FETCHING wala, VidSrc.pk, Vidrift...). Details mein jo language select ho, us category ke servers pehle try honge, phir dusri category ke saare servers bhi search/backup mein ayenge, taake movie jahan mile foran chal jaye. Player Change Server mein takreeban 10 servers. Naam app mein chhupe. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
   "backend": {
-    "workersUrl": "",
+    "workersUrl": "https://streammax-backend.waizhussainaptech.workers.dev",
     "mirrorConfigUrl": "https://cdn.jsdelivr.net/gh/waizhussain9955/testing-app@main/servers.json",
     "note": "workersUrl khali rakho jab tak workers/ deploy na ho. Deploy ke baad yahan Worker URL (https://...workers.dev) likh do, app khud Workers config + report use karegi, app update nahi chahiye. Mirror dusra free source hai."
   },
