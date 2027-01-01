@@ -86,6 +86,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   bool _isOverviewExpanded = false;
   WatchEntry? _resumeEntry;
   bool _launchingPlayer = false;
+  // Finding 285: one download sheet at a time (double-tap guard).
+  bool _openingDownloadSheet = false;
+  // Finding 283: user tapped a season pill on this screen, so the
+  // server/Hindi target follows that season, not the resume entry.
+  bool _seasonManuallySelected = false;
   late final VoidCallback _historyListener;
 
   @override
@@ -339,6 +344,18 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   ({int season, int episode}) get _serverTarget {
     final entry = _resumeEntry;
     if (_currentMovie.mediaType == 'tv' && entry != null) {
+      // Finding 283: once the user picks a season themselves, the
+      // target is that season (its resume episode when the resume
+      // entry belongs to it, else E1) — never the old resume
+      // episode from another season.
+      if (_seasonManuallySelected) {
+        return (
+          season: _selectedSeasonNumber,
+          episode: (entry.season ?? 1) == _selectedSeasonNumber
+              ? (entry.episode ?? 1)
+              : 1,
+        );
+      }
       return (season: entry.season ?? 1, episode: entry.episode ?? 1);
     }
     return (
@@ -346,6 +363,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       episode: 1,
     );
   }
+
+  /// Finding 284: Hindi mode that can actually be used on THIS
+  /// title. A saved Hindi preference stays saved for other titles,
+  /// but once this title confirms Hindi unavailable, downloads
+  /// (like Watch) must go English instead of the Hindi pool.
+  bool get _effectiveHindiAudio =>
+      _isHindiAudio &&
+      _hindiAvailability != _HindiAvailability.unavailable;
 
   bool get _hasKnownHindiSignal =>
       widget.initialHindiAudio ||
@@ -1089,6 +1114,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Future<void> _downloadEpisode(Episode episode) async {
+    // Finding 285: double-tap must not stack two download sheets.
+    if (_openingDownloadSheet) return;
+    _openingDownloadSheet = true;
+    try {
+      await _downloadEpisodeInner(episode);
+    } finally {
+      _openingDownloadSheet = false;
+    }
+  }
+
+  Future<void> _downloadEpisodeInner(Episode episode) async {
     if (episode.isUnaired) {
       _showComingSoon(episode.airDate);
       return;
@@ -1103,7 +1139,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       season: episode.seasonNumber,
       episode: episode.episodeNumber,
     );
-    final hindiAudio = _isHindiAudio; // 239: captured target
+    final hindiAudio = _effectiveHindiAudio; // 239 + 284: captured target
     final servers = ApiService.generateServers(
       _currentMovie.id,
       isTv: _currentMovie.mediaType == 'tv',
@@ -1204,6 +1240,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   /// same list position is regenerated for every episode, since server
   /// URLs embed the episode number.
   Future<void> _downloadSeason() async {
+    // Finding 285: same double-tap sheet guard as episode download.
+    if (_openingDownloadSheet) return;
+    _openingDownloadSheet = true;
+    try {
+      await _downloadSeasonInner();
+    } finally {
+      _openingDownloadSheet = false;
+    }
+  }
+
+  Future<void> _downloadSeasonInner() async {
     // Finding 74: one season queue at a time (service guard too).
     if (DownloadService().isSeasonQueueRunning) {
       _showEpisodeDownloadSnack(
@@ -1216,7 +1263,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     // below uses ONLY the captured season/language, never the
     // mutable fields the user can change during the async gaps
     // (ensureLoaded / availability check / sheet open).
-    final hindiAudio = _isHindiAudio;
+    final hindiAudio = _effectiveHindiAudio; // 284
     var eps = List<Episode>.from(_episodes);
     // Never queue another season's list under this season's name.
     if (eps.isEmpty || eps.any((e) => e.seasonNumber != season)) {
@@ -1592,11 +1639,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                           .isEmpty
                                       ? 'COMING SOON'
                                       : 'COMING SOON \u2022 ${_formatAirDate(_currentMovie.releaseDate)}')
-                                  : _resumeEntry != null
+                                  : (_resumeEntry != null &&
+                                          !(_seasonManuallySelected &&
+                                              isTv &&
+                                              (_resumeEntry!.season ?? 1) !=
+                                                  _selectedSeasonNumber))
                                       ? (isTv
                                           ? 'RESUME ${_resumeEntry!.episodeLabel} • ${_formatPosition(_resumeEntry!.positionSeconds)}'
                                           : 'RESUME • ${_formatPosition(_resumeEntry!.positionSeconds)}')
-                                      : (isTv ? 'WATCH S1 E1' : 'WATCH NOW'),
+                                      : (isTv
+                                          ? 'WATCH S$_selectedSeasonNumber E1'
+                                          : 'WATCH NOW'),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
@@ -1620,14 +1673,25 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                     _currentMovie.releaseDate)
                                 : () {
                               final entry = _resumeEntry;
-                              if (entry != null) {
+                              // Finding 283: a manually picked
+                              // season wins over the old resume
+                              // episode from another season.
+                              if (entry != null &&
+                                  !(_seasonManuallySelected &&
+                                      isTv &&
+                                      (entry.season ?? 1) !=
+                                          _selectedSeasonNumber)) {
                                 _launchPlayer(
                                   season: entry.season ?? 1,
                                   episode: entry.episode ?? 1,
                                   episodeTitle: entry.episodeTitle,
                                 );
                               } else {
-                                _launchPlayer(season: 1, episode: 1);
+                                _launchPlayer(
+                                    season: isTv
+                                        ? _selectedSeasonNumber
+                                        : 1,
+                                    episode: 1);
                               }
                             },
                           ),
@@ -1727,16 +1791,21 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                       ),
                                     );
                                   } else {
+                                    // Finding 285: double-tap must
+                                    // not stack two options sheets.
+                                    if (_openingDownloadSheet) return;
+                                    _openingDownloadSheet = true;
                                     // Abdul 2026-12-30: Download tap
                                     // par pehle language + quality
                                     // choose karo, phir download.
                                     final options =
                                         await showDownloadOptionsSheet(
                                       context: context,
-                                      initialHindi: _isHindiAudio,
+                                      initialHindi: _effectiveHindiAudio,
                                       hindiAvailable: _hindiAvailability !=
                                           _HindiAvailability.unavailable,
                                     );
+                                    _openingDownloadSheet = false;
                                     if (options == null || !mounted) return;
                                     final messenger = ScaffoldMessenger.of(context);
                                     // Capture the Navigator now: by the time
@@ -1895,9 +1964,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        onPressed: _isGameOfThrones
-                            ? _openHindiProviders
-                            : () => Navigator.push(
+                        // Finding 286: upcoming title par Providers
+                        // bhi Coming Soon — baqi buttons ki tarah.
+                        onPressed: _isUpcomingBlocked
+                            ? () => _showComingSoon(
+                                _currentMovie.releaseDate)
+                            : _isGameOfThrones
+                                ? _openHindiProviders
+                                : () => Navigator.push(
                                   context,
                                   MaterialPageRoute(
                                     builder: (_) => ProviderSearchScreen(
@@ -2006,7 +2080,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                               final isSelected = s.seasonNumber == _selectedSeasonNumber;
                               return GestureDetector(
                                 onTap: () {
-                                  setState(() => _selectedSeasonNumber = s.seasonNumber);
+                                  setState(() {
+                                    _selectedSeasonNumber = s.seasonNumber;
+                                    // Finding 283
+                                    _seasonManuallySelected = true;
+                                  });
                                   _loadEpisodes(s.seasonNumber);
                                   _refreshHindiAvailability(
                                       detailsSettled: true);
@@ -2230,14 +2308,31 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                 valueListenable: DownloadService()
                                     .downloadsNotifier,
                                 builder: (context, downloads, _) {
+                                  // Finding 282: match THIS
+                                  // language + media type only —
+                                  // the other language saved/active
+                                  // must not hide the download
+                                  // button (Hindi + English dono
+                                  // offline ho sakte hain).
+                                  final wantHindi = _effectiveHindiAudio;
+                                  bool sameEpisode(DownloadItem d) =>
+                                      d.movie.id == _currentMovie.id &&
+                                      d.movie.mediaType ==
+                                          _currentMovie.mediaType &&
+                                      d.seasonNumber ==
+                                          ep.seasonNumber &&
+                                      d.episodeNumber ==
+                                          ep.episodeNumber;
                                   final epDownload = downloads
                                       .where((d) =>
-                                          d.movie.id == _currentMovie.id &&
-                                          d.seasonNumber ==
-                                              ep.seasonNumber &&
-                                          d.episodeNumber ==
-                                              ep.episodeNumber)
+                                          sameEpisode(d) &&
+                                          d.isHindiAudio == wantHindi)
                                       .firstOrNull;
+                                  final otherLanguageSaved = downloads.any(
+                                      (d) =>
+                                          sameEpisode(d) &&
+                                          d.isHindiAudio != wantHindi &&
+                                          d.isCompleted);
                                   if (epDownload != null &&
                                       epDownload.isCompleted) {
                                     return const Icon(
@@ -2257,7 +2352,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                       ),
                                     );
                                   }
-                                  return IconButton(
+                                  final downloadButton = IconButton(
                                     icon: Icon(
                                       Icons.file_download_outlined,
                                       color: unaired
@@ -2267,10 +2362,29 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                                     ),
                                     tooltip: unaired
                                         ? 'Coming soon'
-                                        : 'Download episode',
+                                        : otherLanguageSaved
+                                            ? 'Download episode (other language saved)'
+                                            : 'Download episode',
                                     onPressed: unaired
                                         ? () => _showComingSoon(ep.airDate)
                                         : () => _downloadEpisode(ep),
+                                  );
+                                  if (!otherLanguageSaved) {
+                                    return downloadButton;
+                                  }
+                                  // Small badge: doosri language
+                                  // pehle se saved hai, download
+                                  // button phir bhi maujood hai.
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.check_circle_rounded,
+                                        color: Color(0xFF34C759),
+                                        size: 16,
+                                      ),
+                                      downloadButton,
+                                    ],
                                   );
                                 },
                               ),
