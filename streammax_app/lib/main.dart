@@ -628,6 +628,103 @@ class RealDownloadsTab extends StatelessWidget {
     );
   }
 
+  /// Finding 288: cancelling deletes the partial file (.part /
+  /// .meta / HLS segments), so confirm first like delete does.
+  /// The X sits right next to Resume/Pause.
+  Future<void> _confirmCancelDownload(
+      BuildContext context, DownloadItem item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131720),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Cancel download?',
+            style: TextStyle(color: Colors.white, fontSize: 17)),
+        content: Text(
+          '"${item.displayTitle}" will stop and its downloaded '
+          'progress (${(item.progress * 100).toInt()}%) will be '
+          'deleted. Downloading again will start from zero.',
+          style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep downloading',
+                style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE50914)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel download',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await DownloadService().cancelDownload(item.movie.id,
+        season: item.seasonNumber,
+        episode: item.episodeNumber,
+        isHindiAudio: item.isHindiAudio,
+        mediaType: item.movie.mediaType);
+  }
+
+  /// Finding 288: Cancel all deletes every active partial file,
+  /// so it needs the same confirmation.
+  Future<void> _confirmCancelAll(
+      BuildContext context, List<DownloadItem> downloads) async {
+    final activeCount = downloads.where((d) => d.isActive).length;
+    if (activeCount == 0) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131720),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Cancel all downloads?',
+            style: TextStyle(color: Colors.white, fontSize: 17)),
+        content: Text(
+          '$activeCount active download${activeCount == 1 ? '' : 's'} '
+          'will stop and all downloaded progress will be deleted. '
+          'Completed and paused downloads stay.',
+          style: const TextStyle(color: Color(0xFF9EA3AE), fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep downloading',
+                style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE50914)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel all',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await DownloadService().cancelAllDownloads();
+  }
+
+  /// Finding 290: only queued episodes are cancelled; the episode
+  /// already downloading keeps going. Say so after the tap.
+  Future<void> _cancelQueuedEpisodes(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await DownloadService().cancelSeasonQueue();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+            'Queued episodes cancelled. The episode already '
+            'downloading will keep going.'),
+        backgroundColor: Color(0xFF131720),
+        duration: Duration(seconds: 4),
+      ),
+    );
+  }
+
   const RealDownloadsTab({super.key});
 
   @override
@@ -637,9 +734,65 @@ class RealDownloadsTab extends StatelessWidget {
       appBar: AppBar(
         title: const Text('My Downloads', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
-      body: ValueListenableBuilder<List<DownloadItem>>(
-        valueListenable: DownloadService().downloadsNotifier,
-        builder: (context, downloads, _) {
+      body: ValueListenableBuilder<DownloadRestoreState>(
+        valueListenable: DownloadService().restoreStateNotifier,
+        builder: (context, restoreState, _) =>
+            ValueListenableBuilder<List<DownloadItem>>(
+          valueListenable: DownloadService().downloadsNotifier,
+          builder: (context, downloads, _) {
+          // Finding 289: empty list while restoring (or after a
+          // restore failure) is not "No Downloads Yet".
+          if (downloads.isEmpty &&
+              restoreState == DownloadRestoreState.loading) {
+            return const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(color: Color(0xFFE50914)),
+                  SizedBox(height: 16),
+                  Text(
+                    'Loading downloads...',
+                    style: TextStyle(color: Colors.white, fontSize: 15),
+                  ),
+                ],
+              ),
+            );
+          }
+          if (downloads.isEmpty &&
+              restoreState == DownloadRestoreState.error) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.error_outline_rounded,
+                      size: 56, color: Colors.grey[700]),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Downloads could not be loaded',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your saved downloads are still on this phone. '
+                    'Try loading them again.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey[500], fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE50914)),
+                    onPressed: () => DownloadService().init(),
+                    child: const Text('Retry',
+                        style: TextStyle(color: Colors.white)),
+                  ),
+                ],
+              ),
+            );
+          }
           if (downloads.isEmpty) {
             return Center(
               child: Column(
@@ -676,10 +829,10 @@ class RealDownloadsTab extends StatelessWidget {
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: () =>
-                                  DownloadService().cancelSeasonQueue(),
+                                  _cancelQueuedEpisodes(context),
                               icon: const Icon(Icons.queue_outlined,
                                   size: 18, color: Color(0xFFE50914)),
-                              label: const Text('Cancel season queue',
+                              label: const Text('Cancel queued episodes',
                                   style: TextStyle(
                                       color: Colors.white, fontSize: 12)),
                             ),
@@ -691,7 +844,7 @@ class RealDownloadsTab extends StatelessWidget {
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: () =>
-                                  DownloadService().cancelAllDownloads(),
+                                  _confirmCancelAll(context, downloads),
                               icon: const Icon(Icons.cancel_outlined,
                                   size: 18, color: Color(0xFFE50914)),
                               label: const Text('Cancel all',
@@ -766,7 +919,11 @@ class RealDownloadsTab extends StatelessWidget {
                                         ? 'Paused • ${(item.progress * 100).toInt()}% (${item.size})'
                                         : item.isQueued
                                             ? item.speed
-                                            : 'Downloading • ${(item.progress * 100).toInt()}% (${item.speed})',
+                                            : item.isResolving
+                                                ? (item.progress > 0
+                                                    ? 'Finding source... • ${(item.progress * 100).toInt()}% saved'
+                                                    : 'Finding source...')
+                                                : 'Downloading • ${(item.progress * 100).toInt()}% (${item.speed})',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -861,7 +1018,8 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
                             tooltip: 'Cancel Download',
-                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: movie.mediaType),
+                            onPressed: () =>
+                                _confirmCancelDownload(context, item),
                           ),
                         ],
                       )
@@ -877,7 +1035,8 @@ class RealDownloadsTab extends StatelessWidget {
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.grey, size: 20),
                             tooltip: 'Cancel Download',
-                            onPressed: () => DownloadService().cancelDownload(movie.id, season: item.seasonNumber, episode: item.episodeNumber, isHindiAudio: item.isHindiAudio, mediaType: movie.mediaType),
+                            onPressed: () =>
+                                _confirmCancelDownload(context, item),
                           ),
                         ],
                       ),
@@ -889,7 +1048,8 @@ class RealDownloadsTab extends StatelessWidget {
                 ),
               ],
             );
-        },
+          },
+            ),
       ),
     );
   }

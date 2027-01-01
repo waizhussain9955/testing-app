@@ -57,6 +57,11 @@ enum DownloadStatus {
   cancelled,
 }
 
+/// Finding 289: whether saved downloads have been restored yet,
+/// so My Downloads can tell "still loading" and "restore failed"
+/// apart from "genuinely no downloads".
+enum DownloadRestoreState { loading, ready, error }
+
 enum DownloadOutcome {
   started,
   alreadyCompleted,
@@ -252,6 +257,7 @@ class DownloadItem {
     return '${movie.title} — $label • ${isHindiAudio ? 'Hindi' : 'English'}';
   }
 
+  bool get isResolving => status == DownloadStatus.resolving;
   bool get isFailed => status == DownloadStatus.failed;
   bool get isPaused => status == DownloadStatus.paused;
   bool get isQueued => status == DownloadStatus.queued;
@@ -456,6 +462,10 @@ class DownloadService {
 
   final ValueNotifier<List<DownloadItem>> downloadsNotifier =
       ValueNotifier<List<DownloadItem>>([]);
+  // Finding 289: starts at loading; init() moves it to ready or
+  // error. Retry calls init() again after a failure.
+  final ValueNotifier<DownloadRestoreState> restoreStateNotifier =
+      ValueNotifier<DownloadRestoreState>(DownloadRestoreState.loading);
   List<DownloadItem> get items => downloadsNotifier.value;
   bool _isInitialized = false;
   Future<void>? _initFuture; // A1 single-flight background init
@@ -970,13 +980,17 @@ class DownloadService {
 
   /// Initialize and load saved downloads from local persistent storage.
   Future<void> init() {
-    if (_isInitialized) return Future<void>.value();
+    if (_isInitialized) {
+      restoreStateNotifier.value = DownloadRestoreState.ready;
+      return Future<void>.value();
+    }
     return _initFuture ??= _initInner().whenComplete(() {
       if (!_isInitialized) _initFuture = null; // failed: retryable
     });
   }
 
   Future<void> _initInner() async {
+    restoreStateNotifier.value = DownloadRestoreState.loading;
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedList = prefs.getStringList(_storageKey) ?? [];
@@ -1066,6 +1080,7 @@ class DownloadService {
       interrupted.removeWhere((i) => !deduped.contains(i));
       downloadsNotifier.value = deduped;
       _isInitialized = true;
+      restoreStateNotifier.value = DownloadRestoreState.ready;
       if (restoreChanged) await _saveToStorage();
 
       // Auto-resume downloads interrupted by the app being closed, so
@@ -1079,6 +1094,9 @@ class DownloadService {
       }
     } catch (e) {
       debugPrint('[DownloadService] Error loading persistent downloads: $e');
+      // Finding 289: surface the failure so the tab can offer
+      // Retry instead of showing an empty list all session.
+      restoreStateNotifier.value = DownloadRestoreState.error;
     }
   }
 

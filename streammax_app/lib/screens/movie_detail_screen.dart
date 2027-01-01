@@ -2002,8 +2002,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         fontSize: 13.5,
                         height: 1.5,
                       ),
-                      maxLines: _isOverviewExpanded ? 20 : 3,
-                      overflow: TextOverflow.ellipsis,
+                      // Finding 287: expanded storyline must show
+                      // in full, not stop at 20 lines.
+                      maxLines: _isOverviewExpanded ? null : 3,
+                      overflow: _isOverviewExpanded
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
                     ),
                     if ((_currentMovie.overview ?? '').length > 140)
                       GestureDetector(
