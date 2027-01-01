@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -619,6 +620,28 @@ class TvServerConfigService {
   static DateTime? _lastFailedAttemptAt;
 
   static TvServerConfig get current => _current;
+  static String? _token;
+  static DateTime? _tokenExpiry;
+  static Future<String?> _backendToken(String workers) async {
+    if (_token != null && _tokenExpiry != null && DateTime.now().isBefore(_tokenExpiry!)) return _token;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var install = prefs.getString('sm_tv_install_id');
+      if (install == null) {
+        final r = Random.secure();
+        install = List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join();
+        await prefs.setString('sm_tv_install_id', install);
+      }
+      final res = await http.post(Uri.parse('$workers/token'),
+          headers: const {'X-StreamMax-Package': 'com.waiz.streammax.tv', 'Content-Type': 'application/json'},
+          body: jsonEncode({'install': install})).timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) return null;
+      final d = jsonDecode(res.body) as Map;
+      _token = d['token'] as String?;
+      _tokenExpiry = DateTime.now().add(Duration(seconds: ((d['expiresIn'] as num?)?.toInt() ?? 3600) - 60));
+      return _token;
+    } catch (_) { return null; }
+  }
 
   /// Safe to call repeatedly; concurrent calls share one load. After
   /// a successful fetch, later calls return immediately. After a
@@ -664,12 +687,14 @@ class TvServerConfigService {
             // by package name (not a secret, casual-access stop).
             final isWorker = _current.workersUrl.isNotEmpty &&
                 url.startsWith(_current.workersUrl);
+            final token = isWorker ? await _backendToken(_current.workersUrl) : null;
             final res = await http
                 .get(
                   Uri.parse(url),
                   headers: isWorker
-                      ? const {
+                      ? {
                           'X-StreamMax-Package': 'com.waiz.streammax.tv',
+                          if (token != null) 'Authorization': 'Bearer $token',
                         }
                       : null,
                 )
