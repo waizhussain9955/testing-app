@@ -69,8 +69,8 @@ class UpdateService {
   factory UpdateService() => _instance;
   UpdateService._internal();
 
-  static const String currentVersion = '1.0.7';
-  static const int currentVersionCode = 8;
+  static const String currentVersion = '1.0.8';
+  static const int currentVersionCode = 9;
 
   static const MethodChannel _channel = MethodChannel('com.waiz.streammax/updater');
 

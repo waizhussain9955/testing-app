@@ -17,10 +17,10 @@ const _base = 'https://api.themoviedb.org/3';
 const _img = 'https://image.tmdb.org/t/p/w342';
 const _backdrop = 'https://image.tmdb.org/t/p/w780';
 const _red = Color(0xFFF00012);
-// Keep in sync with pubspec.yaml version (1.0.2+3) and tv_version.json.
+// Keep in sync with pubspec.yaml version (1.0.3+4) and tv_version.json.
 // A mismatch here is what makes the update popup loop.
-const _tvVersionCode = 3;
-const _tvVersionName = '1.0.2';
+const _tvVersionCode = 4;
+const _tvVersionName = '1.0.3';
 const _bg = Color(0xFF050505);
 
 void logTv(String name, [Map<String, Object>? params]) {
@@ -1823,7 +1823,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const Text('Movies and series in HD, with Hindi dubbed audio. Watch on Android TV and Google TV with your remote.',
                 style: TextStyle(fontSize: 20, color: Colors.white70, height: 1.5)),
             const SizedBox(height: 24),
-            const Text('Version  v1.0.2', style: TextStyle(fontSize: 22)),
+            const Text('Version  v1.0.3', style: TextStyle(fontSize: 22)),
             const SizedBox(height: 36),
           ]),
         )),
@@ -1855,7 +1855,7 @@ class _AboutScreenState extends State<AboutScreen> {
         const SizedBox(width: 18),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('StreamMax TV', style: TextStyle(fontSize: 42, fontWeight: FontWeight.w900)),
-          Text('Version 1.0.2', style: TextStyle(fontSize: 20, color: Colors.white60)),
+          Text('Version 1.0.3', style: TextStyle(fontSize: 20, color: Colors.white60)),
         ]),
       ]),
       const SizedBox(height: 36),
