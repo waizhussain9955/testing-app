@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "updated": "2027-01-02",
   "note": "StreamMax backend plan (Abdul 2027-01-01): ek hi backend, do categories. Hindi category pehle (Play4u, VidSrc.pk, Vidrift...), English category pehle (VidLink FETCHING wala, VidSrc.pk, Vidrift...). Details mein jo language select ho, us category ke servers pehle try honge, phir dusri category ke saare servers bhi search/backup mein ayenge, taake movie jahan mile foran chal jaye. Player Change Server mein takreeban 10 servers. Naam app mein chhupe. Health/ads/backend blocks pehle jaisay. Placeholders {tmdb} {imdb} {season} {episode} {season2} {episode2}.",
   "backend": {
@@ -716,8 +716,94 @@
       "consecutiveFailures": 4,
       "consecutiveFast": 0,
       "consecutiveSlow": 0
+    },
+    {
+      "slot": 6,
+      "name": "",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 6,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    },
+    {
+      "slot": 7,
+      "name": "",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 7,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    },
+    {
+      "slot": 8,
+      "name": "",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 8,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    },
+    {
+      "slot": 9,
+      "name": "",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 9,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
+    },
+    {
+      "slot": 10,
+      "name": "",
+      "provider": "",
+      "domain": "",
+      "movieUrlTemplate": "",
+      "tvUrlTemplate": "",
+      "idType": "tmdb",
+      "enabled": false,
+      "displayOrder": 10,
+      "language": "english",
+      "hindiSupport": false,
+      "ads": {
+        "hasAds": false,
+        "note": ""
+      }
     }
   ],
+  "top10Note": "TOP 10 FIXED SLOTS (Abdul 2027-01-02): upar slots 1 se 10 hain, yehi top 10 hain. Slot 1-5 pehle walay hain, slot 6-10 khali + disabled hain. Apna server lagana ho to khali slot mein name/provider/domain/movieUrlTemplate likho (masalan https://example.com/movie/{tmdb}), TV ho to tvUrlTemplate (https://example.com/tv/{tmdb}/{season}/{episode}), idType tmdb ya imdb, language english/hindi/both, hindiSupport true/false, displayOrder number (chhota pehle), phir enabled true karke save karo. App agli launch par khud le legi, code nahi chahiye. Band karna ho to enabled false. Ghalat/khali slot skip ho jayega, app nahi toote gi. Backup walay servers neeche servers list mein hain, wo Abdul khud manual badlega jab issue aye.",
   "slotsNote2": "Slots ke liye backend mein koi alag server nahi hai, ye sirf app ke liye editable placeholders hain. Agar koi slot enabled hai to app us slot ke movieUrlTemplate/tvUrlTemplate ko try karegi, baki servers ke baad. Slot mein jo bhi URL hai, wo backend mein nahi hai, app khud use karegi. Slot mein agar movieUrlTemplate ya tvUrlTemplate galat hai to wo skip ho jayega, app nahi toote gi.",
   "servers": [
     {
