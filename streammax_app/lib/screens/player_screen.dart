@@ -158,13 +158,24 @@ class _PlayerScreenState extends State<PlayerScreen>
   // khud change nahi hoga. User 'Change Server' dabaye to
   // Choose Server khulega; 'Wait' dabaye to popup band, movie
   // waisi hi load hoti rahegi.
-  void _armChangeServerPrompt() {
+  void _armChangeServerPrompt(
+      {Duration delay = const Duration(seconds: 30)}) {
     _changeServerPromptTimer?.cancel();
     if (_isOfflineMode || _autoSwitchingEnabled) return;
     final token = _activeLoadToken;
-    _changeServerPromptTimer = Timer(const Duration(seconds: 30), () {
+    _changeServerPromptTimer = Timer(delay, () {
       if (!mounted || token != _activeLoadToken) return;
       if (_playingHold || _autoSwitchingEnabled || _isOfflineMode) return;
+      // Finding 296: sheet khuli ho, player covered ho ya app
+      // background mein ho to prompt abhi mat dikhao; 5s baad
+      // dobara check karo taake prompt khoye bhi na.
+      if (_serverSheetOpen ||
+          _coveredByNextRoute ||
+          WidgetsBinding.instance.lifecycleState !=
+              AppLifecycleState.resumed) {
+        _armChangeServerPrompt(delay: const Duration(seconds: 5));
+        return;
+      }
       if (_allMirrorsExhausted || _showEndScreen) return;
       if (_changeServerPromptShownToken == token) return;
       if (_changeServerPromptOpen) return;
@@ -355,6 +366,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   Timer? _changeServerPromptTimer;
   int _changeServerPromptShownToken = -1;
   bool _changeServerPromptOpen = false;
+  // Finding 296: Choose Server sheet khuli ho to 30s prompt
+  // us ke upar na aye.
+  bool _serverSheetOpen = false;
 
   // ── Resume / watch history (local only, no server changes) ──────────
   Timer? _progressTimer;
@@ -2274,10 +2288,21 @@ class _PlayerScreenState extends State<PlayerScreen>
     return idx < 0 ? 0 : idx;
   }
 
+  // Finding 295: sheet notifier manual-list position rakhta
+  // hai; pool-order position bhejne se galat row selected
+  // dikhti thi jab Auto Switching sheet khuli hote hue
+  // server badal de.
+  void _syncManualSheetSelection() {
+    final pos = _manualServerIndices().indexOf(_selectedServerIndex);
+    _visibleSelectedNotifier.value = pos < 0 ? 0 : pos;
+  }
+
   void _openServerSheet() {
+    if (_serverSheetOpen) return;
     final indices = _manualServerIndices();
     final selectedPos = indices.indexOf(_selectedServerIndex);
     _visibleSelectedNotifier.value = selectedPos < 0 ? 0 : selectedPos;
+    _serverSheetOpen = true;
     showServerSelectionSheet(
       context: context,
       alreadyCapped: true,
@@ -2302,7 +2327,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       // Sab se neeche wala button. Sirf ye dabane par app khud
       // server check karke chalne wala lagayegi.
       onAutoSwitching: _startAutoSwitching,
-    );
+    ).whenComplete(() => _serverSheetOpen = false);
   }
 
   String _withStreamReferer(String url) {
@@ -3475,7 +3500,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _contentNotFound = false;
       _lastErrorReason = null;
     });
-    _visibleSelectedNotifier.value = _visibleSelectedIndex;
+    _syncManualSheetSelection();
     _attachMainDelegate(_webController);
     // Winner hidden tha, us par sirf halki script thi. Poori
     // ad script lazmi lage, is liye duplicate-injection guard
@@ -4316,7 +4341,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       final switched = _currentServers[index];
       _triedConfigIds.add(switched.configId ?? switched.url);
     });
-    _visibleSelectedNotifier.value = _visibleSelectedIndex;
+    _syncManualSheetSelection();
     _startWatchdogTimer();
     _loadActiveStream(_currentServers[index].url);
     // Finding 98/240: the snackbar uses the visible-list label,
@@ -4426,7 +4451,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           [for (final s in _currentServers) s.configId],
           _episodeServerConfigId,
         );
-        _visibleSelectedNotifier.value = _visibleSelectedIndex;
+        _syncManualSheetSelection();
       });
       if (_currentServers.isNotEmpty) {
         _startServerRace(startIndex: _selectedServerIndex);
@@ -4818,7 +4843,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _selectedServerIndex = 0;
       _episodeServerConfigId =
           _currentServers.isEmpty ? null : _currentServers.first.configId;
-      _visibleSelectedNotifier.value = _visibleSelectedIndex;
+      _syncManualSheetSelection();
     });
 
     if (_currentServers.isNotEmpty) {

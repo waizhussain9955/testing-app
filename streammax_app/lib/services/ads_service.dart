@@ -155,15 +155,30 @@ class AdsService {
     _fullScreenAdShowing = true;
     var done = false;
     var shown = false;
+    var advanced = false;
     Timer? safetyTimer;
+    Timer? advanceTimer;
+    // Finding 294: reward par flow aage barhna aur ad cleanup
+    // alag hain. Pehle finish() ad dikhte hue hi dispose +
+    // _fullScreenAdShowing=false kar deta tha, to dusra
+    // full-screen ad usi ke upar aa sakta tha. Ab advance
+    // sirf then() chalata hai; flag/dispose dismiss par hota
+    // hai (dismiss kabhi na aye to 5-minute safety cleanup).
+    void advance() {
+      if (advanced) return;
+      advanced = true;
+      then();
+    }
+
     void finish() {
       if (done) return;
       done = true;
       safetyTimer?.cancel();
+      advanceTimer?.cancel();
       _fullScreenAdShowing = false;
       ad.dispose();
       preloadRewarded();
-      then();
+      advance();
     }
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
@@ -194,7 +209,11 @@ class AdsService {
         // shuru ho jata hai, user close dabaye ya na dabaye.
         // Reward na mile to kuch nahi hota, user close karke
         // aage barh sakta hai jaisa pehle tha.
-        Timer(const Duration(seconds: 2), finish);
+        advanceTimer = Timer(const Duration(seconds: 2), () {
+          advance();
+          safetyTimer?.cancel();
+          safetyTimer = Timer(const Duration(minutes: 5), finish);
+        });
       });
     } catch (_) {
       finish();
@@ -321,10 +340,12 @@ extension AdsServiceFormats on AdsService {
     var done = false;
     var shown = false;
     Timer? safetyTimer;
+    Timer? advanceTimer;
     void finish() {
       if (done) return;
       done = true;
       safetyTimer?.cancel();
+      advanceTimer?.cancel();
       _fullScreenAdShowing = false;
       ad.dispose();
       preloadRewardedInterstitial();
@@ -348,9 +369,14 @@ extension AdsServiceFormats on AdsService {
     });
     try {
       ad.show(onUserEarnedReward: (_, __) {
-        // Reward complete: 2 second mein khud khatam (upar wali
-        // wajah), close dabana lazmi nahi.
-        Timer(const Duration(seconds: 2), finish);
+        // Finding 294: reward ke 2s baad bhi ad screen par hai;
+        // flag/dispose dismiss par hi hoga warna dusra
+        // full-screen ad is ke upar aa sakta hai. Dismiss
+        // kabhi na aye to 5-minute safety cleanup.
+        advanceTimer = Timer(const Duration(seconds: 2), () {
+          safetyTimer?.cancel();
+          safetyTimer = Timer(const Duration(minutes: 5), finish);
+        });
       }).catchError((_) async {
         finish();
       });

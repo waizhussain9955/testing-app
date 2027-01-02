@@ -1122,7 +1122,14 @@ class ApiService {
         : (id == 1399 && isTv ? 'tt0944947' : null);
     final List<StreamServer> list = [];
 
+    // Finding 293: top-10 slots duplicate existing servers
+    // (same built URL, e.g. slot-6 BingeAPI + bingeapi). Pehla
+    // (slot, zyada priority) rakho, duplicate hatao warna
+    // manual top-10 / Auto Switching ek hi server do dafa
+    // check karta hai aur asal server list se bahar reh jata hai.
+    final seenUrls = <String>{};
     void addServer(String configId, String label, String quality, String url) {
+      if (!seenUrls.add(url.trim())) return;
       list.add(
         StreamServer(
           id: list.length + 1,
@@ -1244,7 +1251,15 @@ class ApiService {
               season: season,
               episode: episode,
             );
-            if (url != null) {
+            // Finding 293: slot copy of Play4u availability gate
+            // bypass kar deti thi (title wahan na ho tab bhi
+            // Server 1 wahi dead page). Play4u host sirf
+            // confirmed availability par aye, slot ho ya server.
+            final host = url == null
+                ? ''
+                : (Uri.tryParse(url)?.host.toLowerCase() ?? '');
+            if (url != null &&
+                (host != 'play4u.org' || hdHindiAvailable)) {
               addServer(
                 entry.id,
                 entry.labelFor(hindi: isHindiAudio),

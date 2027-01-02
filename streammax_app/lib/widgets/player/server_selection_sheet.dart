@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/movie.dart';
 
-void showServerSelectionSheet({
+Future<void> showServerSelectionSheet({
   required BuildContext context,
   required List<StreamServer> servers,
   required int selectedIndex,
@@ -56,7 +56,7 @@ void showServerSelectionSheet({
       }
     }
   }
-  showModalBottomSheet(
+  return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: const Color(0xFF131720),
@@ -129,8 +129,14 @@ void showServerSelectionSheet({
                           // leti, aur label "Backup Server" hai
                           // (circle mein "B") — "Server 6" kabhi
                           // nahi (Abdul rule: numbering 1-5).
-                          final isSelected = idx == liveSelected ||
-                              visiblePos == liveSelected;
+                          // Finding 295: alreadyCapped list mein
+                          // liveSelected row position hai, warna
+                          // pool index. Dono match karne se do
+                          // rows selected dikhti theen aur ek
+                          // asal server tap hi nahi hota tha.
+                          final isSelected = alreadyCapped
+                              ? visiblePos == liveSelected
+                              : idx == liveSelected;
                           return Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             decoration: BoxDecoration(
